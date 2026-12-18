@@ -7,6 +7,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var st = null;
   var selCity = null;
+  var lastOwnCity = null;        /* 70차 — 가장 최근에 보고/명령한 우리 성 (🎯 현재 성 복귀용) */
   var tab = 'dev';
   var view = { cx: 640, cy: 420, zoom: 1.7 };
   var battle = null;
@@ -354,6 +355,7 @@
     /* 고르고 있던 성까지 그대로 */
     if (r.selCity && st.cities[r.selCity]) {
       selCity = r.selCity;
+      rememberOwnCity(r.selCity);
       renderMap();
       renderPanel();
     }
@@ -413,7 +415,7 @@
         ? '<span class="stb pclock">🖥 가로 고정</span>'
         : '<button class="stb" id="st-rot">🔄 ' + (rot ? '세로' : '가로') + '</button>');
     return '<div class="stbar">' + left + '<span class="sp"></span>' +
-      '<span class="wel"><i>준</i>준철님 환영합니다.</span>' +
+      '<span class="wel"><i>主</i>주공, 환영합니다.</span>' +
       '<button class="stb" id="st-bgm">' + (SG3BGM.isOn() ? '🔊' : '🔇') + '</button></div>';
   }
   function wireStartTop() {
@@ -773,7 +775,7 @@
     h += '<div class="cfbody">';
     h += '<div class="face"><div class="porimg lg" id="cf-face">' + SG3Portrait.portrait(d.name || '무명', { size: 92 }) + '</div></div>';
     h += '<div class="form">';
-    h += '<div class="cfrow"><span class="lb">이름</span><input class="cftext" id="cf-name" type="text" maxlength="8" value="' + esc(d.name) + '" placeholder="예: 김준철"></div>';
+    h += '<div class="cfrow"><span class="lb">이름</span><input class="cftext" id="cf-name" type="text" maxlength="8" value="' + esc(d.name) + '" placeholder="예: 조운"></div>';
     h += '<div class="cfrow"><span class="lb">출생</span><input class="cfnum" id="cf-birth" type="number" value="' + d.birth + '">' +
       '<span style="font-size:10.5px;color:#9a917d">년생 · 만 15세부터 등장</span></div>';
     h += '<div class="cfrow"><span class="lb">성별</span>' + chipHtml('data-sex', [{ v: 'm', t: '남' }, { v: 'f', t: '여' }], d.sex) + '</div>';
@@ -1178,6 +1180,7 @@
       var cap = st.factions[st.playerFaction].capital;
       var c = st.cities[cap] && st.cities[cap].owner === st.playerFaction ? st.cities[cap] : cs[0];
       selCity = c.name;
+      lastOwnCity = c.name;
       var p = SG3.city(c.name);
       if (wide) { view.cx = 565; view.cy = 512; view.zoom = 0.92; }
       else { view.cx = p.x; view.cy = p.y; view.zoom = 2.1; }
@@ -1196,20 +1199,67 @@
      명령을 다 쓰면 붉게 바뀌어 '이번 달은 끝' 임을 바로 알 수 있다. */
   function cmdLeftOf() { return st ? Math.max(0, st.commandLeft) : 0; }
   function cmdMaxOf() { return st ? SG3Engine.commandPoints(st) : 0; }
+  /* 70차 — 세력 전체 · 성 하나의 행동 가능 장수 (이번 달 아직 행동하지 않은 현역 장수) */
+  function playableAll() { return st ? SG3Engine.factionPlayableCount(st) : 0; }
+  function playableHere(cityName) {
+    return (st && cityName) ? SG3Engine.playableOfficersOf(st, cityName).length : 0;
+  }
+  /* 이번 달 행동 가능 장수가 하나도 없는가 — 명령력이 남아 있어도 이번 달 장수들은 할 일을 끝냈다 */
+  function noPlayable() { return !!st && playableAll() <= 0; }
+  function monthBtnLabel() { return wide ? '[휴양 (월 진행)]' : '[다음 달로 ▶]'; }
   function cmdDots(left, maxN) {
     var h = '';
     for (var i = 0; i < maxN; i++) h += '<s' + (i < left ? ' class="on"' : '') + '></s>';
     return h;
   }
+  /* 70차 — 성 정보 상단의 '행동 가능 N/M명' 줄. 이 성을 다 썼는데 다른 성에 장수가 남았는지 함께 알린다 */
+  function actLineHtml(cityName, extraCls) {
+    if (!st) return '';
+    var ready = playableHere(cityName);
+    var tot = SG3Engine.officersOf(st, cityName).filter(function (o) { return o.faction === st.playerFaction; }).length;
+    var fac = playableAll();
+    var h = '<div class="actline' + (extraCls ? ' ' + extraCls : '') + (ready <= 0 ? ' zero' : '') + '"' +
+      ' title="이번 달 아직 행동하지 않은 우리 장수 수 / 이 성의 우리 장수 수">' +
+      '이번 달 행동 가능 <b>' + ready + '</b>/' + tot + '명';
+    if (fac > ready) h += '<span class="oth"> · 다른 성에 ' + (fac - ready) + '명 남음</span>';
+    else if (ready <= 0) h += '<span class="oth"> · 모든 장수 행동 완료</span>';
+    return h + '</div>';
+  }
   function renderCmdBadges() {
     if (!st) return;
-    var left = cmdLeftOf(), maxN = cmdMaxOf(), zero = left <= 0;
+    var left = cmdLeftOf(), maxN = cmdMaxOf(), leftZero = left <= 0;
+    var noAct = noPlayable();
+    /* 70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 붉게(zero) + 안내 */
+    var zero = leftZero || noAct;
     var tb = $('tb-cmd'); if (tb) tb.textContent = left;
     var tx = $('tb-cmdmax'); if (tx) tx.textContent = '/' + maxN;
-    var tw = $('tb-cmdbadge'); if (tw) tw.classList.toggle('zero', zero);
+    var tw = $('tb-cmdbadge');
+    if (tw) {
+      tw.classList.toggle('zero', zero);
+      tw.classList.toggle('noact', noAct);
+      tw.title = noAct
+        ? '이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료. [휴양 (월 진행)]으로 달을 넘기세요'
+        : '이번 달 남은 명령 ' + left + ' / 최대 ' + maxN;
+    }
+    /* 상단바 배지 아래 한 줄 — 행동 가능 장수가 없을 때만 보인다 */
+    var tn = $('tb-cmdzero');
+    if (tn) {
+      tn.classList.toggle('hidden', !noAct);
+      if (noAct) {
+        tn.textContent = leftZero ? '명령 소진 · 달 넘기기' : '모든 장수 행동 완료';
+        tn.title = '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — ' + (wide ? '[휴양 (월 진행)]' : '[다음 달로 ▶]') + '으로 달을 넘기세요';
+      }
+    }
     var sw = $('sb-cmdwrap');
     var sb = $('sb-cmd'); if (sb) sb.textContent = '명령 ' + left + '/' + maxN;
-    if (sw) { sw.classList.toggle('zero', zero); sw.title = '이번 달 남은 명령 ' + left + ' / 최대 ' + maxN; }
+    if (sb && noAct) sb.textContent = '명령 ' + left + '/' + maxN + (leftZero ? ' · 명령 소진' : ' · 모든 장수 행동 완료');
+    if (sw) {
+      sw.classList.toggle('zero', zero);
+      sw.classList.toggle('noact', noAct);
+      sw.title = noAct
+        ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [휴양 (월 진행)]으로 달을 넘기세요'
+        : '이번 달 남은 명령 ' + left + ' / 최대 ' + maxN;
+    }
     /* 도시 헤더 배지 — 우리 성을 보고 있을 때만 */
     var pc = $('p-cmd');
     if (pc) {
@@ -1217,6 +1267,19 @@
       pc.classList.toggle('hidden', !mine);
       pc.innerHTML = '⚡ ' + left + '<i>/' + maxN + '</i>';
       pc.classList.toggle('zero', zero);
+      pc.classList.toggle('noact', noAct);
+      pc.title = noAct
+        ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료)'
+        : '이번 달 남은 명령 ' + left + ' / 최대 ' + maxN;
+    }
+    /* 하단 [다음 달로 ▶] / [휴양 (월 진행) ▶] — 행동 가능 장수가 없으면 눈에 띄게 */
+    var tbtn = $('turnbtn');
+    if (tbtn) {
+      tbtn.classList.toggle('noact', noAct);
+      tbtn.classList.toggle('zero', zero);
+      tbtn.title = noAct
+        ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — 눌러서 달을 넘긴다'
+        : (leftZero ? '이번 달 명령을 다 썼다 — 눌러서 달을 넘긴다' : '');
     }
   }
 
@@ -1705,15 +1768,16 @@
       var own = c.owner === st.playerFaction;
       var canCmd = false;
       if (own && st.commandLeft > 0) {
-        canCmd = SG3Engine.officersOf(st, n).some(function (o) {
-          return o.faction === st.playerFaction && !o.acted;
-        });
+        canCmd = SG3Engine.playableOfficersOf(st, n).length > 0;
       }
       var pinCls = 'city' + sel + (own ? (canCmd ? ' cancmd' : ' nocmd') : '');
       var sp = spots[n] || { x: p.x, y: p.y - 20, fs: fs };
       hLbl += '<text class="nm" x="' + sp.x.toFixed(1) + '" y="' + sp.y.toFixed(1) +
         '" font-size="' + sp.fs.toFixed(1) + '">' + esc(n) + '</text>';
-      if (sp.fs >= 12.5) {
+      /* 70차 — 성 이름 아래 병력 숫자는 아군 성이거나 밀정 시야가 있는 타국 성만 보인다.
+         밀정 없이 들여다보는 타국 성은 병력 숫자를 아예 그리지 않는다(지도만 보고 적 병력을 알 수 없게). */
+      var showTroops = own || SG3Engine.spyVisible(st, n);
+      if (sp.fs >= 12.5 && showTroops) {
         hLbl += '<text class="tb" x="' + sp.x.toFixed(1) + '" y="' + (sp.y + sp.fs * 0.86).toFixed(1) +
           '" font-size="' + Math.max(7.5, sp.fs * 0.42).toFixed(1) + '">' + fmt(c.troops) + '</text>';
       }
@@ -1841,14 +1905,19 @@
   $('zin').onclick = function () { view.zoom = Math.min(6, view.zoom * 1.35); applyView(); };
   $('zout').onclick = function () { view.zoom = Math.max(0.85, view.zoom / 1.35); applyView(); };
   $('zreset').onclick = function () { view.zoom = 1; view.cx = 500; view.cy = 480; applyView(); };
-  /* 🎯 현재 명령 내리는 성으로 지도 중심을 되돌린다 */
+  /* 🎯 현재 성 — 적 성을 구경하고 있어도 마지막으로 명령하던 아군 성으로 돌아가 그 성을 고른다(명령 패널 복원) */
   function focusCurCity() {
     if (!st) return;
-    var target = selCity;
+    var ownOf = function (n) { return !!(n && st.cities[n] && st.cities[n].owner === st.playerFaction); };
+    var target = ownOf(selCity) ? selCity : null;
+    if (!target && ownOf(lastOwnCity)) target = lastOwnCity;
     if (!target) {
-      var cs = SG3Engine.citiesOf(st, st.playerFaction);
-      target = st.factions[st.playerFaction].capital;
-      if (!target || !st.cities[target] || st.cities[target].owner !== st.playerFaction) target = cs.length ? cs[0].name : null;
+      var cap = st.factions[st.playerFaction].capital;
+      if (ownOf(cap)) target = cap;
+      else {
+        var cs = SG3Engine.citiesOf(st, st.playerFaction);
+        target = cs.length ? cs[0].name : null;
+      }
     }
     if (!target) { toast('아군 성이 없다.'); return; }
     var p = SG3.city(target);
@@ -1856,13 +1925,14 @@
     view.cx = p.x; view.cy = p.y;
     if (view.zoom < 2.1) view.zoom = 2.1;
     applyView();
+    var cameBack = selCity !== target;
+    if (cameBack) selectCity(target);        /* 적 성을 보고 있었다면 그 아군 성을 선택해 명령 패널을 연다 */
     var el = $('mapin').querySelector('.city.sel');
-    if (!el) { selCity = target; renderMap(); el = $('mapin').querySelector('.city.sel'); }
     if (el) {
       el.setAttribute('class', 'city sel flash');
       setTimeout(function () { if (el) el.setAttribute('class', 'city sel'); }, 900);
     }
-    toast(target + '(으)로 화면을 옮겼다.');
+    toast(cameBack ? (target + '(으)로 돌아왔다.') : (target + '(으)로 화면을 옮겼다.'));
   }
   $('zcur').onclick = focusCurCity;
 
@@ -1884,8 +1954,13 @@
     if (rb) rb.onclick = toggleRot;
   }
 
+  /* 70차 — 우리 성을 고를 때마다 '마지막 아군 성'으로 기억한다 (적 성을 골라도 바뀌지 않는다) */
+  function rememberOwnCity(name) {
+    if (st && name && st.cities[name] && st.cities[name].owner === st.playerFaction) lastOwnCity = name;
+  }
   function selectCity(name) {
     selCity = name;
+    rememberOwnCity(name);
     tab = 'dev';
     wcat = null;
     $('panel').classList.remove('hidden');
@@ -1913,9 +1988,18 @@
     b.style.display = n >= 2 ? '' : 'none';
     /* 52차 — 성을 넘길 때마다 남은 명령을 버튼에 작게 붙여 바로 보이게 */
     var cl = cmdLeftOf(), cmx = cmdMaxOf();
+    var noAct = noPlayable();
     b.textContent = '다음 성 ▸' + (n >= 2 ? ' (' + n + ')' : '') + (st ? ' ⚡' + cl + '/' + cmx : '');
-    b.classList.toggle('zero', !!st && cl <= 0);
-    b.title = '보유한 성을 차례로 돌아본다 (성 ' + n + '개) · 이번 달 남은 명령 ' + cl + '/' + cmx;
+    if (st && noAct) {
+      /* 70차 — 명령력이 남아도 행동 가능 장수가 없으면 붉게 + 안내 */
+      b.textContent = '다음 성 ▸' + (n >= 2 ? ' (' + n + ')' : '') + (wide ? ' 완료' : ' · 장수 완료');
+      b.title = '보유한 성을 차례로 돌아본다 (성 ' + n + '개) · 이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — ' +
+        monthBtnLabel() + '으로 달을 넘기세요';
+    } else {
+      b.title = '보유한 성을 차례로 돌아본다 (성 ' + n + '개) · 이번 달 남은 명령 ' + cl + '/' + cmx;
+    }
+    b.classList.toggle('zero', !!st && (cl <= 0 || noAct));
+    b.classList.toggle('noact', !!st && noAct);
   }
   function nextCity() {
     var arr = myCityNames();
@@ -2009,6 +2093,8 @@
     }
 
     if (c.owner === st.playerFaction) {
+      /* 70차 — 성 정보 상단: 이번 달 행동 가능 N/M명 (다른 성에 남은 장수도 함께) */
+      html += actLineHtml(selCity);
       /* 세율 칩 — 누르면 세율 창(나라 전체 / 이 성) */
       var trate = SG3Engine.taxRateOf(st, selCity);
       var tpv = SG3Engine.taxPreview(st, selCity);
@@ -2032,6 +2118,8 @@
       /* 가로 패널과 똑같은 8개 명령 구분 */
       html += '<div class="tabs cats">' + CMDCATS.map(function (w) { return tabBtn(w.k, w.n); }).join('') + '</div>';
       var noCmd = st.commandLeft <= 0;
+      var noActN = noPlayable();
+      if (noActN && !noCmd) html += '<div class="cmdzero-note">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [다음 달로 ▶] 로 달을 넘기세요</div>';
       if (noCmd) html += '<div class="empty" style="padding:6px 0;color:#d8a06a">이번 달 명령을 모두 썼다 — [다음 달로 ▶] 를 누르세요.</div>';
       if (tab === 'shop') {
         html += '<div class="mkline">군량 1석 <b>매입 ' + mk.foodBuy.toFixed(2) + '</b> · <b>매출 ' + mk.foodSell.toFixed(2) + '</b>금' +
@@ -2390,13 +2478,21 @@
       wnum('인구', q(fmtPop(SG3Engine.cityPop(c))), 'pop') +
       wnum('금', q(fmt(c.gold)), isOwn ? 'gold' : null) + wnum('쌀', q(fmt(c.food)), isOwn ? 'food' : null) +
       wnum('병력', q(fmt(c.troops)), isOwn ? 'troops' : null) + wnum('민충', q(c.order), isOwn ? 'order' : null) + '</div>';
-    /* 52차 — 이번 달 남은 명령 / 최대 명령 : 굵은 배지 + 점(남은 만큼 켜진다) */
+    /* 52차 — 이번 달 남은 명령 / 최대 명령 : 굵은 배지 + 점(남은 만큼 켜진다)
+       70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 zero 강조 + 안내 */
     if (isOwn) {
-      var cl = cmdLeftOf(), cmx = cmdMaxOf();
-      h += '<div class="wcmdbar' + (cl <= 0 ? ' zero' : '') + '" title="이번 달 남은 명령 ' + cl + ' / 최대 ' + cmx + '">' +
+      var cl = cmdLeftOf(), cmx = cmdMaxOf(), noActW = noPlayable(), leftZeroW = cl <= 0;
+      h += '<div class="wcmdbar' + (cl <= 0 ? ' zero' : '') + (noActW ? ' zero noact' : '') + '" title="' +
+        (noActW ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [휴양 (월 진행)]으로 달을 넘기세요'
+                : '이번 달 남은 명령 ' + cl + ' / 최대 ' + cmx) + '">' +
         '<span class="lbl">⚡ 명령</span><b>' + cl + '</b><i>/' + cmx + '</i>' +
         '<span class="dots">' + cmdDots(cl, cmx) + '</span>' +
-        (cl <= 0 ? '<span class="warn">이번 달 명령을 다 썼다</span>' : '') + '</div>';
+        (noActW
+          ? '<span class="warn wfull">' + (leftZeroW ? '이번 달 명령을 다 썼다 · ' : '') +
+            '이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [휴양 (월 진행)]으로 달 넘기기</span>'
+          : (leftZeroW ? '<span class="warn">이번 달 명령을 다 썼다</span>' : '')) + '</div>';
+      /* 70차 — 이번 달 행동 가능 N/M명 (다른 성에 남은 장수도 함께) */
+      h += actLineHtml(selCity, 'wactline');
     }
     var wndW = Math.max(0, Math.round(c.wounded || 0));
     if (!fog.hidden && wndW > 0) {
@@ -2430,6 +2526,10 @@
       }
       if (st.commandLeft <= 0) {
         h += '<div class="wtip" style="color:#d8a06a">이번 달 명령을 모두 썼다 — 아래 [휴양]으로 달을 넘긴다.</div>';
+      }
+      /* 70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 달 넘기기를 안내 */
+      if (noPlayable() && st.commandLeft > 0) {
+        h += '<div class="cmdzero-note" style="margin:0 9px 8px">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료. 아래 [휴양 (월 진행)]으로 달을 넘기세요.</div>';
       }
     } else {
       h += '<div class="wtip">아직 우리 성이 아니다 (소유 ' + (owner ? owner.name : '무소속') +
@@ -7217,6 +7317,7 @@
       '<b style="color:#f0d48a">기본 진행</b><br>' +
       '· 매달 명령을 써서 내정·인사·계략을 하고 <b>다음 달</b>로 넘긴다.<br>' +
       '· 명령은 <b>내정·군사·인사·이동·외교·모략·상인·정보</b> 8개로 나뉜다. 가로 화면과 세로 화면의 메뉴가 같다. 가로 화면에서는 상태창을 누르면 도시 정보가 크게 열린다.<br>' +
+      '· 장수는 한 달에 한 번 행동한다. 장수가 명령력보다 적으면 <b>모두 행동했는데도 명령력이 남을 수 있다</b> — 그때는 상단 배지·[다음 성]·[휴양]이 붉게 바뀌어 <b>이번 달 행동 가능 장수 없음</b>을 알리고, 성 정보에는 <b>행동 가능 N/M명</b>이 보인다. 무료 명령(수송·편제·병력 배치·세율·관직·상인 거래 등)은 그대로 쓸 수 있고, [휴양 (월 진행)]으로 달을 넘기면 된다.<br>' +
       '· <b>1월에 금</b>(세금·상업), <b>9월에 쌀</b>(군량·농지)이 들어오고 매달 소액의 금이 들어온다. 병량이 바닥나면 병사가 탈영한다.<br>' +
       '· 성을 모두 잃으면 멸망, 천하의 모든 성을 차지하면 통일이다.<br><br>' +
       '<b style="color:#f0d48a">세율</b><br>' +

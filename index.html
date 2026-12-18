@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>삼국지 : 패자의 길</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%230b1018'/%3E%3Crect%20x='4.5'%20y='4.5'%20width='55'%20height='55'%20rx='11'%20fill='none'%20stroke='%23c9a24b'%20stroke-width='3'/%3E%3Crect%20x='15'%20y='15'%20width='34'%20height='8'%20rx='3'%20fill='%23f0d48a'/%3E%3Crect%20x='20'%20y='28'%20width='24'%20height='8'%20rx='3'%20fill='%23f0d48a'/%3E%3Crect%20x='13'%20y='41'%20width='38'%20height='8'%20rx='3'%20fill='%23f0d48a'/%3E%3C/svg%3E">
 <meta name="description" content="90년대 고전 턴제 전략 · 46성 500명 천하통일 — 삼국지 : 패자의 길">
 <meta name="application-name" content="삼국지 : 패자의 길">
 <meta name="apple-mobile-web-app-title" content="삼국지 : 패자의 길">
@@ -82,6 +83,10 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
   background:linear-gradient(180deg,rgba(200,80,50,.32),rgba(120,40,25,.18));
   color:#ffb9a2;text-shadow:0 0 8px rgba(220,110,80,.4);box-shadow:inset 0 0 8px rgba(220,110,80,.22);
 }
+/* 70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 상단 배지 아래 안내 한 줄 */
+#topbar .res .cmdzero{font-family:var(--f-title);font-size:9px;line-height:1.3;color:#ffb9a2;
+  max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#topbar .res .cmdzero::before{content:'⚠ '}
 /* 상단바 [종료] — 저장하고 첫 화면으로 */
 #topbar .exitbtn{flex:0 0 auto;padding:4px 7px;border-radius:8px;border:1px solid rgba(201,162,75,.5);
   background:rgba(201,162,75,.10);font-family:var(--f-title);font-size:11.5px;color:#e8cf90;white-space:nowrap}
@@ -257,6 +262,11 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
   box-shadow:0 3px 0 #3a0b06;
 }
 #turnbtn:active{transform:translateY(2px);box-shadow:0 1px 0 #3a0b06}
+/* 70차 — 이번 달 명령 소진 · 행동 가능 장수 0명이면 달 넘기기 버튼이 눈에 띄게 */
+#turnbtn.zero{box-shadow:0 3px 0 #3a0b06,0 0 0 2px rgba(255,170,140,.65),0 0 16px rgba(255,110,70,.55);
+  animation:turnpulse 1.15s ease-in-out infinite}
+@keyframes turnpulse{0%,100%{box-shadow:0 3px 0 #3a0b06,0 0 0 2px rgba(255,170,140,.45),0 0 10px rgba(255,110,70,.35)}
+  50%{box-shadow:0 3px 0 #3a0b06,0 0 0 2px rgba(255,190,160,.85),0 0 20px rgba(255,120,80,.7)}}
 .footbar{display:flex;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#0b1018}
 .footbar .mini{flex:0 0 auto;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:13px;display:flex;align-items:center}
 
@@ -1318,6 +1328,7 @@ html.is-wide .trbig{font-size:26px}
   box-shadow:0 0 12px rgba(200,80,50,.32),inset 0 0 8px rgba(200,80,50,.2);
 }
 #scrollban .cmdbdg.zero b{color:#ffb9a2}
+#scrollban .cmdbdg.noact{font-size:11.5px}
 #quickbar{
   position:absolute;left:50%;transform:translateX(-50%);bottom:12px;z-index:16;display:none;gap:6px;
 }
@@ -1482,10 +1493,24 @@ html.is-wide #bgrid{padding:3px 5px}
 .wcmdbar .dots s.on{background:#ffd76a;border-color:#ffe6a6;box-shadow:0 0 6px rgba(240,212,138,.85)}
 .wcmdbar .warn{flex:1 1 auto;min-width:0;font-family:var(--f-title);font-size:10.5px;color:#ff9b83;margin-left:auto;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 70차 — 행동 가능 장수 없음 안내는 상자 아래 한 줄을 통째로 쓴다 */
+.wcmdbar .warn.wfull{flex:1 1 100%;white-space:normal;margin-left:0;line-height:1.4}
 .wcmdbar.zero{border-color:rgba(200,80,50,.75);
   background:linear-gradient(180deg,rgba(200,80,50,.22),rgba(28,14,14,.75));color:#ffb9a2
 }
 .wcmdbar.zero b{color:#ffb9a2}
+/* 70차 — 성 정보 상단 '이번 달 행동 가능 N/M명' */
+.actline{margin:0 0 6px;padding:4px 9px;border-radius:8px;border:1px solid rgba(201,162,75,.35);
+  background:rgba(255,255,255,.03);font-size:11.5px;color:#d8cfae;text-align:center;line-height:1.4}
+.actline b{font-family:var(--f-num);font-size:13.5px;color:#f0d48a;font-weight:700}
+.actline .oth{color:#b9ae94;font-size:11px}
+.actline.zero{border-color:rgba(200,80,50,.6);background:linear-gradient(180deg,rgba(200,80,50,.16),rgba(28,14,14,.45));color:#ffb9a2}
+.actline.zero b{color:#ffb9a2}
+.actline.wactline{margin:0 9px 6px}
+/* 70차 — 행동 가능 장수 0명 안내 띠 (세로 패널 · 가로 패널) */
+.cmdzero-note{margin:4px 0 6px;padding:5px 8px;border-radius:8px;border:1px solid rgba(200,80,50,.55);
+  background:linear-gradient(180deg,rgba(200,80,50,.16),rgba(28,14,14,.5));color:#ffb9a2;
+  font-size:11.5px;line-height:1.45;text-align:center;font-weight:600}
 .wnum{background:rgba(255,255,255,.04);border:1px solid rgba(201,162,75,.16);border-radius:6px;padding:2px 1px;text-align:center;min-width:0}
 .wnum .k{display:block;font-size:8.5px;color:#9a917d;letter-spacing:.2px}
 .wnum .v{display:block;font-family:var(--f-num);font-size:11px;letter-spacing:-.2px;color:#f0d48a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1677,6 +1702,9 @@ html.is-wide .otnavb{padding:9px 6px;font-size:13px}
   background:linear-gradient(180deg,rgba(30,42,66,.9),rgba(8,12,18,.9));color:#e8d9b4;
   font-size:12px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #nextcity:active{background:rgba(201,162,75,.22)}
+/* 70차 — 명령 소진 · 행동 가능 장수 0명이면 [다음 성] 도 붉게 */
+#nextcity.zero{border-color:rgba(200,80,50,.85);background:linear-gradient(180deg,rgba(120,32,22,.92),rgba(30,12,10,.92));color:#ffb9a2}
+#nextcity.noact{box-shadow:0 0 0 1px rgba(255,150,120,.35),0 0 10px rgba(220,90,60,.35)}
 /* 참모 조언 */
 .advitem{border-left:3px solid rgba(201,162,75,.5);background:rgba(255,255,255,.03);border-radius:0 8px 8px 0;padding:7px 10px;margin-top:7px}
 .advitem .hd{font-size:12.5px;color:var(--gold-b);font-weight:700;margin-bottom:3px}
@@ -2027,6 +2055,7 @@ html[data-rot="1"] #panel .body{padding-right:62px}
     <div class="res">
       <div>금 <b id="tb-gold">0</b> · 량 <b id="tb-food">0</b></div>
       <div class="cmdrow"><span class="cmdbadge" id="tb-cmdbadge" title="이번 달 남은 명령 / 최대 명령"><i>⚡</i><b id="tb-cmd">0</b><s id="tb-cmdmax">/0</s></span><span class="sep">·</span>성 <b id="tb-cities">0</b></div>
+      <div class="cmdzero hidden" id="tb-cmdzero">모든 장수 행동 완료</div>
     </div>
     <button class="iconbtn" id="bgm" title="배경음악">🔊</button>
     <button class="exitbtn" id="exit-btn" title="저장하고 첫 화면으로">종료</button>

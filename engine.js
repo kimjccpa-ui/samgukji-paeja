@@ -603,6 +603,30 @@ var SG3Engine = (function () {
     });
     return out;
   }
+  /* ---------- 70차 — 행동 가능 장수 ----------
+     이번 달 아직 행동하지 않은 우리 세력의 현역 장수.
+     명령력(commandLeft)은 다중 장수 명령에서도 1만 차감되므로, 보유 장수가 명령력보다 적으면
+     모두 행동을 마쳤는데도 명령력이 남아 있을 수 있다.
+       · playableOfficersOf(st, cityName) — 그 성에서 이번 달 아직 행동할 수 있는 장수 목록
+       · factionPlayableCount(st) — 보유한 모든 성을 합친 행동 가능 장수 수 */
+  function playableOfficersOf(st, cityName) {
+    var out = [];
+    var c = st && st.cities ? st.cities[cityName] : null;
+    if (!c) return out;
+    c.officers.forEach(function (on) {
+      var o = st.officers[on];
+      if (o && o.status === 'active' && o.faction === st.playerFaction && !o.acted) out.push(o);
+    });
+    return out;
+  }
+  function factionPlayableCount(st) {
+    if (!st) return 0;
+    var n = 0;
+    citiesOf(st, st.playerFaction).forEach(function (c) {
+      n += playableOfficersOf(st, c.name).length;
+    });
+    return n;
+  }
   function troopsOf(st, name) {
     var o = st.officers[name];
     return (o && typeof o.troops === 'number') ? Math.max(0, Math.round(o.troops)) : 0;
@@ -5399,6 +5423,8 @@ var SG3Engine = (function () {
     newGame: newGame,
     citiesOf: citiesOf,
     officersOf: officersOf,
+    playableOfficersOf: playableOfficersOf,
+    factionPlayableCount: factionPlayableCount,
     troopsOf: troopsOf,
     troopsOf: troopsOf,
     trainOf: trainOf,
