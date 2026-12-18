@@ -1,6 +1,6 @@
 /* ============================================================
    삼국지 : 패자의 길 — 인물화(portrait) · 삽화(art)
-   · 모든 장수(500명)에게 고전 삼국지 3 화풍의 고밀도 흉상 초상화 SVG
+   · 모든 장수(600명)에게 고전 삼국지 3 화풍의 고밀도 흉상 초상화 SVG
      - 그라데이션 병풍 배경 + 구름 · 전장 광채
      - 미늘갑옷 · 견갑 · 금테 · 비단 옷깃 · 흉배
      - 광대뼈·콧대·눈두덩·턱선 명암, 굵기 변화 먹선
@@ -33,7 +33,8 @@ var SG3Portrait = (function () {
      없는 이름은 지금처럼 SVG 초상화·수묵 삽화로 그린다.
      ============================================================ */
   /* ---------- 스프라이트 시트 좌표표 ----------
-     초상화 500명을 10×10 시트 5장(한 장에 100명, 3000×3750)으로 묶어 두었다.
+     초상화 600명을 10×10 시트 6장(한 장에 100명, 3000×3750)으로 묶어 두었다.
+     73차(2026-12-19)에 100명을 더해 시트6(sprites_p6.webp)을 새로 만들었다.
      66차(2026-12-18)에 21명을 더해 시트5의 남은 21칸까지 100칸을 꽉 채웠다.
      48차에 5×5 20장(한 장 25명, 1500×1875)을 100명 단위로 다시 묶어 파일 15개를 줄였다.
      칸 해상도(300×375)는 그대로라 화면에 보이는 얼굴 품질은 같다.
@@ -541,7 +542,107 @@ var SG3Portrait = (function () {
     '송헌': { sheet: 'sprites_p5.webp', cols: 10, rows: 10, idx: 96 },
     '조성': { sheet: 'sprites_p5.webp', cols: 10, rows: 10, idx: 97 },
     '장간': { sheet: 'sprites_p5.webp', cols: 10, rows: 10, idx: 98 },
-    '손등': { sheet: 'sprites_p5.webp', cols: 10, rows: 10, idx: 99 }
+    '손등': { sheet: 'sprites_p5.webp', cols: 10, rows: 10, idx: 99 },
+    '조충': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 0 },
+    '조예': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 1 },
+    '조방': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 2 },
+    '조모': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 3 },
+    '조환': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 4 },
+    '사마방': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 5 },
+    '사마염': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 6 },
+    '왕필': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 7 },
+    '완적': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 8 },
+    '혜강': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 9 },
+    '왕원희': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 10 },
+    '하후휘': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 11 },
+    '제갈서': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 12 },
+    '제갈정': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 13 },
+    '이풍': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 14 },
+    '호열': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 15 },
+    '배수': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 16 },
+    '이밀': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 17 },
+    '왕침': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 18 },
+    '맹건': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 19 },
+    '마균': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 20 },
+    '관로': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 21 },
+    '임준': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 22 },
+    '국연': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 23 },
+    '원환': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 24 },
+    '정혼': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 25 },
+    '조숭': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 26 },
+    '왕상': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 27 },
+    '손례': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 28 },
+    '호질': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 29 },
+    '팽양': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 30 },
+    '유심': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 31 },
+    '황호': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 32 },
+    '조광': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 33 },
+    '제갈교': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 34 },
+    '제갈균': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 35 },
+    '향랑': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 36 },
+    '향총': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 37 },
+    '염우': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 38 },
+    '여개': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 39 },
+    '진지': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 40 },
+    '곽준': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 41 },
+    '부융': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 42 },
+    '이회': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 43 },
+    '유민': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 44 },
+    '왕련': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 45 },
+    '왕항': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 46 },
+    '유순': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 47 },
+    '장숙': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 48 },
+    '등량': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 49 },
+    '손화': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 50 },
+    '손패': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 51 },
+    '손량': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 52 },
+    '손휴': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 53 },
+    '손호': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 54 },
+    '육경': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 55 },
+    '육윤': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 56 },
+    '육기': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 57 },
+    '육운': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 58 },
+    '주처': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 59 },
+    '능조': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 60 },
+    '고제': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 61 },
+    '손하': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 62 },
+    '하소': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 63 },
+    '화핵': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 64 },
+    '도준': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 65 },
+    '복양흥': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 66 },
+    '잠혼': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 67 },
+    '설후': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 68 },
+    '장엄': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 69 },
+    '허소': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 70 },
+    '복완': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 71 },
+    '복수': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 72 },
+    '동귀인': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 73 },
+    '우길': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 74 },
+    '좌자': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 75 },
+    '동봉': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 76 },
+    '왕광': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 77 },
+    '황역': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 78 },
+    '여공': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 79 },
+    '왕루': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 80 },
+    '선경': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 81 },
+    '학맹': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 82 },
+    '설란': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 83 },
+    '이봉': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 84 },
+    '국의': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 85 },
+    '공손범': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 86 },
+    '악취': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 87 },
+    '제갈현': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 88 },
+    '장홍': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 89 },
+    '단외': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 90 },
+    '이몽': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 91 },
+    '송건': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 92 },
+    '염행': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 93 },
+    '마철': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 94 },
+    '마완': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 95 },
+    '유반': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 96 },
+    '가비능': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 97 },
+    '답돈': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 98 },
+    '어부라': { sheet: 'sprites_p6.webp', cols: 10, rows: 10, idx: 99 }
   };
   /* SPRITE-MAP:END */
   /* 옛 이름 호환 : 장수 이름 → 시트 정보 */
@@ -613,7 +714,9 @@ var SG3Portrait = (function () {
     '감부인': 1, '미부인': 1, '황월영': 1, '손로반': 1, '보련사': 1, '오국태': 1,
     '채문희': 1, '견희': 1,
     /* 24차 (2026-12-15) — 새 장수 100명 중 여성 6명 */
-    '관은병': 1, '장성채': 1, '마운록': 1, '축융부인': 1, '왕이': 1, '신헌영': 1
+    '관은병': 1, '장성채': 1, '마운록': 1, '축융부인': 1, '왕이': 1, '신헌영': 1,
+    /* 73차 (2026-12-19) — 새 장수 100명 중 여성 4명 */
+    '왕원희': 1, '하후휘': 1, '복수': 1, '동귀인': 1
   };
   /* 신무장 — 만든 장수의 성별을 여성 얼굴로 그리게 등록한다 */
   function addFemale(name) { if (name) FEMALE[name] = 1; }

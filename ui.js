@@ -601,7 +601,7 @@
     h += '<div class="menuwrap">';
     h += '<div class="stbrand"><div class="cn">삼국지 : 패자의 길</div>' +
       '<div class="en">SAMGUKJI · PATH OF THE CONQUEROR</div>' +
-      '<div class="sub">90년대 고전 턴제 전략 · 46성 500명 천하통일</div></div>';
+      '<div class="sub">90년대 고전 턴제 전략 · 46성 600명 천하통일</div></div>';
     h += '<div class="menu">';
     h += '<button class="mbtn" id="sm-new">새로하기</button>';
     h += '<button class="mbtn' + (n ? '' : ' off') + '" id="sm-load">불러오기</button>';
