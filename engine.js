@@ -481,7 +481,9 @@ var SG3Engine = (function () {
         id: f.id, name: f.name, color: f.color, ruler: f.ruler,
         alive: true, ai: f.id !== factionId, capital: f.cities[0],
         trust: 60, taxRate: TAX_DEFAULT,
-        title: 0               // 68차 — 세력 작위 순번 (0 자사 → 5 황제)
+        title: 0,              // 68차 — 세력 작위 순번 (0 자사 → 5 황제)
+        strategist: null,      // 72차 — 나라의 군사(軍師), 세력당 1명
+        generals: []           // 72차 — 장군(將軍), 조건을 갖춘 자 여러 명
       };
     });
 
@@ -600,6 +602,15 @@ var SG3Engine = (function () {
     c.officers.forEach(function (on) {
       var o = st.officers[on];
       if (o && o.status === 'active') out.push(o);
+    });
+    return out;
+  }
+  /* 72차 — 세력 전체의 현역 장수 (직위 임명 자격자 계산용) */
+  function factionOfficers(st, fid) {
+    var out = [];
+    Object.keys(st.officers || {}).forEach(function (n) {
+      var o = st.officers[n];
+      if (o && o.status === 'active' && o.faction === fid) out.push(o);
     });
     return out;
   }
@@ -1484,7 +1495,7 @@ var SG3Engine = (function () {
      충성은 대상 장수(p.target)가 있는 인사 명령(포상·임명·관직)에서만 잰다. */
   var CHG_FIELDS = [['land', '토지'], ['comm', '상업'], ['flood', '치수'], ['def', '방어'], ['order', '민충'],
     ['troops', '병력'], ['reserve', '예비'], ['train', '훈련'], ['pop', '인구'], ['gold', '금'], ['food', '병량']];
-  var CHG_LOYALTY_ACTS = ['reward', 'appoint', 'appointAdvisor', 'office'];
+  var CHG_LOYALTY_ACTS = ['reward', 'appoint', 'appointAdvisor', 'appointGeneral', 'appointStrategist', 'office'];
   /* ---------- 71차 — 금 포상 실행자: 그 성에 있는 군주(우선) 또는 태수 ----------
      포상은 사자를 따로 고르지 않는다. 포상 대상이 있는 성에 주둔한 **군주**가 있으면 군주가,
      아니면 그 성의 **태수**가 직접 금을 내려 충성을 올린다. 앞사람이 이번 달 이미 행동했으면
@@ -1932,7 +1943,51 @@ var SG3Engine = (function () {
         cost = 0;
         city.advisor = ad;
         st.officers[ad].loyalty = clamp((st.officers[ad].loyalty || 50) + 5, 0, 100);
-        msg = '임명 — ' + ad + '을(를) ' + city.name + '의 참모로 삼았다. 충성 +5 (지력 ' + adIntel + ' · 무료)';
+        msg = '임명 — ' + ad + '을(를) ' + city.name + '의 참모로 삼았다. 충성 +5 (지력 ' + adIntel + ' · 최대 병력 상한 ' + fmtNum(officerCap(st, ad)) + ' · 무료)';
+        break;
+      }
+      /* 72차 — 장군 임명: 무력 80 이상 또는 무력+지력 155 이상(군주 제외), 여러 명 임명 가능 */
+      case 'appointGeneral': {
+        var gT = p.target, gf = st.factions[st.playerFaction];
+        var gAct = p.officer ? st.officers[p.officer] : null;
+        if (!gAct || gAct.city !== city.name || gAct.faction !== st.playerFaction || gAct.status !== 'active') return fail('이 성의 장수를 골라라.');
+        var go = gT ? st.officers[gT] : null;
+        if (!go || go.status !== 'active' || go.faction !== st.playerFaction) return fail('우리 세력의 현역 장수를 골라라.');
+        if (gf && gf.ruler === gT) return fail('군주는 장군이 될 수 없다.');
+        if (!generalEligible(st, gT)) {
+          return fail('장군은 무력 ' + GENERAL_FORCE_MIN + ' 이상 또는 무력+지력 ' + GENERAL_SUM_MIN + ' 이상이어야 한다. (' +
+            gT + ' 무력 ' + effStat(st, gT, 'force') + ' · 지력 ' + effStat(st, gT, 'intel') + ')');
+        }
+        if (!Array.isArray(gf.generals)) gf.generals = [];
+        if (gf.generals.indexOf(gT) >= 0) return fail(gT + '은(는) 이미 장군이다.');
+        gf.generals.push(gT);
+        var gloy0 = go.loyalty;
+        go.loyalty = clamp((go.loyalty || 50) + 5, 0, 100);
+        msg = '🎖 장군 임명 — ' + gT + '을(를) 장군으로 삼았다. 최대 병력 상한 ' + fmtNum(officerCap(st, gT)) +
+          ' (무력 ' + effStat(st, gT, 'force') + ' · 지력 ' + effStat(st, gT, 'intel') + ') · 충성 +' + (go.loyalty - gloy0) + ' (현재 ' + go.loyalty + ')';
+        break;
+      }
+      /* 72차 — 군사 임명: 세력당 1명(기존 군사는 교체), 지력 85 이상 & 정치 70 이상(군주 제외) */
+      case 'appointStrategist': {
+        var sT = p.target, sf = st.factions[st.playerFaction];
+        var sAct = p.officer ? st.officers[p.officer] : null;
+        if (!sAct || sAct.city !== city.name || sAct.faction !== st.playerFaction || sAct.status !== 'active') return fail('이 성의 장수를 골라라.');
+        var so = sT ? st.officers[sT] : null;
+        if (!so || so.status !== 'active' || so.faction !== st.playerFaction) return fail('우리 세력의 현역 장수를 골라라.');
+        if (sf && sf.ruler === sT) return fail('군주는 군사가 될 수 없다.');
+        var sIntel = effStat(st, sT, 'intel'), sPol = effStat(st, sT, 'pol');
+        if (sIntel < STRATEGIST_INTEL || sPol < STRATEGIST_POL) {
+          return fail('군사는 지력 ' + STRATEGIST_INTEL + ' 이상 & 정치 ' + STRATEGIST_POL + ' 이상이어야 한다. (' +
+            sT + ' 지력 ' + sIntel + ' · 정치 ' + sPol + ')');
+        }
+        var prevS = sf.strategist;
+        if (prevS === sT) return fail(sT + '은(는) 이미 우리 나라의 군사다.');
+        sf.strategist = sT;
+        var sloy0 = so.loyalty;
+        so.loyalty = clamp((so.loyalty || 50) + 5, 0, 100);
+        msg = '🎖 군사 임명 — ' + sT + '을(를) 우리 나라의 군사(軍師)로 삼았다. 최대 병력 상한 ' + fmtNum(officerCap(st, sT)) +
+          ' (지력 ' + sIntel + ' · 정치 ' + sPol + ') · 충성 +' + (so.loyalty - sloy0) + ' (현재 ' + so.loyalty + ')' +
+          (prevS && prevS !== sT ? ' · 이전 군사 ' + prevS + ' 교체' : '');
         break;
       }
       case 'plot': {
@@ -4451,6 +4506,27 @@ var SG3Engine = (function () {
     });
     return best;
   }
+  /* 72차 — 이 성의 참모 이름만 (officerObj 를 만들지 않는다 → officerCap 안에서 안전하게 부를 수 있다)
+     63차 규칙 그대로: 임명한 참모가 그 성에 있으면 그 사람, 없으면 지력 75↑ 중 가장 높은 사람 */
+  function advisorNameOf(st, cityName) {
+    var c = st.cities ? st.cities[cityName] : null;
+    if (!c || !c.owner) return null;
+    var f = st.factions ? st.factions[c.owner] : null;
+    var n = c.advisor;
+    if (n) {
+      var ao = st.officers ? st.officers[n] : null;
+      if (ao && ao.status === 'active' && ao.faction === c.owner && ao.city === c.name && !(f && f.ruler === n)) return n;
+    }
+    var best = null, bestIntel = -1;
+    officersOf(st, cityName).forEach(function (o) {
+      if (o.faction !== c.owner) return;
+      if (f && f.ruler === o.name) return;
+      var it = effStat(st, o.name, 'intel');
+      if (it < ADVISOR_INTEL) return;
+      if (it > bestIntel || (it === bestIntel && (best === null || o.name < best))) { bestIntel = it; best = o.name; }
+    });
+    return best;
+  }
   /* 63차 — 참모 임명 자격자: 이 성에 있는 우리 장수(군주 제외) 중 지력 75 이상, 지력 높은 순 */
   function advisorCandidates(st, cityName) {
     var c = st.cities[cityName];
@@ -4688,6 +4764,35 @@ var SG3Engine = (function () {
       d: '마음이 떠난 장수가 있사옵니다 — ' + low.slice(0, 4).join(', ') + '. 주공께서는 포상(금 ' + C.GOLD_REWARD + ')으로 충성을 붙드심이 마땅하옵니다.' };
   }
 
+  /* 72차 — 나라의 군사(軍師)가 있으면 천하 형세를 한 줄 보탠다 */
+  function advStrategist(st, c) {
+    var f = st.factions ? st.factions[c.owner] : null;
+    var sn = strategistNameOf(st, c.owner);
+    if (!f || !sn) return null;
+    var mine = power(st, c.owner);
+    var others = aliveFactions(st).filter(function (a) { return a.id !== c.owner; });
+    others.sort(function (a, b) { return power(st, b.id) - power(st, a.id); });
+    var top = others[0] || null;
+    var d;
+    if (!top) {
+      d = sn + ': 사방에 우리뿐이옵니다 — 천하를 손에 넣었사옵니다.';
+    } else if (power(st, top.id) > mine) {
+      var second = others[1];
+      d = sn + ': 지금 천하에서 가장 강한 이는 ' + top.name + '군(전력 약 ' + Math.round(power(st, top.id) / 1000) + '천)이옵니다. ' +
+        '우리 전력은 약 ' + Math.round(mine / 1000) + '천 — 정면으로 맞서기보다 외교(동맹·공동 공격)로 ' +
+        (second ? second.name + '군과 손을 잡으시거나, ' : '') + '우리보다 약한 이웃 성을 먼저 삼키소서.';
+    } else {
+      var weak = null;
+      others.forEach(function (a) {
+        if (isAlly(st, c.owner, a.id)) return;
+        if (!weak || power(st, a.id) < power(st, weak.id)) weak = a;
+      });
+      d = sn + ': 지금 천하에서 우리가 가장 강하옵니다(전력 약 ' + Math.round(mine / 1000) + '천). ' +
+        (weak ? weak.name + '군이 가장 약하옵니다 — ' + weak.name + ' 방면을 먼저 정리하시면 천하 통일에 가깝사옵니다.' : '남은 이웃은 모두 동맹이옵니다 — 때를 기다리소서.');
+    }
+    return { t: '군사 ' + sn + ' — 천하 형세', tone: 'info', d: d };
+  }
+
   /* 참모 조언 — 명령력을 쓰지 않는다. 자격 있는 참모가 없으면 ok:false */
   function advice(st, cityName) {
     var c = st.cities[cityName];
@@ -4701,10 +4806,14 @@ var SG3Engine = (function () {
                  : '군주를 뺀 장수가 없어 참모를 둘 수 없다.'
       };
     }
-    var items = [advTalent(st, c), advDiplo(st, c), advPrice(st, c), advCivic(st, c)];
+    var items = [];
+    var stAdv = advStrategist(st, c);
+    if (stAdv) items.push(stAdv);
+    items = items.concat([advTalent(st, c), advDiplo(st, c), advPrice(st, c), advCivic(st, c)]);
     var lo = advLoyalty(st, c);
     if (lo) items.push(lo);
-    return { ok: true, advisor: adv.name, intel: adv.intel, city: cityName, items: items };
+    return { ok: true, advisor: adv.name, intel: adv.intel, city: cityName, items: items,
+      strategist: strategistNameOf(st, c.owner) };
   }
 
   /* ---------- 세이브 — 슬롯 1~5 (54차에 3칸 → 5칸) ----------
@@ -4880,6 +4989,15 @@ var SG3Engine = (function () {
       if (c.lastDisaster === undefined) c.lastDisaster = null;
       if (typeof c.revoltLock !== 'number') c.revoltLock = 0;
       if (c.advisor === undefined) c.advisor = null;      // 63차 — 참모 임명 (옛 세이브는 없음)
+    });
+    /* 72차 — 군사 · 장군 (옛 세이브에는 없다) */
+    Object.keys(fs).forEach(function (fid) {
+      if (fs[fid].strategist === undefined) fs[fid].strategist = null;
+      if (!Array.isArray(fs[fid].generals)) fs[fid].generals = [];
+    });
+    Object.keys(cs).forEach(function (cn) {
+      var c = cs[cn];
+      if (!c) return;
       if (typeof c.wounded !== 'number' || !isFinite(c.wounded) || c.wounded < 0) c.wounded = 0;
       if (typeof c.horses !== 'number') c.horses = Math.max(10, Math.round((c.land || 400) / 14));
       if (typeof c.crossbows !== 'number') c.crossbows = Math.max(8, Math.round((c.comm || 400) / 20));
@@ -5141,7 +5259,7 @@ var SG3Engine = (function () {
      68차 — ② 헌제 옹립 · 세력 작위 · 관직 / ③ 인연·원수 / ⑤ 설전 3합
      ============================================================ */
   var EMPEROR_BONUS = SG3.EMPEROR_BONUS || { cmd: 1, hire: 10, tax: 0.05, order: 1, diplo: 2 };
-  var OFFICER_CAP_BASE = 12000;      // 관직 없는 장수의 최대 병력 상한
+  var OFFICER_CAP_BASE = 10000;      // 72차 — 직위 없는 일반 장수의 최대 병력 상한 (12,000 → 10,000)
   var TITLE_PROMO_ORDER = 5;         // 승격 즉시 그 세력 모든 성의 민충 +5
   var TITLE_PROMO_LOYAL = 5;         // 승격 즉시 그 세력 모든 장수의 충성 +5
 
@@ -5290,10 +5408,11 @@ var SG3Engine = (function () {
     var rank = titleIdxOf(st, fid);
     return (SG3.OFFICES || []).filter(function (o) { return o.title <= rank; });
   }
-  /* 장수 1명의 최대 병력 상한 = 기본 12,000 + 맡은 관직의 증원 */
+  /* 72차 — 장수 1명의 최대 병력 상한 = 직위 상한(군주 20,000 / 군사·태수 15,000 / 장군 14,000 / 참모 12,000 / 일반 10,000)
+     + 68차 조정 관직의 증원(표기장군 +1,500 등). 여러 직위를 겸하면 가장 높은 직위 상한 하나만 적용한다. */
   function officerCap(st, name) {
     var o = officeOf(st, name);
-    return OFFICER_CAP_BASE + (o ? o.maxTroops : 0);
+    return postCap(st, name) + (o ? o.maxTroops : 0);
   }
   function grantOffice(st, name, officeKey) {
     var off = officeDef(officeKey);
@@ -5325,6 +5444,119 @@ var SG3Engine = (function () {
     if (!prev) return fail(name + '은(는) 관직이 없다.');
     delete officeState(st)[prev.k];
     return { ok: true, msg: '🎖 ' + name + '에게서 「' + prev.n + '」을(를) 거두었다.' };
+  }
+
+  /* ============================================================
+     72차 — 임명 직위(태수 · 참모 · 장군 · 군사)와 직위별 병력 상한
+     · 일반 10,000 / 참모 12,000 / 장군 14,000 / 태수 15,000 / 군사 15,000 / 군주 20,000
+     · 68차 조정 관직 증원은 직위 상한에 더한다(관직이 없으면 정확히 위 수치).
+     · 군사 — 세력당 1명(바꾸면 교체), 지력 85↑ & 정치 70↑ (군주 제외)
+     · 장군 — 조건을 갖춘 자 여러 명, 무력 80↑ 또는 무력+지력 155↑ (군주 제외)
+     ============================================================ */
+  var GENERAL_FORCE_MIN = 80;
+  var GENERAL_SUM_MIN = 155;
+  var STRATEGIST_INTEL = 85;
+  var STRATEGIST_POL = 70;
+  var POST_CAP = { none: 10000, advisor: 12000, general: 14000, gov: 15000, strategist: 15000, ruler: 20000 };
+  var POST_LABEL = { none: '일반 장수', advisor: '참모', general: '장군', gov: '태수', strategist: '군사', ruler: '군주' };
+  function factionGenerals(st, fid) {
+    var f = st && st.factions ? st.factions[fid] : null;
+    return f && Array.isArray(f.generals) ? f.generals : [];
+  }
+  function generalEligible(st, name) {
+    var o = st && st.officers ? st.officers[name] : null;
+    if (!o || o.status !== 'active') return false;
+    var f = st.factions ? st.factions[o.faction] : null;
+    if (f && f.ruler === name) return false;
+    var force = effStat(st, name, 'force'), intel = effStat(st, name, 'intel');
+    return force >= GENERAL_FORCE_MIN || (force + intel) >= GENERAL_SUM_MIN;
+  }
+  /* 자격을 갖춘 장군 후보 — includeCurrent 면 이미 장군인 사람도 'current' 로 함께 돌려준다 */
+  function generalCandidates(st, fid, includeCurrent) {
+    var out = [], f = st.factions ? st.factions[fid] : null;
+    var cur = factionGenerals(st, fid);
+    factionOfficers(st, fid).forEach(function (o) {
+      if (f && f.ruler === o.name) return;
+      if (!generalEligible(st, o.name)) return;
+      var isCur = cur.indexOf(o.name) >= 0;
+      if (isCur && !includeCurrent) return;
+      var force = effStat(st, o.name, 'force'), intel = effStat(st, o.name, 'intel');
+      out.push({ name: o.name, force: force, intel: intel, sum: force + intel, current: isCur });
+    });
+    out.sort(function (a, b) {
+      if (b.force !== a.force) return b.force - a.force;
+      if (b.intel !== a.intel) return b.intel - a.intel;
+      return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+    });
+    return out;
+  }
+  /* 지금 우리 세력의 장군으로 남아 있는 사람(현역 · 같은 세력 · 군주 아님) */
+  function generalsOf(st, fid) {
+    var f = st.factions ? st.factions[fid] : null;
+    if (!f) return [];
+    var out = [];
+    factionGenerals(st, fid).forEach(function (n) {
+      var o = st.officers ? st.officers[n] : null;
+      if (!o || o.status !== 'active' || o.faction !== fid) return;
+      if (f.ruler === n) return;
+      out.push(n);
+    });
+    return out;
+  }
+  function strategistNameOf(st, fid) {
+    var f = st && st.factions ? st.factions[fid] : null;
+    var n = f ? f.strategist : null;
+    if (!n) return null;
+    var o = st.officers ? st.officers[n] : null;
+    if (!o || o.status !== 'active' || o.faction !== fid || f.ruler === n) return null;
+    return n;
+  }
+  function strategistOf(st, fid) {
+    var n = strategistNameOf(st, fid);
+    return n ? officerObj(st, n) : null;
+  }
+  /* 군사 임명 자격자 — 지력 85↑ & 정치 70↑ (군주 제외, 현재 군사는 제외) */
+  function strategistCandidates(st, fid) {
+    var out = [], f = st.factions ? st.factions[fid] : null;
+    var cur = strategistNameOf(st, fid);
+    factionOfficers(st, fid).forEach(function (o) {
+      if (f && f.ruler === o.name) return;
+      if (o.name === cur) return;
+      var intel = effStat(st, o.name, 'intel'), pol = effStat(st, o.name, 'pol');
+      if (intel < STRATEGIST_INTEL || pol < STRATEGIST_POL) return;
+      out.push({ name: o.name, intel: intel, pol: pol });
+    });
+    out.sort(function (a, b) {
+      if (b.intel !== a.intel) return b.intel - a.intel;
+      if (b.pol !== a.pol) return b.pol - a.pol;
+      return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+    });
+    return out;
+  }
+  /* 이 장수가 지금 가진 직위 목록 (key) — 군주가 있으면 'ruler' 하나 */
+  function postsOf(st, name) {
+    var out = [];
+    var o = st && st.officers ? st.officers[name] : null;
+    if (!o || o.status !== 'active' || !o.faction || !st.factions || !st.factions[o.faction]) return out;
+    var f = st.factions[o.faction];
+    if (f.ruler === name) { out.push('ruler'); return out; }
+    var c = o.city && st.cities ? st.cities[o.city] : null;
+    if (c && c.owner === o.faction && c.gov === name) out.push('gov');
+    if (c && c.owner === o.faction && advisorNameOf(st, c.name) === name) out.push('advisor');
+    if (strategistNameOf(st, o.faction) === name) out.push('strategist');
+    if (factionGenerals(st, o.faction).indexOf(name) >= 0) out.push('general');
+    return out;
+  }
+  /* 직위만의 병력 상한 (68차 관직 증원 제외) */
+  function postCap(st, name) {
+    var ps = postsOf(st, name), cap = OFFICER_CAP_BASE;
+    ps.forEach(function (k) { if (POST_CAP[k] > cap) cap = POST_CAP[k]; });
+    return cap;
+  }
+  function postLabels(st, name) {
+    var ps = postsOf(st, name);
+    if (!ps.length) return ['일반 장수'];
+    return ps.map(function (k) { return POST_LABEL[k] || k; });
   }
 
   /* ---------- ③ 인연 · 원수 관계 조회 ---------- */
@@ -5731,6 +5963,23 @@ var SG3Engine = (function () {
     officerCap: officerCap,
     grantOffice: grantOffice,
     dismissOffice: dismissOffice,
+    /* 72차 — 임명 직위(참모 · 장군 · 태수 · 군사)와 직위별 병력 상한 */
+    POST_CAP: POST_CAP,
+    POST_LABEL: POST_LABEL,
+    GENERAL_FORCE_MIN: GENERAL_FORCE_MIN,
+    GENERAL_SUM_MIN: GENERAL_SUM_MIN,
+    STRATEGIST_INTEL: STRATEGIST_INTEL,
+    STRATEGIST_POL: STRATEGIST_POL,
+    factionOfficers: factionOfficers,
+    generalEligible: generalEligible,
+    generalCandidates: generalCandidates,
+    generalsOf: generalsOf,
+    strategistNameOf: strategistNameOf,
+    strategistOf: strategistOf,
+    strategistCandidates: strategistCandidates,
+    postsOf: postsOf,
+    postCap: postCap,
+    postLabels: postLabels,
     bondsOf: bondsOf,
     rivalsOf: rivalsOf,
     bondBetween: bondBetween,

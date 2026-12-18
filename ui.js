@@ -2285,7 +2285,7 @@
     if (cat === 'dip') return '세부 명령을 먼저 고르고, 그다음에 <b>대상 군주</b>를 고른다 — 호감도(-100~+100)·동맹/적대·거리를 보고 정하라. 선물·원조·공동 공격은 사신의 매력·정치가 성패를 가른다. [관계 현황]에서 세력별 호감도를 한눈에 볼 수 있다.';
     if (cat === 'shop') return '병사 100명당 군마·노궁·강노 1점으로 부대를 편성한다. 거래는 명령을 쓰지 않는다.';
     if (cat === 'info') return '참모 조언은 지력 75 이상의 참모가 있을 때 들을 수 있다(명령력 없음). 도시 정보는 항목을 눌러 관련 명령으로 바로 갈 수 있다.';
-    if (cat === 'hr') return '수색·훈련은 금이 들지 않고 명령력만 쓴다. <b>임명</b>을 누르면 <b>[참모 임명]·[태수 임명]</b>이 함께 뜨다(영토가 1개면 태수는 군주 고정). 등용은 이 성의 재야 인재뿐 아니라 <b>도로로 이어진 타국 성의 장수</b>도 충성·매력으로 빼내올 수 있다(설득·금·보물 · 💬 설전 도전). <b>관직 수여</b>는 세력 작위로 해금되는 관직을 맡겨 최대 병력 상한과 충성을 올린다. 포상 창에서는 금 포상과 보물 수여·회수를 함께 할 수 있다.';
+    if (cat === 'hr') return '수색·훈련은 금이 들지 않고 명령력만 쓴다. <b>임명</b>을 누르면 <b>[참모 임명]·[태수 임명]·[장군 임명]·[군사 임명]</b> 네 버튼이 함께 뜨다(영토가 1개면 태수는 군주 고정 · 장군·군사는 세력 전체에서 고른다). 직위별 병력 상한 — 일반 10,000 · 참모 12,000 · 장군 14,000 · 태수 15,000 · 군사 15,000 · 군주 20,000. 등용은 이 성의 재야 인재뿐 아니라 <b>도로로 이어진 타국 성의 장수</b>도 충성·매력으로 빼내올 수 있다(설득·금·보물 · 💬 설전 도전). <b>관직 수여</b>는 세력 작위로 해금되는 조정 관직을 맡겨 직위 상한에 병력 증원과 충성을 더한다. 포상 창에서는 금 포상과 보물 수여·회수를 함께 할 수 있다.';
     if (cat === 'plot') return '모략 — 이간·유언비어·밀정·이간전(구호탄랑). 누르기 전에 아래 <b>설명 칸</b>에서 무엇을 하는지·성공 조건·소모 비용을 확인하라. 모두 명령 1을 쓴다.';
     if (cat === 'mil') return '징병은 금·병량을 쓰고 민충을 떨어뜨린다. 훈련은 무료이며 여러 장수를 한 번에 조련할 수 있다.';
     return '개간·상업·치수·보수·순찰로 성을 키운다. 내정에는 최대 3명을 함께 투입할 수 있다(첫 사람 100%·보조 50%). 세율은 나라 전체와 이 성만 따로 정할 수 있다.';
@@ -2624,7 +2624,7 @@
   var ACT_NAME = {
     devLand: '개간', devComm: '상업', devFlood: '치수', fortify: '보수', patrol: '순찰',
     recruit: '징병', train: '훈련', search: '수색', hire: '등용', reward: '포상',
-    appoint: '태수 임명', appointAdvisor: '참모 임명', office: '관직 수여',
+    appoint: '태수 임명', appointAdvisor: '참모 임명', appointGeneral: '장군 임명', appointStrategist: '군사 임명', office: '관직 수여',
     ally: '동맹', break: '동맹 파기', declare: '선전포고', plot: '이간', rumor: '유언비어',
     instigate: '이간전', move: '이동', transport: '수송', equip: '병과 편제', assign: '병력 배치',
     scout: '밀정', gift: '선물', aid: '원조 요청', joint: '공동 공격', tax: '세율',
@@ -2668,7 +2668,7 @@
     var chg = (r.chg || []).slice();
     /* 그 명령의 핵심 수치 — 순찰=민충, 포상=충성처럼 먼저 보여 줄 항목 */
     var MAIN_KEY = { devLand: '토지', devComm: '상업', devFlood: '치수', fortify: '방어', patrol: '민충',
-      recruit: '병력', train: '훈련', reward: '충성', appoint: '충성', appointAdvisor: '충성', office: '충성' };
+      recruit: '병력', train: '훈련', reward: '충성', appoint: '충성', appointAdvisor: '충성', appointGeneral: '충성', appointStrategist: '충성', office: '충성' };
     var main = null;
     var mk = MAIN_KEY[r.action || ''];
     if (mk) { for (var mi = 0; mi < chg.length; mi++) { if (chg[mi].k === mk && chg[mi].d > 0) { main = chg[mi]; break; } } }
@@ -2992,6 +2992,7 @@
     appoint: ['pol'], appointTgt: ['pol'],
     /* 63차 — 참모 임명 — 자격도 효과도 지력 하나 */
     appointAdvisor: ['intel'], advTgt: ['intel'],
+    appointGeneral: [], appointStrategist: [],
     plot: ['intel'], plotTgt: ['intel'], rumor: ['intel'], scout: ['intel'],
     instigate: ['intel', 'charm'],
     ally: ['charm'], gift: ['charm'], joint: ['charm'], aid: ['charm', 'pol'],
@@ -3201,10 +3202,11 @@
     if (!o) return;
     var base = SG3.OFF[name];
     var tr = SG3.TRAITS[o.trait] || { name: o.trait, desc: '' };
-    /* 직위 — 군주 / 태수 / 일반 장수 (+ 68차 관직) */
+    /* 직위 — 군주 / 태수 / 군사 / 장군 / 참모 (+ 68차 조정 관직) — 72차 확장 */
     var off68 = SG3Engine.officeOf(st, name);
-    var post = isRuler(o) ? '군주' : (o.city && st.cities[o.city] && st.cities[o.city].gov === name ? '태수' : '장수');
-    if (off68) post += ' · ' + off68.n;
+    var pLabels = SG3Engine.postLabels(st, name);
+    var post = pLabels.join(' · ');
+    if (off68) post += ' · ' + off68.n + '(관직)';
     var h = '<div class="ohead">' + por(name, 'lg') +
       '<div class="grow"><div class="nm" style="font-size:20px">' + esc(name) + '</div>' +
       '<div class="osub">' + (o.faction ? st.factions[o.faction].name + '군' : (o.status === 'free' ? '재야' : o.status)) +
@@ -3223,12 +3225,17 @@
     var myT = SG3Engine.troopsOf(st, name);
     h += '<div class="stats">' + stat('편성 병과', wt) + stat('맡은 병력', fmt(myT)) +
       stat('병력 상한', fmt(SG3Engine.officerCap(st, name))) +
-      stat('관직', off68 ? off68.n : '—') +
+      stat('직위', pLabels.join(' · ')) +
+      stat('관직', off68 ? off68.n + '(관직)' : '—') +
       stat('성 예비', o.faction === st.playerFaction && st.cities[o.city] ? fmt(SG3Engine.reserveOf(st, o.city)) : '-') +
       stat('훈련', o.train === undefined ? '-' : o.train) +
       stat('예비 훈련', oc.train === undefined ? '-' : oc.train) + '</div>';
+    var pCap = SG3Engine.postCap(st, name);
+    var capNote = '🏷 병력 상한 ' + fmt(SG3Engine.officerCap(st, name)) + ' = 직위 ' + pLabels.join('·') + ' ' + fmt(pCap) +
+      (off68 && off68.maxTroops ? ' + 조정 관직 ' + esc(off68.n) + ' ' + fmt(off68.maxTroops) : '');
+    h += '<div class="sub" style="font-size:10.5px;color:#9fd0b4;margin-top:3px">' + capNote + '</div>';
     if (off68) {
-      h += '<div class="sub" style="font-size:10.5px;color:#9fd0b4;margin-top:3px">🎖 ' + esc(off68.n) + ' (' + esc(off68.han) + ') — 최대 병력 상한 +' +
+      h += '<div class="sub" style="font-size:10.5px;color:#9fd0b4;margin-top:3px">🎖 조정 관직 — ' + esc(off68.n) + ' (' + esc(off68.han) + ') — 직위 상한에 병력 +' +
         fmt(off68.maxTroops) + ' · ' + esc(off68.desc) + '</div>';
     }
     h += '<div class="sub" style="font-size:11px;color:#9a917d;margin-top:4px">' +
@@ -3467,11 +3474,11 @@
 
   /* ============================================================
      63차 — 인사 → 임명 (참모 임명 · 태수 임명)
-     사용자 요청: "임명에 왜 참모는 안 뜨지? 대상자가 없더라도 참모 임명 버튼은
-                  일단 있어야 하고, 누르면 대상자가 있으면 고르게, 없으면 없다고 알려야 한다"
-     → 임명 창에는 **[참모 임명] [태수 임명] 두 버튼이 언제나 함께** 뜨다.
-       · 참모 — 이 성의 우리 장수(군주 제외) 중 지력 75 이상. 없으면 없다고 알려 준다
-       · 태수 — 영토가 1개면 **군주 고정** (바꿀 수 없다는 것을 알려 준다)
+     72차 — 임명 직위 확장: **[태수 · 참모 · 장군 · 군사] 네 버튼**과 직위별 최대 병력 상한
+       · 일반 10,000 / 참모 12,000 / 장군 14,000 / 태수 15,000 / 군사 15,000 / 군주 20,000
+       · 68차 조정 관직 증원은 직위 상한에 더해진다(공석이면 위 수치 그대로)
+       · 장군 — 무력 80↑ 또는 무력+지력 155↑, 여러 명 임명 가능
+       · 군사 — 지력 85↑ & 정치 70↑, 나라 전체에 1명(바꾸면 교체)
      ============================================================ */
   function apNowRow(k, v) {
     return '<div class="aprow"><span class="k">' + k + '</span><span class="v">' + esc(v) + '</span></div>';
@@ -3490,20 +3497,37 @@
     var advSet = SG3Engine.advisorAppointed(st, selCity);
     var rule = SG3Engine.govRule(st, selCity);
     var nCand = SG3Engine.advisorCandidates(st, selCity).length;
+    var gens = SG3Engine.generalsOf(st, st.playerFaction);
+    var nGenCand = SG3Engine.generalCandidates(st, st.playerFaction).length;
+    var sName = SG3Engine.strategistNameOf(st, st.playerFaction);
+    var nStrCand = SG3Engine.strategistCandidates(st, st.playerFaction).length;
+    var PC = SG3Engine.POST_CAP;
     var h = artBar('appoint');
     h += '<div class="aplead">' + esc(c.name) + ' — 누구에게 무슨 자리를 맡길까. <b>명령 1</b>을 쓴다.</div>';
     h += '<div class="apgrid">' +
       '<button class="apbtn" id="ap-advisor">' +
         '<span class="apem">📜</span><b>참모 임명</b>' +
-        '<span class="apc">무료 · 명령 1</span>' +
+        '<span class="apc">무료 · 명령 1 · 병력 상한 ' + fmt(PC.advisor) + '</span>' +
         '<i class="apd">지력 ' + SG3Engine.ADVISOR_INTEL + ' 이상 — 참모 조언을 올린다</i>' +
         '<span class="apwho">' + (adv ? esc(adv.name) + ' <em>지력 ' + adv.intel + '</em>' + (advSet ? ' · 임명' : ' · 자동') : '아직 없음') + '</span>' +
       '</button>' +
       '<button class="apbtn' + (rule.locked ? ' lock' : '') + '" id="ap-gov">' +
         '<span class="apem">' + (rule.locked ? '🔒' : '🏛') + '</span><b>태수 임명</b>' +
-        '<span class="apc">무료 · 명령 1' + (rule.locked ? ' · 군주 고정' : '') + '</span>' +
+        '<span class="apc">무료 · 명령 1 · 병력 상한 ' + fmt(PC.gov) + (rule.locked ? ' · 군주 고정' : '') + '</span>' +
         '<i class="apd">성의 정치를 맡는다 — 부상병 회복 · 위임 내정</i>' +
         '<span class="apwho">' + (c.gov ? esc(c.gov) : '공석') + (mf && mf.ruler === c.gov ? ' <em>군주</em>' : '') + '</span>' +
+      '</button>' +
+      '<button class="apbtn" id="ap-general">' +
+        '<span class="apem">⚔</span><b>장군 임명</b>' +
+        '<span class="apc">무료 · 명령 1 · 병력 상한 ' + fmt(PC.general) + '</span>' +
+        '<i class="apd">무력 ' + SG3Engine.GENERAL_FORCE_MIN + '↑ 또는 무력+지력 ' + SG3Engine.GENERAL_SUM_MIN + '↑ — 여러 명 가능</i>' +
+        '<span class="apwho">' + (gens.length ? gens.length + '명 — ' + esc(gens.slice(0, 3).join('·')) + (gens.length > 3 ? ' 외' : '') : '아직 없음') + '</span>' +
+      '</button>' +
+      '<button class="apbtn" id="ap-strategist">' +
+        '<span class="apem">🎖</span><b>군사 임명</b>' +
+        '<span class="apc">무료 · 명령 1 · 병력 상한 ' + fmt(PC.strategist) + '</span>' +
+        '<i class="apd">지력 ' + SG3Engine.STRATEGIST_INTEL + '↑ &amp; 정치 ' + SG3Engine.STRATEGIST_POL + '↑ — 나라에 1명</i>' +
+        '<span class="apwho">' + (sName ? esc(sName) + ' <em>교체 가능</em>' : '아직 없음') + '</span>' +
       '</button>' +
       '</div>';
     if (rule.note) {
@@ -3513,8 +3537,15 @@
       apNowRow('참모', adv ? adv.name + ' (지력 ' + adv.intel + ')' : '없음 (지력 ' + SG3Engine.ADVISOR_INTEL + '↑)' ) +
       apNowRow('참모 자격자', nCand ? nCand + '명 (지력 ' + SG3Engine.ADVISOR_INTEL + ' 이상)' : '없음') +
       apNowRow('태수', (c.gov || '공석') + (mf && mf.ruler === c.gov ? ' · 군주' : '')) +
+      apNowRow('장군', gens.length ? gens.length + '명 — ' + gens.join('·') + ' (자격자 ' + nGenCand + '명)' : '없음 (자격자 ' + nGenCand + '명)') +
+      apNowRow('군사', sName ? sName + ' (나라 1명)' + (nStrCand ? ' · 교체 자격자 ' + nStrCand + '명' : '') : '없음 (자격자 ' + nStrCand + '명)') +
       apNowRow('영토', nCity + '개 성' + (nCity <= 1 ? ' — 군주가 직접 다스린다' : '')) +
       '</div>';
+    h += '<div class="sub" style="font-size:10.5px;color:#9a917d;line-height:1.5;margin-top:6px">' +
+      '직위별 병력 상한 — 일반 ' + fmt(PC.none) + ' · 참모 ' + fmt(PC.advisor) + ' · 장군 ' + fmt(PC.general) +
+      ' · 태수 ' + fmt(PC.gov) + ' · 군사 ' + fmt(PC.strategist) + ' · 군주 ' + fmt(PC.ruler) +
+      '<br>68차 조정 관직(표기장군 등)의 증원은 직위 상한에 더해진다. 여러 직위를 겸하면 가장 높은 직위 상한 하나만 적용되며, ' +
+      '직위가 바뀌어 상한이 낮아져도 이미 맡은 병력은 줄지 않는다.</div>';
     openModal('👤 인사 — 임명', h, [{ label: '닫기' }]);
     if ($('ap-advisor')) $('ap-advisor').onclick = function () { pickAdvisorTarget(); };
     if ($('ap-gov')) $('ap-gov').onclick = function () {
@@ -3528,8 +3559,96 @@
           var r = SG3Engine.perform(st, 'appoint', { city: selCity, officer: name, target: target });
           toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
         }, 'appoint', null, null, '');
-      }, null, '태수의 <b>정치력</b>은 성의 부상병 회복과 위임 내정에 쓰인다. <b>군주</b>를 골라 군주가 직접 다스리게 할 수도 있다.', null, 'appointTgt');
+      }, null, '태수의 정치력은 성의 부상병 회복과 위임 내정에 쓰인다(병력 상한 ' + fmt(PC.gov) + '). 군주를 골라 군주가 직접 다스리게 할 수도 있다.', null, 'appointTgt');
     };
+    if ($('ap-general')) $('ap-general').onclick = function () { pickGeneralTarget(); };
+    if ($('ap-strategist')) $('ap-strategist').onclick = function () { pickStrategistTarget(); };
+  }
+  /* 72차 — 임명은 대상 장수가 어느 성에 있든 되고, 명령은 이 성의 아직 행동하지 않은 장수가 낸다 */
+  function pickPostActor(target, act, title) {
+    pickOfficer('명령을 내릴 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
+      var r = SG3Engine.perform(st, act, { city: selCity, officer: name, target: target });
+      toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
+    }, 'appoint', null, null, '');
+  }
+  /* 72차 — 장군 임명: 나라의 현역 장수(군주 제외) 중 무력 80↑ 또는 무력+지력 155↑ */
+  function pickGeneralTarget() {
+    var fid = st.playerFaction;
+    var gens = SG3Engine.generalsOf(st, fid);
+    var cands = SG3Engine.generalCandidates(st, fid);
+    var cond = '무력 ' + SG3Engine.GENERAL_FORCE_MIN + ' 이상 또는 무력+지력 ' + SG3Engine.GENERAL_SUM_MIN + ' 이상';
+    if (!cands.length) {
+      var h = '<div class="apnone"><div class="api">⚔</div><b>' +
+        esc(gens.length ? '장군 자격을 갖춘 장수는 이미 모두 장군입니다.' : '장군 자격을 갖춘 장수가 없습니다.') + '</b>' +
+        '<div class="apd">장군 조건 — ' + cond + ' (군주 제외) · 병력 상한 ' + fmt(SG3Engine.POST_CAP.general) + '</div>';
+       if (!gens.length) {
+        var bestF = null, bestS = null;
+        SG3Engine.factionOfficers(st, fid).forEach(function (o) {
+          if (o.name === st.factions[fid].ruler) return;
+          var f0 = SG3Engine.effStat(st, o.name, 'force'), i0 = SG3Engine.effStat(st, o.name, 'intel');
+          if (!bestF || f0 > bestF.v) bestF = { n: o.name, v: f0, i: i0 };
+          if (!bestS || f0 + i0 > bestS.v) bestS = { n: o.name, v: f0 + i0, f: f0, i: i0 };
+        });
+        if (bestF) h += '<div class="apd">가장 무력이 높은 장수는 <b>' + esc(bestF.n) + '</b>(무력 ' + bestF.v + ')' +
+          (bestF.v < SG3Engine.GENERAL_FORCE_MIN ? ' — ' + (SG3Engine.GENERAL_FORCE_MIN - bestF.v) + ' 모자랍니다.' : '') + '</div>';
+        if (bestS) h += '<div class="apd">무력+지력이 가장 높은 장수는 <b>' + esc(bestS.n) + '</b>(무력 ' + bestS.f + ' + 지력 ' + bestS.i + ' = ' + bestS.v + ')' +
+          (bestS.v < SG3Engine.GENERAL_SUM_MIN ? ' — ' + (SG3Engine.GENERAL_SUM_MIN - bestS.v) + ' 모자랍니다.' : '') + '</div>';
+        h += '<div class="apd">무력·지력을 보물이나 훈련으로 올리면 장군을 앉힐 수 있습니다.</div>';
+      }
+      h += '</div>';
+      openModal('⚔ 장군 임명', h, [{ label: '닫기' }]);
+      return;
+    }
+    var hb = '<div class="sub" style="margin:2px 0 7px;line-height:1.55;color:#d8c9a4">장군 조건 — ' + cond + ' (군주 제외). <b>여러 명</b> 임명할 수 있고, 병력 상한이 <b>' +
+      fmt(SG3Engine.POST_CAP.general) + '</b>이 된다. 지금 장군 ' + gens.length + '명.</div>';
+    hb += cands.map(function (cd) {
+      return '<button class="row pick" style="width:100%;text-align:left" data-pt="general" data-p="' + esc(cd.name) + '">' + por(cd.name, 'md') +
+        '<div class="grow"><div class="nm">' + esc(cd.name) +
+        ' <span class="tag">무력 ' + cd.force + ' · 지력 ' + cd.intel + '</span>' +
+        ' <span class="tag">무력+지력 ' + cd.sum + '</span></div>' +
+        '<div class="sub">직위: ' + esc(SG3Engine.postLabels(st, cd.name).join(' · ')) + ' · 병력 상한 ' + fmt(SG3Engine.officerCap(st, cd.name)) + '</div></div></button>';
+    }).join('');
+    openModal('⚔ 장군 임명 — 대상 선택', hb, [{ label: '취소' }]);
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-pt="general"]'), function (b) {
+      b.onclick = function () { var nm = b.getAttribute('data-p'); closeModal(); pickPostActor(nm, 'appointGeneral', '장군 임명'); };
+    });
+  }
+  /* 72차 — 군사 임명: 나라 전체 1명, 지력 85↑ & 정치 70↑ (군주 제외) — 기존 군사가 있으면 교체 */
+  function pickStrategistTarget() {
+    var fid = st.playerFaction;
+    var cur = SG3Engine.strategistNameOf(st, fid);
+    var cands = SG3Engine.strategistCandidates(st, fid);
+    var cond = '지력 ' + SG3Engine.STRATEGIST_INTEL + ' 이상 &amp; 정치 ' + SG3Engine.STRATEGIST_POL + ' 이상';
+    if (!cands.length) {
+      var h = '<div class="apnone"><div class="api">🎖</div><b>' +
+        esc(cur ? '지금 군사 ' + cur + ' 외에는 군사 자격을 갖춘 장수가 없습니다.' : '군사 자격을 갖춘 장수가 없습니다.') + '</b>' +
+        '<div class="apd">군사 조건 — ' + cond + ' (군주 제외) · 나라에 1명 · 병력 상한 ' + fmt(SG3Engine.POST_CAP.strategist) + '</div>';
+      var bestI = null, bestP = null;
+      SG3Engine.factionOfficers(st, fid).forEach(function (o) {
+        if (o.name === st.factions[fid].ruler) return;
+        var i0 = SG3Engine.effStat(st, o.name, 'intel'), p0 = SG3Engine.effStat(st, o.name, 'pol');
+        if (!bestI || i0 > bestI.v) bestI = { n: o.name, v: i0, p: p0 };
+        if (!bestP || p0 > bestP.v) bestP = { n: o.name, v: p0, i: i0 };
+      });
+      if (bestI) h += '<div class="apd">가장 지력이 높은 장수는 <b>' + esc(bestI.n) + '</b>(지력 ' + bestI.v + ' · 정치 ' + bestI.p + ')</div>';
+      if (bestP) h += '<div class="apd">가장 정치가 높은 장수는 <b>' + esc(bestP.n) + '</b>(정치 ' + bestP.v + ' · 지력 ' + bestP.i + ')</div>';
+      h += '<div class="apd">등용·수색으로 인재를 들이거나 병서·보물로 지력·정치를 올리면 군사를 앉힐 수 있습니다.</div></div>';
+      openModal('🎖 군사 임명', h, [{ label: '닫기' }]);
+      return;
+    }
+    var hb = '<div class="sub" style="margin:2px 0 7px;line-height:1.55;color:#d8c9a4">군사 조건 — ' + cond + ' (군주 제외). 나라 전체에 <b>1명</b>이고 병력 상한이 <b>' +
+      fmt(SG3Engine.POST_CAP.strategist) + '</b>이 된다. ' +
+      (cur ? '다른 장수를 고르면 지금 군사 <b>' + esc(cur) + '</b>을(를) 교체한다.' : '아직 군사가 없다.') + '</div>';
+    hb += cands.map(function (cd) {
+      return '<button class="row pick" style="width:100%;text-align:left" data-pt="strategist" data-p="' + esc(cd.name) + '">' + por(cd.name, 'md') +
+        '<div class="grow"><div class="nm">' + esc(cd.name) +
+        ' <span class="tag">지력 ' + cd.intel + ' · 정치 ' + cd.pol + '</span></div>' +
+        '<div class="sub">직위: ' + esc(SG3Engine.postLabels(st, cd.name).join(' · ')) + ' · 병력 상한 ' + fmt(SG3Engine.officerCap(st, cd.name)) + '</div></div></button>';
+    }).join('');
+    openModal('🎖 군사 임명 — 대상 선택', hb, [{ label: '취소' }]);
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-pt="strategist"]'), function (b) {
+      b.onclick = function () { var nm = b.getAttribute('data-p'); closeModal(); pickPostActor(nm, 'appointStrategist', '군사 임명'); };
+    });
   }
   /* 참모 임명 — 자격자가 있으면 고르게, 없으면 없다고 알려 준다 */
   function pickAdvisorTarget() {
@@ -3553,7 +3672,7 @@
     }, function (name) {
       var r = SG3Engine.perform(st, 'appointAdvisor', { city: selCity, officer: name, target: name });
       toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
-    }, 'appoint', '참모는 이 성의 우리 장수 중 <b>지력 ' + SG3Engine.ADVISOR_INTEL + ' 이상</b>에서 고른다. 참모가 되면 충성 +5, 참모 조언을 맡는다 (무료 · 명령 1).', null, 'advTgt');
+    }, 'appoint', '참모는 이 성의 우리 장수 중 <b>지력 ' + SG3Engine.ADVISOR_INTEL + ' 이상</b>에서 고른다. 참모가 되면 충성 +5, 참모 조언을 맡고 병력 상한이 <b>' + fmt(SG3Engine.POST_CAP.advisor) + '</b>이 된다 (무료 · 명령 1).', null, 'advTgt');
   }
 
   /* ---------- 명령 ---------- */
@@ -3869,7 +3988,9 @@
     }
     var h = '<div class="row" style="align-items:flex-start">' + por(r.advisor, 'lg') +
       '<div class="grow"><div class="nm" style="font-size:17px">' + esc(r.advisor) + ' <span class="tag">참모 · 지력 ' + r.intel + '</span></div>' +
-      '<div class="sub">주공, ' + esc(selCity) + '의 형편을 살펴 아뢰옵니다 — 명령력은 들지 않사옵니다.</div></div></div>';
+      '<div class="sub">주공, ' + esc(selCity) + '의 형편을 살펴 아뢰옵니다 — 명령력은 들지 않사옵니다.</div>' +
+      (r.strategist ? '<div class="sub" style="font-size:11px;color:#9fd0b4;margin-top:2px">🎖 나라의 군사 ' + esc(r.strategist) + '이(가) 천하 형세를 함께 살폈습니다.</div>' : '') +
+      '</div></div>';
     r.items.forEach(function (it, i) {
       h += '<div class="advitem ' + (it.tone || 'info') + '"><div class="hd">' + (i + 1) + '. ' + esc(it.t) + '</div>' +
         '<div class="d">' + esc(it.d) + '</div></div>';
@@ -4175,7 +4296,7 @@
     buyFood: 'coin', sellFood: 'coin', buyHorse: 'coin', buyCrossbow: 'coin', buyHeavy: 'coin',
     reward: 'coin', gift: 'coin',
     hire: 'fanfare', ally: 'fanfare', joint: 'fanfare', aid: 'fanfare',
-    appoint: 'fanfare', appointAdvisor: 'fanfare', office: 'fanfare'
+    appoint: 'fanfare', appointAdvisor: 'fanfare', appointGeneral: 'fanfare', appointStrategist: 'fanfare', office: 'fanfare'
   };
   function resultSfx(r) {
     if (!r) return;
@@ -7391,9 +7512,20 @@
     var nt = SG3Engine.nextTitleInfo(st, fid);
     var bf = SG3Engine.factionBuff(st, fid);
     var emp = SG3Engine.emperorInfo(st);
+    var strName = SG3Engine.strategistNameOf(st, fid);
+    var genNames = SG3Engine.generalsOf(st, fid);
     var h = '<div class="factionbox"><div class="big">' + esc(f.name) + '군 · 「' + esc(ttl.n) + '」(' + esc(ttl.han) + ')</div>' +
-      '<div>군주 <b>' + esc(f.ruler) + '</b> · 보유 성 <b>' + nt.cities + '</b> · 세력 규모(병력+방어) <b>' + fmt(nt.power) + '</b></div>' +
+      '<div>군주 <b>' + esc(f.ruler) + '</b> · 군사(軍師) ' + (strName ? '<b>' + esc(strName) + '</b>' : '공석') +
+      ' · 보유 성 <b>' + nt.cities + '</b> · 세력 규모(병력+방어) <b>' + fmt(nt.power) + '</b></div>' +
       '<div class="sub">' + esc(ttl.desc) + '</div></div>';
+    /* 72차 — 세력의 군사 · 장군 (인사 → 임명에서 앉힌다) */
+    h += '<div class="factionbox"><b>🎖 군사 · 장군</b>' +
+      '<div class="pr">군사(軍師) — ' + (strName
+        ? esc(strName) + ' (지력 ' + SG3Engine.effStat(st, strName, 'intel') + ' · 정치 ' + SG3Engine.effStat(st, strName, 'pol') + ' · 병력 상한 ' + fmt(SG3Engine.officerCap(st, strName)) + ')'
+        : '공석 — 인사 → 임명 → [군사 임명] (지력 ' + SG3Engine.STRATEGIST_INTEL + '↑ & 정치 ' + SG3Engine.STRATEGIST_POL + '↑)') + '</div>' +
+      '<div class="pr">장군(將軍) ' + genNames.length + '명 — ' + (genNames.length ? esc(genNames.join(' · ')) : '없음 (무력 ' + SG3Engine.GENERAL_FORCE_MIN + '↑ 또는 무력+지력 ' + SG3Engine.GENERAL_SUM_MIN + '↑)') + '</div>' +
+      '<div class="sub">직위별 병력 상한 — 일반 ' + fmt(SG3Engine.POST_CAP.none) + ' · 참모 ' + fmt(SG3Engine.POST_CAP.advisor) + ' · 장군 ' + fmt(SG3Engine.POST_CAP.general) +
+      ' · 태수 ' + fmt(SG3Engine.POST_CAP.gov) + ' · 군사 ' + fmt(SG3Engine.POST_CAP.strategist) + ' · 군주 ' + fmt(SG3Engine.POST_CAP.ruler) + ' (조정 관직 증원은 더해진다)</div></div>';
     if (nt.next) {
       var okC = nt.cities >= nt.next.cities, okP = nt.power >= nt.next.power;
       var canNow = okC && okP;
@@ -7475,8 +7607,9 @@
       });
       return;
     }
-    var h2 = '<div class="factionbox"><div class="big">🎖 관직 — 「' + esc(ttl.n) + '」(' + esc(ttl.han) + ')</div>' +
-      '<div class="sub">관직은 세력 작위로 해금된다. 수여받은 장수는 <b>최대 병력 상한</b>(기본 ' + fmt(SG3Engine.OFFICER_CAP_BASE) + ')이 오르고 <b>충성</b>이 오른다. 무료 · 명령력 소모 없음 · 한 관직에 한 명.</div></div>';
+    var h2 = '<div class="factionbox"><div class="big">🎖 조정 관직 — 「' + esc(ttl.n) + '」(' + esc(ttl.han) + ')</div>' +
+      '<div class="sub">관직은 세력 작위로 해금된다. 수여받은 장수는 <b>직위 상한에 더해</b> 병력 상한(일반 직위 ' + fmt(SG3Engine.OFFICER_CAP_BASE) + ')이 오르고 <b>충성</b>이 오른다. 무료 · 명령력 소모 없음 · 한 관직에 한 명.' +
+      '<br>※ 인사 → 임명의 직위 「군사(軍師)」(나라 1명 · 상한 ' + fmt(SG3Engine.POST_CAP.strategist) + ')와 이름이 같으나 <b>별개</b>다 — 조정 관직 「군사」는 병력 +2,500을 직위 상한에 더한다.</div></div>';
     (SG3.OFFICES || []).forEach(function (o) {
       var unlocked = o.title <= rank;
       var holder = SG3Engine.officeHolder(st, o.k);
@@ -7490,6 +7623,7 @@
       }
       h2 += hh + '</div>';
     });
+    h2 += '<div class="sub" style="font-size:10.5px;color:#9a917d;line-height:1.5;margin-bottom:6px">수여하면 직위 상한에 관직 증원이 더해진다 — 예: 일반 장수(' + fmt(SG3Engine.POST_CAP.none) + ') + 표기장군(+1,500) = ' + fmt(SG3Engine.POST_CAP.none + 1500) + '. 장군·군사 같은 직위 상한은 인사 → 임명에서 올린다.</div>';
     openModal('🎖 관직 — ' + ttl.n, h2, [{ label: '닫기' }]);
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-ofc]'), function (b) {
       b.onclick = function () {
@@ -7524,18 +7658,25 @@
     renderDebate();
   }
 
+  /* 72차 — 설전 결과를 한눈에 읽히는 말로: 설전 대승 / 설전 승리 / 설전 무승부 / 설전 패배 / 설전 대패 */
+  function debateOutcome(result, grade) {
+    if (result === 'win') return grade === '대승' ? '대승' : '승리';
+    if (result === 'lose') return grade === '대패' ? '대패' : '패배';
+    return '무승부';
+  }
   function debateBonusText(kind, ds) {
     var b = SG3Engine.debateBonusFor(kind, ds);
     if (!b.result) return '';
+    var ol = '설전 ' + debateOutcome(b.result, b.grade);
     if (kind === 'hire') {
-      if (b.instant) return '등용 설득 성공률이 <b>100% — 즉시 성사</b>로 오른다 (설전 ' + esc(b.grade) + ')';
-      return '등용 설득 성공률 <b>' + (b.chance >= 0 ? '+' : '') + b.chance + '%</b> (설전 ' + esc(b.grade) + ')';
+      if (b.instant) return '등용 설득 성공률이 <b>100% — 즉시 성사</b>로 오른다 (' + ol + ')';
+      return '등용 설득 성공률 <b>' + (b.chance >= 0 ? '+' : '') + b.chance + '%</b> (' + ol + ')';
     }
     if (kind === 'ally') {
-      if (b.instant) return '동맹 성공률이 <b>100% — 즉시 성사</b>로 오른다 (설전 ' + esc(b.grade) + ')';
-      return '동맹 성공률 <b>' + (b.chance >= 0 ? '+' : '') + b.chance + '%</b> (설전 ' + esc(b.grade) + ')';
+      if (b.instant) return '동맹 성공률이 <b>100% — 즉시 성사</b>로 오른다 (' + ol + ')';
+      return '동맹 성공률 <b>' + (b.chance >= 0 ? '+' : '') + b.chance + '%</b> (' + ol + ')';
     }
-    return '선물 호감도 <b>+' + b.relation + '</b> 추가 (설전 ' + esc(b.grade) + ')';
+    return '선물 호감도 <b>+' + b.relation + '</b> 추가 (' + ol + ')';
   }
 
   function renderDebate() {
@@ -7572,12 +7713,14 @@
       h += '</div>';
       openModal('💬 설전 — 3합', h, [{ label: '포기', close: false, onClick: function () { closeModal(); debate = null; } }]);
     } else {
-      var resLab = ds.result === 'win' ? '승리 — ' + ds.grade : (ds.result === 'lose' ? '패배 — ' + ds.grade : '무승부');
+      var outTxt = debateOutcome(ds.result, ds.grade);
+      var resLab = '설전 ' + outTxt;
+      var gapTxt = ds.margin === 0 ? '동점' : Math.abs(ds.margin) + '점 차';
       h += '<div class="dbresult"><div class="g">' + esc(resLab) + '</div>' +
-        '<div class="sub">점수 ' + ds.myScore + ' : ' + ds.foeScore + ' (마진 ' + (ds.margin >= 0 ? '+' : '') + ds.margin + ')</div>' +
+        '<div class="sub">점수 ' + ds.myScore + ' : ' + ds.foeScore + ' (' + gapTxt + ')</div>' +
         '<div class="bonus">' + debateBonusText(o.kind, ds) + '</div></div>';
       var actLabel = o.kind === 'hire' ? '등용 시도' : (o.kind === 'ally' ? '동맹 시도' : '선물 보내기');
-      openModal('💬 설전 결과 — ' + (ds.result === 'win' ? '승리' : (ds.result === 'lose' ? '패배' : '무승부')), h, [
+      openModal('💬 설전 결과 — ' + outTxt, h, [
         { label: actLabel, cls: 'primary', close: false, onClick: doDebateAction },
         { label: '닫기', close: false, onClick: function () { closeModal(); debate = null; } }
       ]);
@@ -7711,7 +7854,11 @@
       '· 어느 성에서는 군량을 매입·매출하고 군마·노궁·강노를 살 수 있다. 시세는 매달 변한다.<br>' +
       '· 상인 거래는 명령을 쓰지 않는다.<br><br>' +
       '<b style="color:#f0d48a">태수 · 참모</b><br>' +
-      '· 성마다 <b>태수</b>가 있다. 새 게임·성 점령·태수 공석 때 군주(그 성에 있으면) 또는 정치·지력이 가장 높은 장수가 앉는다. <b>인사 → 임명</b>에서 <b>[참모 임명]·[태수 임명]</b> 두 버튼으로 바꾸거나 앉힌다.<br>' +
+      '· 성마다 <b>태수</b>가 있다. 새 게임·성 점령·태수 공석 때 군주(그 성에 있으면) 또는 정치·지력이 가장 높은 장수가 앉는다. <b>인사 → 임명</b>에서 <b>[태수 임명]·[참모 임명]·[장군 임명]·[군사 임명]</b> 네 버튼으로 바꾸거나 앉힌다(장군·군사는 세력 전체에서 고른다).<br>' +
+      '· <b>직위별 최대 병력 상한</b> — 일반 장수 ' + fmt(SG3Engine.POST_CAP.none) + ' · 참모 ' + fmt(SG3Engine.POST_CAP.advisor) + ' · 장군 ' + fmt(SG3Engine.POST_CAP.general) +
+      ' · 태수 ' + fmt(SG3Engine.POST_CAP.gov) + ' · 군사 ' + fmt(SG3Engine.POST_CAP.strategist) + ' · 군주 ' + fmt(SG3Engine.POST_CAP.ruler) + '. 68차 조정 관직의 증원은 직위 상한에 더해지고, 여러 직위를 겸하면 가장 높은 직위 상한 하나만 쓴다.<br>' +
+      '· <b>장군</b> — 무력 ' + SG3Engine.GENERAL_FORCE_MIN + ' 이상 또는 무력+지력 ' + SG3Engine.GENERAL_SUM_MIN + ' 이상(군주 제외). 조건을 갖추면 <b>여러 명</b> 임명할 수 있다.<br>' +
+      '· <b>군사(軍師)</b> — 지력 ' + SG3Engine.STRATEGIST_INTEL + ' 이상 & 정치 ' + SG3Engine.STRATEGIST_POL + ' 이상(군주 제외). <b>나라 전체에 1명</b>이고, 다른 장수를 앉히면 교체된다. 세력 정보와 참모 조언(천하 형세)에서 활약이 드러난다(충성 +5).<br>' +
       '· <b>영토가 1개뿐이면 태수는 언제나 군주</b>다(바꿀 수 없다) — 나라를 하나뿐인 성에서 군주가 직접 다스린다.<br>' +
       '· 성이 여러 개면 군주가 있는 성이 <b>치소</b>다 — 군주가 직접 다스리거나 다른 장수를 태수로 앉힐 수 있다. 태수가 되면 민충 +4 · 충성 +8.<br>' +
       '· <b>참모</b>는 이 성의 우리 장수(군주 제외) 중 <b>지력 ' + SG3Engine.ADVISOR_INTEL + ' 이상</b>을 앉힌다(무료 · 명령 1). 자격자가 없으면 없다고 알려 준다.<br>' +
@@ -7773,7 +7920,7 @@
       '· 장수 정보창의 <b>인연 · 원수</b>에서 그 장수의 관계를 확인할 수 있다.<br><br>' +
       '<b style="color:#f0d48a">설전 3합 (68차)</b><br>' +
       '· <b>등용</b>(설득) 모달의 <b>💬 설전 도전</b>, 외교의 <b>동맹·친선</b> 대상·금액 고르기 옆 <b>💬 설전</b>으로 들어간다. 3합 동안 <b>대의(大義) · 이해(利害) · 위압(威壓)</b> 중 하나를 고른다 — 대의 > 위압 > 이해 > 대의 상성.<br>' +
-      '· 매 합 점수에 지력·매력 차이(±6)가 더해지고 3합 합산으로 승패를 가른다. 이기면 등용·동맹 성공률이 크게 오르고(설득 +' + SG3Engine.DEBATE_BONUS.hire.win + '% · 동맹 +' + SG3Engine.DEBATE_BONUS.ally.win + '%), 마진 18 이상의 대승은 <b>즉시 성사</b>된다. 친선은 승리 시 호감도가 더 오른다.<br><br>' +
+      '· 매 합 점수에 지력·매력 차이(±6)가 더해지고 3합 합산으로 승패를 가른다. 이기면 등용·동맹 성공률이 크게 오르고(설득 +' + SG3Engine.DEBATE_BONUS.hire.win + '% · 동맹 +' + SG3Engine.DEBATE_BONUS.ally.win + '%), 점수 차 18점 이상의 대승은 <b>즉시 성사</b>된다. 친선은 승리 시 호감도가 더 오른다. 결과는 설전 대승·승리·무승부·패배·대패로 보여 준다.<br><br>' +
       '<b style="color:#f0d48a">팁</b><br>' +
       '· 명령에서 장수를 고르는 창 맨 위의 <b>☑ 능력치순 / ☐ 병력 보유 우선</b>을 누르면 목록 정렬이 바로 바뀐다 — 기본은 그 명령에 쓰는 능력치가 높은 순이고, 병력 보유 우선을 켜면 병력을 맡은 장수가 맨 위로 모인다.<br>' +
       '· 지도는 드래그로 이동, 두 손가락으로 확대/축소. 아래 지역 버튼으로 빠르게 이동한다.<br>' +
