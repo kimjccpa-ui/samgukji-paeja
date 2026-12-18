@@ -128,6 +128,7 @@
   var modalDismiss = null;
 
   function openModal(title, bodyHtml, footBtns, center, onDismiss) {
+    dismissActionPop(true);            /* 71차 — 결과 팝업이 떠 있으면 큰 창과 겹치지 않게 먼저 닫는다 */
     $('m-title').textContent = title;
     $('m-body').innerHTML = bodyHtml;
     var f = $('m-foot');
@@ -1229,6 +1230,9 @@
     if (!st) return;
     var left = cmdLeftOf(), maxN = cmdMaxOf(), leftZero = left <= 0;
     var noAct = noPlayable();
+    /* 71차 — 행동 가능 장수가 0명이면 엔진 명령력이 남아 있어도 화면에는 0 / Y · 점은 모두 빈 점으로 보여 준다.
+       st.commandLeft 자체는 0으로 깎지 않는다(무료 명령·기존 규칙 유지). */
+    if (noAct) left = 0;
     /* 70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 붉게(zero) + 안내 */
     var zero = leftZero || noAct;
     var tb = $('tb-cmd'); if (tb) tb.textContent = left;
@@ -1885,11 +1889,11 @@
           if (d < bd) { bd = d; best = c; }
         });
         var limit = 32;
-        if (best && bd < limit) selectCity(best.name);
+        if (best && bd < limit) { sfx('click'); selectCity(best.name); }
         else {
           /* 성 핀에서 멀면 영토를 눌렀는지 본다 — 영토 안이면 그 성을 고른다 */
           var tz = terrHit(mp.x, mp.y);
-          if (tz) selectCity(tz);
+          if (tz) { sfx('click'); selectCity(tz); }
         }
       }
     }
@@ -2176,7 +2180,7 @@
     syncRotScroll();
   }
   function stat(k, v) {
-    return '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+    return '<div class="stat" data-k="' + esc(k) + '"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
   }
 
   /* ============================================================
@@ -2210,11 +2214,11 @@
     return '<div class="wrow ' + (cls || '') + '"><span class="k">' + k + '</span><span class="v">' + esc(v) + '</span></div>';
   }
   function wnum(k, v, key) {
-    return '<div class="wnum' + (key ? ' tap' : '') + '"' + (key ? ' data-cdc="' + key + '" title="누르면 관련 명령으로"' : '') +
+    return '<div class="wnum' + (key ? ' tap' : '') + '" data-k="' + esc(k) + '"' + (key ? ' data-cdc="' + key + '" title="누르면 관련 명령으로"' : '') +
       '><span class="k">' + k + '</span><span class="v">' + v + '</span></div>';
   }
   function wbtn(cmdKind, key, label, cost, cls) {
-    return '<button class="cmd ' + (cls || '') + '" data-' + cmdKind + '="' + key + '">' + label +
+    return '<button class="cmd wbtn ' + (cls || '') + '" data-' + cmdKind + '="' + key + '">' + label +
       (cost ? '<span class="c">' + cost + '</span>' : '') + '</button>';
   }
   /* 카테고리 → 세부 명령 — 가로·세로 공용 (브리프의 8분류) */
@@ -2482,11 +2486,13 @@
        70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 zero 강조 + 안내 */
     if (isOwn) {
       var cl = cmdLeftOf(), cmx = cmdMaxOf(), noActW = noPlayable(), leftZeroW = cl <= 0;
+      /* 71차 — 행동 가능 장수 0명이면 표시 숫자·점을 0 / 모두 빈 점으로 (st.commandLeft 는 그대로) */
+      var shownW = noActW ? 0 : cl;
       h += '<div class="wcmdbar' + (cl <= 0 ? ' zero' : '') + (noActW ? ' zero noact' : '') + '" title="' +
         (noActW ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [휴양 (월 진행)]으로 달을 넘기세요'
-                : '이번 달 남은 명령 ' + cl + ' / 최대 ' + cmx) + '">' +
-        '<span class="lbl">⚡ 명령</span><b>' + cl + '</b><i>/' + cmx + '</i>' +
-        '<span class="dots">' + cmdDots(cl, cmx) + '</span>' +
+                : '이번 달 남은 명령 ' + shownW + ' / 최대 ' + cmx) + '">' +
+        '<span class="lbl">⚡ 명령</span><b>' + shownW + '</b><i>/' + cmx + '</i>' +
+        '<span class="dots">' + cmdDots(shownW, cmx) + '</span>' +
         (noActW
           ? '<span class="warn wfull">' + (leftZeroW ? '이번 달 명령을 다 썼다 · ' : '') +
             '이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [휴양 (월 진행)]으로 달 넘기기</span>'
@@ -2604,6 +2610,192 @@
     openModal(title, h, [{ label: '계속', cls: 'primary' }], true);
   }
 
+  /* ============================================================
+     71차 — 손맛 대개편 : 중앙 결과 팝업 · 변동 수치 반짝임 · 월 진행 리듬
+     ============================================================ */
+  var ACTIONPOP_MS = 1700;        /* 중앙 결과 팝업이 머무는 시간 (약 1.7초) */
+  var ACTIONPOP_OUT_MS = 280;     /* 부드럽게 사라지는 꼬리 */
+  var MONTHBANNER_MS = 1450;      /* 달 넘김 배너가 머무는 시간 */
+  var STATFLASH_MS = 1100;        /* 변동 수치 반짝임 길이 */
+  var actionPopTimer = null, actionPopOutTimer = null, actionPopCur = null;
+  var monthBannerTimer = null, monthBefore = null, monthFxLast = null;
+
+  /* 명령 이름 — 결과 팝업 제목 (삽화 키와 1:1이 아닌 보수·참모 임명 등도 정확히) */
+  var ACT_NAME = {
+    devLand: '개간', devComm: '상업', devFlood: '치수', fortify: '보수', patrol: '순찰',
+    recruit: '징병', train: '훈련', search: '수색', hire: '등용', reward: '포상',
+    appoint: '태수 임명', appointAdvisor: '참모 임명', office: '관직 수여',
+    ally: '동맹', break: '동맹 파기', declare: '선전포고', plot: '이간', rumor: '유언비어',
+    instigate: '이간전', move: '이동', transport: '수송', equip: '병과 편제', assign: '병력 배치',
+    scout: '밀정', gift: '선물', aid: '원조 요청', joint: '공동 공격', tax: '세율',
+    buyFood: '군량 매입', sellFood: '군량 매출', buyHorse: '군마 매입', buyCrossbow: '노궁 매입',
+    buyHeavy: '강노 매입', trade: '상인', sortie: '출진'
+  };
+  function shortResMsg(msg) {
+    var s = String(msg || '');
+    if (s.length <= 86) return s;
+    return s.slice(0, 85) + '…';
+  }
+  function dismissActionPop(instant) {
+    var el = $('actionpop');
+    if (actionPopTimer) { clearTimeout(actionPopTimer); actionPopTimer = null; }
+    if (actionPopOutTimer) { clearTimeout(actionPopOutTimer); actionPopOutTimer = null; }
+    if (!el || el.classList.contains('hidden')) { actionPopCur = null; return false; }
+    el.classList.remove('out');
+    if (instant) {
+      el.classList.add('hidden'); el.classList.remove('show');
+    } else {
+      el.classList.add('out');
+      actionPopOutTimer = setTimeout(function () {
+        el.classList.add('hidden'); el.classList.remove('out', 'show');
+        actionPopOutTimer = null;
+      }, ACTIONPOP_OUT_MS);
+    }
+    actionPopCur = null;
+    return true;
+  }
+  /* 명령 실행 직후 화면 중앙에 1.7초 떠오르는 결과 팝업 — 삽화·실행 장수 초상·성/명령명·핵심 수치 변화 */
+  function showActionPop(r) {
+    if (!r || !r.ok) return false;
+    var el = $('actionpop');
+    if (!el) return false;
+    /* 자기만의 결과 창(trainRecruitWin)이 중앙에 크게 뜨는 징병·훈련은 겹치지 않게 건너뛴다 */
+    if (r.action === 'recruit' || r.action === 'train') return false;
+    if (actionPopTimer) { clearTimeout(actionPopTimer); actionPopTimer = null; }
+    if (actionPopOutTimer) { clearTimeout(actionPopOutTimer); actionPopOutTimer = null; }
+    var key = SG3Portrait.artOf(r.action || '');
+    var cmd = ACT_NAME[r.action || ''] || ART_LABEL[key] || '명령';
+    var chg = (r.chg || []).slice();
+    /* 그 명령의 핵심 수치 — 순찰=민충, 포상=충성처럼 먼저 보여 줄 항목 */
+    var MAIN_KEY = { devLand: '토지', devComm: '상업', devFlood: '치수', fortify: '방어', patrol: '민충',
+      recruit: '병력', train: '훈련', reward: '충성', appoint: '충성', appointAdvisor: '충성', office: '충성' };
+    var main = null;
+    var mk = MAIN_KEY[r.action || ''];
+    if (mk) { for (var mi = 0; mi < chg.length; mi++) { if (chg[mi].k === mk && chg[mi].d > 0) { main = chg[mi]; break; } } }
+    if (!main) { for (var i = 0; i < chg.length; i++) { if (chg[i].d > 0) { main = chg[i]; break; } } }
+    var rest = chg.filter(function (x) { return x !== main; });
+    var off = (r.officer && SG3.OFF[r.officer]) ? r.officer : null;
+    var city = lastRes ? lastRes.city : selCity;
+    var h = '<div class="apcard" id="actionpop-card">' +
+      '<div class="apart">' + SG3Portrait.art(key) + '</div>' +
+      '<div class="apbody">' +
+        '<div class="aphead"><span class="apcmd">' + esc(cmd) + '</span>' +
+          '<span class="apcity">' + esc(city || '') + '</span>' +
+          (off ? '<span class="apwho">' + por(off, 'sm') + '<b>' + esc(off) + '</b></span>' : '') + '</div>' +
+        (main
+          ? '<div class="apmain"><span class="apk">' + esc(main.k) + '</span>' +
+              '<span class="apd ' + (main.d > 0 ? 'up' : 'dn') + '">' + (main.d > 0 ? '+' : '') + fmt(main.d) + '</span>' +
+              '<span class="appair">(현재 ' + fmt(main.a) + ')</span></div>'
+          : '<div class="apmain plain"><span class="apd">' + esc(cmd) + '</span></div>') +
+        (rest.length
+          ? '<div class="apchips">' + rest.map(function (x) {
+              return '<span class="apchip ' + (x.d > 0 ? 'up' : 'dn') + '">' + esc(x.k) + ' ' +
+                (x.d > 0 ? '+' : '') + fmt(x.d) + '</span>';
+            }).join('') + '</div>'
+          : '') +
+        '<div class="apnote">' + resMsgHtml(r, true) + '</div>' +
+      '</div>' +
+      '<span class="apbar"></span></div>';
+    el.innerHTML = h;
+    el.classList.remove('hidden', 'out');
+    el.classList.add('show');
+    el.onclick = function () { dismissActionPop(true); };
+    actionPopCur = { act: r.action || '', city: city || '', cmd: cmd, chg: chg, main: main, officer: off,
+      ms: ACTIONPOP_MS, text: el.textContent };
+    actionPopTimer = setTimeout(function () {
+      actionPopTimer = null;
+      el.classList.add('out');
+      actionPopOutTimer = setTimeout(function () {
+        actionPopOutTimer = null;
+        el.classList.add('hidden'); el.classList.remove('out', 'show');
+      }, ACTIONPOP_OUT_MS);
+    }, ACTIONPOP_MS);
+    return true;
+  }
+  /* 변동 수치 반짝임 — 방금 오르거나 내린 항목(성 정보·가로 상태창·상단바 금/쌀)에 .stat-flash */
+  function flashStatEl(el, dn) {
+    if (!el || !el.classList) return;
+    el.classList.remove('stat-flash', 'up', 'dn');
+    try { if (typeof el.offsetWidth === 'number') { var _w = el.offsetWidth; } } catch (e) { /* 무시 */ }
+    el.classList.add('stat-flash');
+    el.classList.add(dn ? 'dn' : 'up');
+    try {
+      setTimeout(function () { el.classList.remove('stat-flash', 'up', 'dn'); }, STATFLASH_MS);
+    } catch (e) { /* 무시 */ }
+  }
+  function flashStatChg(chg) {
+    if (!chg || !chg.length) return 0;
+    var alias = { '병량': '쌀' };
+    var n = 0;
+    var list = Array.prototype.slice.call(document.querySelectorAll('#p-body .stat'))
+      .concat(Array.prototype.slice.call(document.querySelectorAll('#p-body .wnum')));
+    Array.prototype.forEach.call(list, function (el) {
+      var k = el.getAttribute('data-k');
+      if (!k) return;
+      var hit = null;
+      for (var i = 0; i < chg.length; i++) {
+        var c = chg[i];
+        if (c.k === k || alias[c.k] === k) { hit = c; break; }
+      }
+      if (!hit) return;
+      flashStatEl(el, hit.d < 0);
+      n++;
+    });
+    /* 상단바 — 우리 영토 전체 합계 금·쌀 */
+    var hitG = null, hitF = null;
+    chg.forEach(function (c) { if (c.k === '금') hitG = c; if (c.k === '병량') hitF = c; });
+    if (hitG) { flashStatEl($('tb-gold'), hitG.d < 0); n++; }
+    if (hitF) { flashStatEl($('tb-food'), hitF.d < 0); n++; }
+    return n;
+  }
+  /* 달 넘김 피드백 — 상단 날짜/계절 배지 강조 + 짧은 전환 배너 + 월초 수입 효과음 */
+  function factionGF() {
+    var g = 0, f = 0;
+    if (st) SG3Engine.citiesOf(st, st.playerFaction).forEach(function (c) { g += c.gold; f += c.food; });
+    return { gold: Math.round(g), food: Math.round(f) };
+  }
+  function monthFeedback() {
+    var before = monthBefore;
+    monthBefore = null;
+    if (!st) return;
+    var after = factionGF();
+    var dg = before ? after.gold - before.gold : 0;
+    var df = before ? after.food - before.food : 0;
+    /* 상단 날짜/계절 배지 강조 (세로 상단바 · 가로 두루마리) */
+    var els = [$('tb-ym')];
+    var ban = document.querySelector ? document.querySelector('#scrollban .bx') : null;
+    if (ban) els.push(ban);
+    els.forEach(function (el) {
+      if (!el || !el.classList) return;
+      el.classList.remove('month-flash');
+      try { if (typeof el.offsetWidth === 'number') { var _w = el.offsetWidth; } } catch (e) { /* 무시 */ }
+      el.classList.add('month-flash');
+      try { setTimeout(function () { el.classList.remove('month-flash'); }, 1250); } catch (e) { /* 무시 */ }
+    });
+    /* 짧은 전환 배너 — 연월·계절·월초 수입 */
+    var b = $('monthbanner');
+    if (b) {
+      var inc = '';
+      if (dg > 0) inc += '<span class="mbi coin">💰 금 +' + fmt(dg) + '</span>';
+      if (df > 0) inc += '<span class="mbi rice">🌾 쌀 +' + fmt(df) + '</span>';
+      if (!inc) inc = '<span class="mbi none">월초 정산</span>';
+      b.innerHTML = '<div class="mbcard"><span class="mbdate">' + st.year + '년 ' + st.month + '월</span>' +
+        '<span class="mbseason">' + seasonOf(st.month) + '</span>' + inc + '</div>';
+      b.classList.remove('hidden', 'out');
+      b.classList.add('show');
+      if (monthBannerTimer) { clearTimeout(monthBannerTimer); monthBannerTimer = null; }
+      monthBannerTimer = setTimeout(function () {
+        monthBannerTimer = null;
+        b.classList.add('hidden'); b.classList.remove('show');
+      }, MONTHBANNER_MS);
+    }
+    /* 월초 수입 효과음 — 쌀 수확 / 금 짤랑 / 변동 없으면 잔잔한 종 */
+    if (df > 0) sfx('harvest');
+    if (dg > 0) sfx('coin');
+    if (!(dg > 0) && !(df > 0)) sfx('turn');
+    monthFxLast = { year: st.year, month: st.month, gold: dg, food: df, season: seasonOf(st.month) };
+  }
+
   /* 포로 한 줄 — 등용에 실패한 포로는 등용 버튼만 잠그고 석방/참수를 다시 고르게 한다 */
   function prisonerRow(p, opt) {
     var b = SG3.OFF[p] || {};
@@ -2719,8 +2911,65 @@
     return '<div class="rescard" id="rescard">' +
       '<div class="resart">' + SG3Portrait.art(key) + '</div>' +
       (r.officer && SG3.OFF[r.officer] ? '<div class="respor">' + por(r.officer, 'md') + '</div>' : '') +
-      '<div class="restxt"><div class="hd">' + (ART_LABEL[key] || '명령 결과') + ' · 결과</div>' + esc(r.msg) + '</div>' +
+      '<div class="restxt"><div class="hd">' + (ART_LABEL[key] || '명령 결과') + ' · 결과</div>' + resMsgHtml(r) + '</div>' +
       '</div>';
+  }
+  /* ---------- 71차 — 결과 문구를 읽기 좋게 구조화 (engine r.msg 문자열은 그대로 두고 UI 에서만 줄/칩으로) ----------
+     · 훈련: detail 을 써서 제목 줄(복양 훈련 · 4명 일괄) + 장수별 칩(악진 훈련도 +4 · 현재 56) + 예비병력 칩
+     · '52→54' 같은 이전→이후 표기는 UI 에서 '+2 (현재 54)' 로 바꿔 증가량을 먼저 보여 준다
+     · 그 외: "성 명령 — 본문 · 세부 · 세부" → 제목 줄 + ' · '/', ' 마다 한 줄씩 */
+  function resTidyText(s) {
+    return String(s || '').replace(/([\d,]+)\s*(?:→|->)\s*([\d,]+)/g, function (m, a, b) {
+      var x = parseInt(a.replace(/,/g, ''), 10), y = parseInt(b.replace(/,/g, ''), 10);
+      if (isNaN(x) || isNaN(y)) return m;
+      var d = y - x;
+      return (d > 0 ? '+' : '') + d + ' (현재 ' + b + ')';
+    });
+  }
+  function resMsgParts(msg) {
+    var s = resTidyText(msg);
+    var dash = s.indexOf(' — ');
+    var head = dash > 0 ? s.slice(0, dash) : '';
+    var body = dash > 0 ? s.slice(dash + 3) : s;
+    var out = [];
+    body.split(' · ').forEach(function (seg) {
+      seg = seg.trim();
+      if (!seg) return;
+      if (seg.length > 34 && seg.indexOf(', ') >= 0) {
+        seg.split(', ').forEach(function (p) { p = p.trim(); if (p) out.push(p); });
+      } else out.push(seg);
+    });
+    return { head: head, segs: out };
+  }
+  function trainResHtml(r) {
+    var d = r && r.detail;
+    if (!d || d.kind !== 'train') return '';
+    var offs = d.officers || [];
+    var h = '<div class="rs-head">' + esc((d.city || '') + ' 훈련') +
+      (offs.length > 1 ? ' · ' + offs.length + '명 일괄' : '') + '</div><div class="rs-grid">';
+    offs.forEach(function (o) {
+      h += '<span class="rs-chip' + (o.lead ? ' lead' : '') + '"><b>' + esc(o.name) + '</b> 훈련도 <em>+' + o.gain +
+        '</em> · 현재 ' + o.after + '</span>';
+    });
+    if (d.train && d.train[0] !== d.train[1]) {
+      var dg = d.train[1] - d.train[0];
+      h += '<span class="rs-chip res"><b>예비병력</b> <em>' + (dg > 0 ? '+' : '') + dg + '</em> · 현재 ' + d.train[1] + '</span>';
+    }
+    h += '</div>';
+    return h;
+  }
+  function resMsgHtml(r, compact) {
+    if (!r) return '';
+    if (r.detail && r.detail.kind === 'train') return trainResHtml(r);
+    var parts = resMsgParts(r.msg);
+    var h = '';
+    if (parts.head && !compact) h += '<div class="rs-head">' + esc(parts.head) + '</div>';
+    if (parts.segs.length) {
+      h += '<div class="rs-segs">' + parts.segs.map(function (s) {
+        return '<div class="rs-seg">' + esc(s) + '</div>';
+      }).join('') + '</div>';
+    }
+    return h;
   }
   /* 57차 — 명령 실행 중 장수 목록에서는 6대 능력치 전체(statNums)·성 상태(cityLine)를 걷어냈다.
      능력치는 그 명령에 쓰는 것만 배지로, 나머지는 병력·훈련도 같은 상태값만(stateLine).
@@ -3369,10 +3618,10 @@
       return;
     }
     if (act === 'reward') {
-      /* 57차 — 포상은 '받는 장수'의 충성과 '전하는 장수'의 매력만 본다 */
+      /* 71차 — 포상은 사자를 따로 고르지 않는다: 이 성에 주둔한 군주(우선) 또는 태수가 직접 수여한다 */
       pickOfficer('포상할 장수', function (o) { return o.faction === st.playerFaction && o.name !== st.factions[st.playerFaction].ruler; }, function (target) {
         showReward(target);
-      }, null, null, null, 'rewardTgt');
+      }, null, '포상은 사자를 따로 고르지 않는다 — 이 성에 주둔한 <b>군주</b> 또는 <b>태수</b>가 직접 금을 내려 충성을 올린다.', null, 'rewardTgt');
       return;
     }
     if (act === 'move') {
@@ -3526,6 +3775,29 @@
       (SG3.isRiver(selCity) ? ' · 🌊 강변' : '') +
       (c.recentDisaster > 0 ? ' · 최근 ' + disName(c.lastDisaster) : '') +
       '</div></div></div>';
+    /* 71차 — 같은 나라(세력) 영토가 2개 이상이면 바로 전환하는 바 — 바로 아래에 ◀ 이전 / 칩 / 다음 ▶ */
+    var cdTarget = selCity;
+    if (c.owner) {
+      var sameCities = SG3Engine.citiesOf(st, c.owner).map(function (x) { return x.name; });
+      sameCities.sort(function (a, b) {
+        var A = SG3.city(a), B = SG3.city(b);
+        return ((A ? A.idx : 0) - (B ? B.idx : 0));
+      });
+      if (sameCities.length >= 2) {
+        var ci = sameCities.indexOf(cdTarget);
+        if (ci < 0) ci = 0;
+        var prevN = sameCities[(ci - 1 + sameCities.length) % sameCities.length];
+        var nextN = sameCities[(ci + 1) % sameCities.length];
+        h += '<div class="cdnav" role="group" aria-label="같은 나라 영토 전환">' +
+          '<button type="button" class="cdnav-b" data-cdcity="' + esc(prevN) + '" title="이전 성 — ' + esc(prevN) + '">◀ 이전</button>' +
+          '<div class="cdnav-chips">' + sameCities.map(function (n) {
+            return '<button type="button" class="cdnav-chip' + (n === cdTarget ? ' on' : '') + '" data-cdcity="' + esc(n) +
+              '"' + (n === cdTarget ? ' aria-current="true"' : '') + '>' + esc(n) + '</button>';
+          }).join('') + '</div>' +
+          '<button type="button" class="cdnav-b" data-cdcity="' + esc(nextN) + '" title="다음 성 — ' + esc(nextN) + '">다음 ▶</button>' +
+          '</div>';
+      }
+    }
     function cell(k, v, key) {
       return '<div class="cdcell tap" data-cdc="' + key + '" title="누르면 관련 명령 / 안내"><span class="k">' + k +
         '</span><span class="v">' + v + '</span></div>';
@@ -3560,6 +3832,18 @@
       h += '<div class="sub" style="font-size:11px;color:#9a917d;margin-top:6px">태수·참모는 인사 → 임명으로 바뀔 수 있다. 참모는 군주를 뺀 지력 75 이상 장수다.</div>';
     }
     openModal('도시 정보 — ' + selCity, h, [{ label: '닫기' }]);
+    /* 71차 — 같은 나라 영토 전환: 모달은 닫지 않고 그 영토의 도시 정보로 바로 바꾼다.
+       아군 성이면 selectCity 로 지도·패널도 동기화, 적 성이면 기존 밀정 시야(fogOf) 정책 그대로. */
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-cdcity]'), function (b) {
+      b.onclick = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        var n = b.getAttribute('data-cdcity');
+        if (!n || n === selCity) return;
+        sfx('click');
+        selectCity(n);
+        showCityDetail();
+      };
+    });
     var dl = $('m-body').querySelector('[data-deleg]');
     if (dl) dl.onclick = function () { dgPend = false; closeModal(); showDelegation(selCity); };
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-cdc]'), function (b) {
@@ -3735,10 +4019,25 @@
       '<div class="grow"><div class="nm">' + esc(target) + ' <span class="tag">' + (isRuler(o) ? '군주' : '충성 ' + o.loyalty) + '</span></div>' +
       '<div class="sub">금 포상은 충성 +6~12 · 보물 수여는 충성 +' + SG3Engine.GIFT_LOYAL_MIN + '~' + SG3Engine.GIFT_LOYAL_MAX +
       ' · 회수는 충성 -' + SG3Engine.RECALL_LOYAL + '</div></div></div>';
-    /* 금 포상 */
-    h += '<div class="secline2">금 포상 — 금 ' + SG3Engine.COSTS.GOLD_REWARD + ' · 명령 1</div>';
-    h += '<button class="btn primary" style="width:100%" id="rw-gold">금 ' + SG3Engine.COSTS.GOLD_REWARD +
-      ' 포상 — 사자를 골라 충성을 올린다</button>';
+    /* 금 포상 — 71차: 사자를 따로 고르지 않고, 이 성의 군주(우선) 또는 태수가 직접 수여한다 */
+    var rwC = SG3Engine.COSTS.GOLD_REWARD;
+    var rwEx = SG3Engine.rewardExecutor(st, selCity);
+    var rwReady = !!(rwEx && rwEx.name && !rwEx.blocked && rwEx.name !== target);
+    var rwExLbl = (rwEx && rwEx.name) ? (rwEx.role + ' ' + rwEx.name) : '';
+    var rwWhy = '';
+    if (!rwEx || !rwEx.name) rwWhy = '이 성에는 포상을 전할 군주나 태수가 없다.';
+    else if (rwEx.blocked === 'acted') rwWhy = rwExLbl + '은(는) 이번 달 이미 일했다 — 포상은 군주나 태수만 할 수 있다.';
+    else if (rwEx.name === target) rwWhy = '군주·태수 자신에게는 금 포상을 할 수 없다.';
+    h += '<div class="secline2">금 포상 — 금 ' + rwC + ' · 명령 1</div>';
+    h += '<button class="btn primary" style="width:100%" id="rw-gold"' + (rwReady ? '' : ' disabled') + '>' +
+      '금 ' + rwC + ' 포상 (' + (rwExLbl ? rwExLbl + ' 직접 수여' : '태수/군주 직접 수여') + ')' +
+      (rwReady && rwEx.gain ? ' · 충성 +' + rwEx.gain : '') + '</button>';
+    if (rwReady) {
+      h += '<div class="sub" style="margin-top:4px;font-size:10.5px;color:#9a917d" id="rw-gold-note">' +
+        esc(rwExLbl) + '의 매력 ' + rwEx.charm + '으로 충성 +' + rwEx.gain + ' — 누르면 바로 수여한다.</div>';
+    } else {
+      h += '<div class="sub" style="margin-top:4px;font-size:10.5px;color:#e0a070" id="rw-gold-note">⚑ ' + esc(rwWhy) + '</div>';
+    }
     /* 보물 수여 */
     h += '<div class="secline2">보물 수여 — 무료 · 충성 +' + SG3Engine.GIFT_LOYAL_MIN + '~' + SG3Engine.GIFT_LOYAL_MAX + '</div>';
     if (!vault.length) {
@@ -3769,12 +4068,12 @@
     var gb = $('rw-gold');
     if (gb) {
       gb.onclick = function () {
-        closeModal();
-        pickOfficer('포상을 전할 장수', function (x) { return x.faction === st.playerFaction && !x.acted; }, function (name) {
-          var r = SG3Engine.perform(st, 'reward', { city: selCity, officer: name, target: target });
-          toast(r.msg, r.ok ? null : 'warn');
-          afterAction(r);
-        }, 'reward');
+        /* 71차 — 사자 선택 없이 곧바로 실행 → 중앙 결과 팝업 + 효과음 */
+        if (!rwReady) { toast(rwWhy, 'warn'); return; }
+        var r = SG3Engine.perform(st, 'reward', { city: selCity, target: target });
+        toast(r.msg, r.ok ? null : 'warn');
+        if (r.ok) closeModal();
+        afterAction(r);
       };
     }
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-give]'), function (b) {
@@ -3807,7 +4106,21 @@
       else if (r.status === 'holder' && r.ours) mine++;
       else other++;
     });
-    var h = '<div class="trehead"><div class="nm">보물 ' + doc.length + '종</div>' +
+    var vaultRows = doc.filter(function (r) { return r.status === 'vault' && r.ours; });
+    /* 71차 — 맨 위: 우리 세력 보물고(창고 보관 중) 섹션을 먼저 따로 보여 준다 */
+    var h = '<div class="vaultsec" id="tre-vault">' +
+      '<div class="tresechd"><span class="ti">🏛</span><b>우리 보물고</b><span class="cnt">' + vaultRows.length + '종</span></div>';
+    if (vaultRows.length) {
+      h += '<div class="trepick">' + vaultRows.map(function (r) {
+        return '<div class="trebtn vaultitem" data-vault="' + esc(r.id) + '">' + r.icon + ' ' + esc(r.id) +
+          '<i>' + esc(r.effects) + '</i></div>';
+      }).join('') + '</div>' +
+        '<div class="sub">창고에 보관 중인 보물 — 포상 창에서 장수에게 수여할 수 있다 (수여하면 그 장수의 보물이 된다).</div>';
+    } else {
+      h += '<div class="sub">보물고가 비어 있다 — 수색·순찰로 미발견 보물을 찾거나 포로에게서 노획하면 여기에 들어온다.</div>';
+    }
+    h += '</div>';
+    h += '<div class="trehead"><div class="nm">보물 ' + doc.length + '종</div>' +
       '<div class="sub">우리 장수 <b>' + mine + '</b> · 우리 보물고 <b>' + myVault + '</b> · 미발견 <b>' + unfound + '</b> · 그 외 <b>' + other + '</b></div></div>';
     h += '<div class="sub" style="margin:4px 0 8px;line-height:1.6;font-size:10.5px">보물은 지닌 장수의 능력치와 일기토·화계·기동·등용·외교·순찰을 올린다. ' +
       '<b>수색</b>(' + SG3Engine.TRE_SEARCH_PCT + '%)·<b>순찰</b>(' + SG3Engine.TRE_PATROL_PCT + '%)로 미발견 보물을 찾고, <b>포상</b> 창에서 수여·회수한다.</div>';
@@ -3852,10 +4165,18 @@
     }[act] || '장수';
   }
 
-  /* 명령 결과에 어울리는 효과음 — 성공/실패가 갈리는 명령은 결과에 따라 다르게 운다 */
+  /* 명령 결과에 어울리는 효과음 — 성격마다 다르게 울린다 (71차: 내정·군사·금전·등용·실패·클릭) */
   var CHANCE_ACTS = ['hire', 'plot', 'rumor', 'ally', 'search', 'scout', 'aid', 'joint'];
   var RESULT_OK_WORDS = ['성공', '성립', '성사', '찾아냈다', '투항', '돌아섰다'];
   var RESULT_FAIL_WORDS = ['실패', '결렬', '거절', '찾지 못', '돌아왔다'];
+  var ACT_SFX = {
+    devLand: 'work', devComm: 'work', devFlood: 'work', fortify: 'work', patrol: 'work',
+    recruit: 'drum', train: 'drum',
+    buyFood: 'coin', sellFood: 'coin', buyHorse: 'coin', buyCrossbow: 'coin', buyHeavy: 'coin',
+    reward: 'coin', gift: 'coin',
+    hire: 'fanfare', ally: 'fanfare', joint: 'fanfare', aid: 'fanfare',
+    appoint: 'fanfare', appointAdvisor: 'fanfare', office: 'fanfare'
+  };
   function resultSfx(r) {
     if (!r) return;
     if (!r.ok) { sfx('fail'); return; }
@@ -3868,19 +4189,22 @@
       RESULT_OK_WORDS.forEach(function (w) { if (mm.indexOf(w) >= 0) okW = true; });
       RESULT_FAIL_WORDS.forEach(function (w) { if (mm.indexOf(w) >= 0) failW = true; });
       if (failW) { sfx('fail'); return; }
-      if (okW) { sfx('ok'); return; }
+      if (act === 'search' && okW) { sfx('fanfare'); return; }   /* 재야 인재 발견 */
+      if (ACT_SFX[act]) { sfx(ACT_SFX[act]); return; }           /* 등용·동맹·공동공격·원조 성공 → 밝은 팡파르 */
       sfx('ok');            // 수색에서 금만 얻은 경우 등 — 명령 자체는 이뤄졌다
       return;
     }
-    sfx('ok');
+    sfx(ACT_SFX[act] || 'ok');
   }
 
   function afterAction(r) {
     if (!r || !r.ok) { resultSfx(r); renderPanel(); return; }
-    lastRes = { act: r.action || '', msg: r.msg, officer: r.officer || null, city: selCity };
+    lastRes = { act: r.action || '', msg: r.msg, officer: r.officer || null, city: selCity, chg: r.chg || [], detail: r.detail || null };
     renderAll();
     saveGame(true);
     resultSfx(r);
+    flashStatChg(r.chg || []);      /* 71차 — 방금 변한 수치 반짝임 */
+    showActionPop(r);               /* 71차 — 중앙 결과 팝업 (약 1.7초, 탭하면 즉시 닫힘) */
     /* 이동·수송 — 지도로 돌아온 순간 출발 성 → 도착 성 길목을 따라 아이콘이 달린다 (51차) */
     if (lastMarch) {
       var m = lastMarch;
@@ -4879,6 +5203,18 @@
   /* ---------- 장수 목록 — 표 + 정렬 + 행을 누르면 장수 상세 ---------- */
   /* 표 정렬 상태 (열 이름, 오름/내림) */
   var offSort = { k: 'force', d: -1 };
+  var otScope = 'all';      /* 71차 — 장수 목록 범위: 'all' 우리 나라 전체(기본) / 'city' 현재 영토(기준 아군 성) */
+  /* 71차 — 장수 목록의 '현재 영토' 기준 성: 지금 고른 성이 우리 성이면 그 성, 아니면 마지막 아군 성·치소·첫 아군 성 */
+  function otBaseCity() {
+    if (!st) return '';
+    var own = function (n) { return !!(n && st.cities[n] && st.cities[n].owner === st.playerFaction); };
+    if (own(selCity)) return selCity;
+    if (own(lastOwnCity)) return lastOwnCity;
+    var fac = st.factions[st.playerFaction] || {};
+    if (own(fac.capital)) return fac.capital;
+    var cs = SG3Engine.citiesOf(st, st.playerFaction);
+    return cs.length ? cs[0].name : '';
+  }
   var OCOLS = [
     { k: 'name', n: '이름', w: 1 }, { k: 'city', n: '소속 성' },
     { k: 'force', n: '무' }, { k: 'intel', n: '지' }, { k: 'pol', n: '정' }, { k: 'charm', n: '매' },
@@ -4922,11 +5258,19 @@
     return arr;
   }
   function showOfficerList() {
-    var arr = sortOfficerRows(officerRows());
+    var allRows = officerRows();
+    /* 71차 — 범위 토글: 'all' 우리 나라 전체(기본) ↔ 'city' 현재 영토(지금 고른/기준 아군 성) 장수만 */
+    var baseCity = otBaseCity();
+    var cityRows = allRows.filter(function (r) { return r.city === baseCity; });
+    var arr = sortOfficerRows(otScope === 'city' ? cityRows : allRows);
     var f = st.factions[st.playerFaction] || {};
-    var h = '<div class="othead"><div class="grow"><div class="nm">' + esc(f.name || '') + '군 장수 <b>' + arr.length + '</b>명</div>' +
+    var h = '<div class="othead"><div class="grow"><div class="nm">' + esc(f.name || '') + '군 장수 <b>' + arr.length + '</b>명' +
+      '<span class="otscopenote">' + (otScope === 'city' ? ' · 현재 영토 ' + esc(baseCity) + '만' : ' · 우리 나라 전체') + '</span></div>' +
       '<div class="sub">열 제목을 누르면 그 열로 정렬한다 · 장수 이름을 누르면 상세(전적·보물·특기)</div></div>' +
       '<div class="otbadge">' + esc(f.ruler || '') + ' <span>군주</span></div></div>';
+    h += '<div class="otscope" role="group" aria-label="장수 목록 범위">' +
+      '<button type="button" class="otscope-btn' + (otScope === 'city' ? ' on' : '') + '" data-otscope="city">현재 영토 (' + esc(baseCity) + ') <i>' + cityRows.length + '</i></button>' +
+      '<button type="button" class="otscope-btn' + (otScope === 'all' ? ' on' : '') + '" data-otscope="all">우리 나라 전체 <i>' + allRows.length + '</i></button></div>';
     h += '<div class="otnav" role="group" aria-label="표 좌우로 넘기기">' +
       '<button type="button" class="otnavb" data-otnav="-1" data-noscroll>◀ 왼쪽</button>' +
       '<span class="otnavh">표를 좌우로 넘겨 보세요</span>' +
@@ -4956,8 +5300,17 @@
         '</tr>';
     });
     h += '</tbody></table></div>';
-    if (!arr.length) h = '<div class="empty">휘하에 장수가 없다</div>';
+    if (!arr.length) h += '<div class="empty">' + (otScope === 'city' ? esc(baseCity) + '에 소속된 장수가 없다' : '휘하에 장수가 없다') + '</div>';
     openModal('아군 장수 목록 — ' + arr.length + '명', h, [{ label: '닫기' }], true);
+    /* 71차 — 범위 토글 버튼: 한 번 탭으로 현재 영토 ↔ 우리 나라 전체 */
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-otscope]'), function (b) {
+      b.onclick = function () {
+        var v = b.getAttribute('data-otscope');
+        if (v === otScope) return;
+        otScope = (v === 'city') ? 'city' : 'all';
+        showOfficerList();
+      };
+    });
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-sort]'), function (b) {
       b.onclick = function () {
         var k = b.getAttribute('data-sort');
@@ -6771,6 +7124,7 @@
   $('turnbtn').onclick = function () {
     if (!st || st.ended) return;
     if (st.phase !== 'player') return;
+    monthBefore = factionGF();       /* 71차 — 달 넘김 수입(금·쌀) 비교 기준 */
     var r = SG3Engine.endTurn(st);
     if (!r.ok) { toast(r.msg); return; }
     if (r.battles && r.battles.length) {
@@ -6791,6 +7145,7 @@
     renderAll();
     renderLegend();
     saveGame(true);
+    monthFeedback();                 /* 71차 — 달 넘김: 날짜 배지 강조 · 월초 수입 배너/효과음 */
     /* 68차 — 작위 승격·헌제 옹립 알림을 먼저 띄운다 */
     if (showPending68(function () {
       if (showPendingEvents(afterTurnTail)) return;
@@ -7967,6 +8322,18 @@
       tick: autoTick,
       btn: function () { return $('bt-auto'); }
     },
+    /* 71차 — 중앙 결과 팝업 · 수치 반짝임 · 달 넘김 피드백 (테스트·디버깅용) */
+    actionPop: {
+      show: showActionPop,
+      dismiss: dismissActionPop,
+      showing: function () { var e = $('actionpop'); return !!(e && !e.classList.contains('hidden')); },
+      last: function () { return actionPopCur; },
+      ms: function () { return ACTIONPOP_MS; },
+      outMs: function () { return ACTIONPOP_OUT_MS; }
+    },
+    statFlash: { apply: flashStatChg, ms: function () { return STATFLASH_MS; } },
+    monthFx: { last: function () { return monthFxLast; }, ms: function () { return MONTHBANNER_MS; } },
+    afterAction: afterAction,
     /* 출진 오프닝 컷인 (테스트·디버깅용) — 탭/함수로 즉시 스킵 */
     cutin: {
       active: cutinActive,
@@ -7978,8 +8345,43 @@
   };
   window.UI = UI;
 
+  /* 71차 — 누르는 느낌: 버튼·명령·장수 카드 등에 가벼운 클릭음 (🔇 이면 bgm.sfx 가 조용히 무시) */
+  function tapHitOf(t) {
+    var n = t;
+    while (n && n.tagName) {
+      var tg = String(n.tagName).toLowerCase();
+      if (n.classList && n.classList.contains('sortchk')) return null;   /* 정렬 체크는 자체 step 소리 */
+      if (tg === 'button' || tg === 'summary') return n;
+      if (n.classList && (n.classList.contains('cmd') || n.classList.contains('wbtn') ||
+          n.classList.contains('wcat') || n.classList.contains('officer') ||
+          n.classList.contains('crewrow') || n.classList.contains('apbtn') ||
+          n.classList.contains('trebtn') || n.classList.contains('hireb') ||
+          n.classList.contains('dipopt') || n.classList.contains('gal-card') ||
+          n.classList.contains('scard') || n.classList.contains('fcard') ||
+          n.classList.contains('slotcard') || n.classList.contains('revopt') ||
+          n.classList.contains('taxline') || n.classList.contains('delegchip') ||
+          n.classList.contains('ttag') || n.classList.contains('dbcard') ||
+          n.classList.contains('devlv'))) return n;
+      n = n.parentNode;
+    }
+    return null;
+  }
+  function wireTapSfx() {
+    if (typeof document === 'undefined' || !document.addEventListener) return;
+    document.addEventListener('pointerdown', function (ev) {
+      try {
+        var hit = tapHitOf(ev && ev.target);
+        if (!hit) return;
+        if (hit.disabled) return;
+        if (hit.getAttribute && hit.getAttribute('disabled') !== null) return;
+        sfx('click');
+      } catch (e) { /* 무시 */ }
+    }, true);
+  }
+
   initRot();
   wireQuickbar();
+  wireTapSfx();
 
   function boot() {
     bgmInit();

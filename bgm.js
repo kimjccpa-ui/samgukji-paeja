@@ -10,6 +10,8 @@
      · victory 승리·천하통일       : 높은 금관·종 화음의 개선가
      · crisis  주민반란·위기       : 낮은 북 + 불규칙 긴장 음형
    효과음 — step·attack·arrow·fire·gate·duel·win·lose + **ok(성공) · fail(실패)**.
+   71차 — work(내정) · coin(금전) · drum(징병/훈련) · fanfare(등용/성공) · harvest(쌀 수확) ·
+          turn(월 진행) · click(UI 클릭) 추가, SFX 볼륨 0.5 → 0.95 + 컴프레서.
    AudioContext 가 없는 기기(iPhone 웹뷰 등)에서는 조용히 비활성.
 
    ── 50차: 방법 2 동양풍 오케스트라 BGM 탑재 (HTML5 <audio loop>) ──
@@ -679,16 +681,35 @@ var SG3BGM = (function () {
   }
 
   /* ---------- 효과음 (SFX) ----------
-     step·attack·arrow·fire·gate·duel·win·lose — BGM 과 따로 달린 gain 으로 울린다.
+     71차 — 볼륨 재조정: MP3 배경음악(0.55) 위에서도 또렷하게 들리도록 SFX 전용 버스(SFX_VOL 0.95)와
+     가벼운 컴프레서를 거쳐 낸다. 종류도 성격별로 나눴다 —
+       work(내정·도장/목재) · coin(금전 짤랑) · drum(징병/훈련 북·기합) · fanfare(등용/성공 팡파르) ·
+       harvest(쌀 수확) · turn(월 진행 종) · click(가벼운 UI 클릭) + 기존 전투 효과음 그대로.
      🔇 로 끄면(on=false) 효과음도 함께 조용해진다. */
-  var sfxBus = null, SFX_VOL = 0.5;
+  var sfxBus = null, SFX_VOL = 0.95;
   function ensureSfx() {
     if (!ensure()) return null;
     if (sfxBus) return sfxBus;
     try {
       sfxBus = ctx.createGain();
       sfxBus.gain.value = SFX_VOL;
-      sfxBus.connect(ctx.destination);
+      /* 겹쳐 울릴 때 귀가 아프지 않게 가벼운 컴프레서를 거친다 (없는 기기면 바로 연결) */
+      var comp = null;
+      try { if (ctx.createDynamicsCompressor) comp = ctx.createDynamicsCompressor(); } catch (e1) { comp = null; }
+      if (comp) {
+        try {
+          if (comp.threshold) comp.threshold.value = -10;
+          if (comp.knee) comp.knee.value = 18;
+          if (comp.ratio) comp.ratio.value = 6;
+          if (comp.attack) comp.attack.value = 0.003;
+          if (comp.release) comp.release.value = 0.16;
+          sfxBus.connect(comp); comp.connect(ctx.destination);
+        } catch (e2) {
+          try { sfxBus.disconnect(); } catch (e3) { /* 무시 */ }
+          comp = null;
+        }
+      }
+      if (!comp) sfxBus.connect(ctx.destination);
     } catch (e) { sfxBus = null; }
     return sfxBus;
   }
@@ -729,15 +750,67 @@ var SG3BGM = (function () {
   }
 
   var SFX = {
+    /* 71차 — 가벼운 UI 클릭 (버튼·명령·성 핀) — 짧고 부드러운 '톡' */
+    click: function (t) {
+      noiseHit(t, 0.035, 0.12, 2600, 'highpass');
+      tone(t, 920, 0.045, 0.10, 'triangle', 640);
+    },
     /* 한 칸 이동 — 짧게 밟는 소리 */
     step: function (t) {
-      noiseHit(t, 0.10, 0.15, 900, 'lowpass');
-      tone(t, 120, 0.09, 0.10, 'sine', 72);
+      noiseHit(t, 0.10, 0.26, 900, 'lowpass');
+      tone(t, 120, 0.09, 0.18, 'sine', 72);
+    },
+    /* 71차 — 내정 완료: 목재 '톡' + 도장 '쿵' + 서류 넘김 + 밝은 마무리 */
+    work: function (t) {
+      noiseHit(t, 0.09, 0.30, 620, 'lowpass');
+      tone(t, 168, 0.12, 0.20, 'square', 96);
+      noiseHit(t + 0.11, 0.07, 0.24, 300, 'lowpass');
+      tone(t + 0.11, 96, 0.15, 0.20, 'sine', 64);
+      noiseHit(t + 0.20, 0.08, 0.12, 3200, 'highpass');
+      tone(t + 0.22, f(12), 0.24, 0.11, 'triangle');
+    },
+    /* 71차 — 금전/수입: 금화 세 닢이 짤랑거리는 소리 */
+    coin: function (t) {
+      [0, 0.055, 0.11].forEach(function (d, i) {
+        tone(t + d, 1980 + i * 240, 0.14, 0.15 - i * 0.02, 'triangle', 2420 + i * 200);
+        noiseHit(t + d, 0.035, 0.14, 5600, 'highpass');
+      });
+    },
+    /* 71차 — 징병/훈련: 북소리 세 번 + 짧은 기합 */
+    drum: function (t) {
+      [[0, 0.32], [0.17, 0.24], [0.30, 0.18]].forEach(function (p) {
+        noiseHit(t + p[0], 0.14, p[1], 190, 'lowpass');
+        tone(t + p[0], 82, 0.16, p[1] * 0.70, 'sine', 48);
+      });
+      noiseHit(t + 0.06, 0.20, 0.20, 430, 'bandpass');
+      tone(t + 0.06, 150, 0.18, 0.12, 'sawtooth', 112);
+      noiseHit(t + 0.34, 0.10, 0.18, 1200, 'bandpass');
+    },
+    /* 71차 — 등용/성공: 밝게 올라가는 팡파르 */
+    fanfare: function (t) {
+      [5, 9, 12, 14, 17].forEach(function (d, i) {
+        tone(t + i * 0.085, f(d), 0.30, 0.16, 'triangle');
+        tone(t + i * 0.085, f(d + 5), 0.22, 0.05, 'square');
+      });
+      noiseHit(t, 0.12, 0.10, 5200, 'highpass');
+    },
+    /* 71차 — 쌀 수확: 곡식 스치는 소리 + 밝은 세 음 */
+    harvest: function (t) {
+      noiseHit(t, 0.16, 0.16, 2400, 'bandpass');
+      [0, 4, 7].forEach(function (d, i) {
+        tone(t + i * 0.09, f(7 + d), 0.26, 0.13, 'triangle');
+      });
+    },
+    /* 71차 — 월 진행: 잔잔한 종소리 + 낮은 북 */
+    turn: function (t) {
+      tone(t, f(0), 0.55, 0.15, 'sine');
+      tone(t, f(5), 0.42, 0.09, 'triangle');
+      noiseHit(t, 0.10, 0.10, 280, 'lowpass');
     },
     /* 근접 공격 — 창검이 부딪치는 소리 */
     attack: function (t) {
-      noiseHit(t, 0.13, 0.24, 2100, 'bandpass');
-      tone(t, 190, 0.16, 0.15, 'square', 88);
+      noiseHit(t, 0.13, 0.38, 2100, 'bandpass');
+      tone(t, 190, 0.16, 0.24, 'square', 88);
     },
     /* ⚔ 칼 교차 — 병사들의 짧은 함성과 쇠 부딪히는 칼 소리가 함께 울린다.
        함성 : 낮은 잡음을 대역통과시켜 여러 목소리가 겹친 듯한 노이즈 + 낮은 사각파
@@ -746,107 +819,107 @@ var SG3BGM = (function () {
       /* n = 한꺼번에 교전하는 부대 수 (일제공격) — 수만큼 '쨍' 소리를 조금씩 늦춰 겹친다 */
       n = Math.max(1, Math.min(5, Math.round(n || 1)));
       /* 함성 */
-      noiseHit(t, 0.22, 0.20 + 0.03 * (n - 1), 430, 'bandpass');
-      tone(t, 150, 0.20, 0.09, 'sawtooth', 108);
-      noiseHit(t + 0.03, 0.16, 0.11, 820, 'bandpass');
+      noiseHit(t, 0.22, 0.32 + 0.04 * (n - 1), 430, 'bandpass');
+      tone(t, 150, 0.20, 0.16, 'sawtooth', 108);
+      noiseHit(t + 0.03, 0.16, 0.18, 820, 'bandpass');
       /* 쇠가 부딪히는 소리 — 살짝 다른 시각에 '쨍' */
       for (var i = 0; i < n; i++) {
         var d = i * 0.055;
-        noiseHit(t + 0.02 + d, 0.07, 0.20, 5600, 'highpass');
-        tone(t + 0.02 + d, 2480 - i * 90, 0.16, 0.10, 'triangle', 1980);
-        tone(t + 0.05 + d, 3320 + i * 70, 0.22, 0.075, 'triangle', 2760);
-        tone(t + 0.10 + d, 1480 - i * 40, 0.26, 0.055, 'sine', 1180);
-        noiseHit(t + 0.13 + d, 0.09, 0.13, 4600, 'highpass');
-        tone(t + 0.14 + d, 2960, 0.20, 0.06, 'square', 2260);
+        noiseHit(t + 0.02 + d, 0.07, 0.32, 5600, 'highpass');
+        tone(t + 0.02 + d, 2480 - i * 90, 0.16, 0.17, 'triangle', 1980);
+        tone(t + 0.05 + d, 3320 + i * 70, 0.22, 0.13, 'triangle', 2760);
+        tone(t + 0.10 + d, 1480 - i * 40, 0.26, 0.10, 'sine', 1180);
+        noiseHit(t + 0.13 + d, 0.09, 0.20, 4600, 'highpass');
+        tone(t + 0.14 + d, 2960, 0.20, 0.11, 'square', 2260);
       }
     },
     /* 💥 돌격 — 함성이 길고 낮게 깔리고, 북·발구름 다음에 칼이 부딪힌다 */
     charge: function (t) {
-      noiseHit(t, 0.34, 0.24, 360, 'bandpass');          // 우르릉거리는 함성
-      tone(t, 120, 0.30, 0.12, 'sawtooth', 88);
-      tone(t, 68, 0.26, 0.18, 'sine', 44);               // 북·발구름
-      noiseHit(t + 0.08, 0.30, 0.10, 1400, 'bandpass');  // 달려드는 발소리
-      noiseHit(t + 0.22, 0.09, 0.24, 5400, 'highpass');  // 부딪히는 칼
-      tone(t + 0.22, 2640, 0.20, 0.11, 'triangle', 1900);
-      tone(t + 0.26, 3480, 0.26, 0.085, 'triangle', 2680);
-      tone(t + 0.32, 1560, 0.30, 0.06, 'sine', 1120);
-      noiseHit(t + 0.38, 0.14, 0.10, 900, 'lowpass');    // 마지막 둔탁한 여운
+      noiseHit(t, 0.34, 0.36, 360, 'bandpass');          // 우르릉거리는 함성
+      tone(t, 120, 0.30, 0.20, 'sawtooth', 88);
+      tone(t, 68, 0.26, 0.28, 'sine', 44);               // 북·발구름
+      noiseHit(t + 0.08, 0.30, 0.18, 1400, 'bandpass');  // 달려드는 발소리
+      noiseHit(t + 0.22, 0.09, 0.36, 5400, 'highpass');  // 부딪히는 칼
+      tone(t + 0.22, 2640, 0.20, 0.19, 'triangle', 1900);
+      tone(t + 0.26, 3480, 0.26, 0.15, 'triangle', 2680);
+      tone(t + 0.32, 1560, 0.30, 0.11, 'sine', 1120);
+      noiseHit(t + 0.38, 0.14, 0.17, 900, 'lowpass');    // 마지막 둔탁한 여운
     },
     /* 📣 사기 독려 — 우렁찬 함성과 북소리 (53차) */
     cheer: function (t) {
-      noiseHit(t, 0.30, 0.22, 430, 'bandpass');
-      tone(t, 150, 0.26, 0.10, 'sawtooth', 300);
-      noiseHit(t + 0.14, 0.26, 0.16, 900, 'bandpass');
-      tone(t + 0.14, 220, 0.24, 0.08, 'triangle', 440);
-      tone(t + 0.34, 392, 0.30, 0.06, 'triangle', 523);
-      tone(t + 0.42, 523, 0.34, 0.05, 'triangle', 659);
+      noiseHit(t, 0.30, 0.34, 430, 'bandpass');
+      tone(t, 150, 0.26, 0.18, 'sawtooth', 300);
+      noiseHit(t + 0.14, 0.26, 0.26, 900, 'bandpass');
+      tone(t + 0.14, 220, 0.24, 0.15, 'triangle', 440);
+      tone(t + 0.34, 392, 0.30, 0.12, 'triangle', 523);
+      tone(t + 0.42, 523, 0.34, 0.10, 'triangle', 659);
     },
     /* 67차 — 낙석: 우르릉거리며 바위가 굴러떨어져 부딪히는 소리 */
     rock: function (t) {
-      noiseHit(t, 0.42, 0.24, 260, 'lowpass');
-      tone(t, 70, 0.40, 0.16, 'sine', 42);
-      noiseHit(t + 0.12, 0.10, 0.20, 2200, 'bandpass');
-      tone(t + 0.16, 180, 0.16, 0.12, 'square', 80);
-      noiseHit(t + 0.26, 0.12, 0.22, 5200, 'highpass');
-      tone(t + 0.30, 140, 0.28, 0.14, 'sine', 55);
+      noiseHit(t, 0.42, 0.36, 260, 'lowpass');
+      tone(t, 70, 0.40, 0.26, 'sine', 42);
+      noiseHit(t + 0.12, 0.10, 0.32, 2200, 'bandpass');
+      tone(t + 0.16, 180, 0.16, 0.20, 'square', 80);
+      noiseHit(t + 0.26, 0.12, 0.34, 5200, 'highpass');
+      tone(t + 0.30, 140, 0.28, 0.22, 'sine', 55);
     },
     /* 67차 — 수계: 물이 밀려와 휩쓰는 소리 */
     water: function (t) {
-      noiseHit(t, 0.50, 0.22, 520, 'lowpass');
-      noiseHit(t + 0.05, 0.40, 0.16, 1800, 'bandpass');
-      tone(t, 62, 0.50, 0.12, 'sine', 40);
-      noiseHit(t + 0.24, 0.30, 0.10, 3600, 'highpass');
-      tone(t + 0.30, 320, 0.34, 0.06, 'triangle', 160);
+      noiseHit(t, 0.50, 0.34, 520, 'lowpass');
+      noiseHit(t + 0.05, 0.40, 0.25, 1800, 'bandpass');
+      tone(t, 62, 0.50, 0.20, 'sine', 40);
+      noiseHit(t + 0.24, 0.30, 0.17, 3600, 'highpass');
+      tone(t + 0.30, 320, 0.34, 0.11, 'triangle', 160);
     },
     /* 궁병 사격 — 시위를 놓는 소리 */
     arrow: function (t) {
-      noiseHit(t, 0.09, 0.17, 5200, 'highpass');
-      tone(t, 900, 0.10, 0.06, 'triangle', 420);
+      noiseHit(t, 0.09, 0.27, 5200, 'highpass');
+      tone(t, 900, 0.10, 0.11, 'triangle', 420);
     },
     /* 화계·불화살 — 타닥거리며 번지는 소리 */
     fire: function (t) {
-      noiseHit(t, 0.40, 0.20, 760, 'bandpass');
-      tone(t, 72, 0.46, 0.07, 'sawtooth', 46);
-      noiseHit(t + 0.12, 0.16, 0.10, 2600, 'highpass');
+      noiseHit(t, 0.40, 0.30, 760, 'bandpass');
+      tone(t, 72, 0.46, 0.12, 'sawtooth', 46);
+      noiseHit(t + 0.12, 0.16, 0.17, 2600, 'highpass');
     },
     /* 성문 타격·파괴 — 나무가 터지는 둔중한 소리 */
     gate: function (t) {
-      noiseHit(t, 0.32, 0.26, 420, 'lowpass');
-      tone(t, 92, 0.34, 0.18, 'sine', 44);
-      tone(t + 0.02, 1500, 0.12, 0.045, 'square', 700);
+      noiseHit(t, 0.32, 0.38, 420, 'lowpass');
+      tone(t, 92, 0.34, 0.28, 'sine', 44);
+      tone(t + 0.02, 1500, 0.12, 0.09, 'square', 700);
     },
     /* 일기토 — 쇠가 부딪히는 쾌걸 */
     duel: function (t) {
-      noiseHit(t + 0.02, 0.10, 0.12, 4200, 'highpass');
-      tone(t, 1180, 0.18, 0.11, 'triangle', 960);
-      tone(t + 0.07, 1760, 0.22, 0.09, 'triangle', 1380);
+      noiseHit(t + 0.02, 0.10, 0.20, 4200, 'highpass');
+      tone(t, 1180, 0.18, 0.19, 'triangle', 960);
+      tone(t + 0.07, 1760, 0.22, 0.15, 'triangle', 1380);
     },
     /* 승리 — 올라가는 개선 화음 */
     win: function (t) {
       [0, 4, 7, 12].forEach(function (d, i) {
-        tone(t + i * 0.11, f(d + 5), 0.34, 0.10, 'triangle');
+        tone(t + i * 0.11, f(d + 5), 0.34, 0.18, 'triangle');
       });
-      noiseHit(t, 0.25, 0.07, 3000, 'highpass');
+      noiseHit(t, 0.25, 0.13, 3000, 'highpass');
     },
     /* 패배 — 내려가는 낮은 음 */
     lose: function (t) {
-      tone(t, f(2), 0.5, 0.12, 'sine', f(-2));
-      tone(t + 0.18, f(0), 0.6, 0.10, 'sine', f(-3));
+      tone(t, f(2), 0.5, 0.20, 'sine', f(-2));
+      tone(t + 0.18, f(0), 0.6, 0.18, 'sine', f(-3));
     },
-    /* 성공 — 밝게 올라가는 화음 (등용·계략·수색·내정이 이뤄졌을 때) */
+    /* 성공 — 밝게 올라가는 화음 (계략·수색·기타 성공) */
     ok: function (t) {
       [0, 4, 7, 12].forEach(function (d, i) {
-        tone(t + i * 0.075, f(d + 5), 0.30, 0.075, 'triangle');
+        tone(t + i * 0.075, f(d + 5), 0.30, 0.15, 'triangle');
       });
-      tone(t + 0.30, f(14), 0.45, 0.05, 'sine');
-      noiseHit(t, 0.10, 0.045, 4200, 'highpass');
+      tone(t + 0.30, f(14), 0.45, 0.10, 'sine');
+      noiseHit(t, 0.10, 0.08, 4200, 'highpass');
     },
     /* 실패 — 낮고 무겁게 가라앉는 소리 (거절·결렬·빈손) */
     fail: function (t) {
-      tone(t, f(4), 0.34, 0.10, 'sine', f(2));
-      tone(t + 0.16, f(1), 0.46, 0.09, 'sine', f(-2));
-      tone(t + 0.34, f(-1), 0.60, 0.08, 'sine', f(-4));
-      noiseHit(t + 0.02, 0.18, 0.05, 320, 'lowpass');
+      tone(t, f(4), 0.34, 0.18, 'sine', f(2));
+      tone(t + 0.16, f(1), 0.46, 0.16, 'sine', f(-2));
+      tone(t + 0.34, f(-1), 0.60, 0.15, 'sine', f(-4));
+      noiseHit(t + 0.02, 0.18, 0.10, 320, 'lowpass');
     }
   };
 
@@ -984,6 +1057,7 @@ var SG3BGM = (function () {
     stepOf: function () { return theme === 'map' ? SEASON_STEP[season] : (STEP[theme] || 0.4); },
     sfx: sfx,
     sfxKinds: sfxKinds,
+    sfxVol: function () { return SFX_VOL; },
     unlock: unlock,
     resume: resumeCtx,
     isOn: function () { return on; },

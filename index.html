@@ -12,6 +12,11 @@
 <meta property="og:title" content="삼국지 : 패자의 길">
 <meta property="og:description" content="90년대 고전 턴제 전략 · 46성 500명 천하통일">
 <style>
+/* 71차 — 90년대 고전 게임 도트 숫자 폰트
+   Galmuri11(quiple, SIL OFL 1.1)의 숫자·기호 서브셋을 같은 폴더에 넣어 미니앱(오프라인)·웹 모두에서 같은 도트 숫자를 그린다.
+   폴백: 앱이 제공하는 이름 폰트 Galmuri11 / Press Start 2P / 시스템 monospace.
+   CDN(jsDelivr)은 로컬 파일이 없을 때를 위한 두 번째 소스. 라이선스: Galmuri11-OFL.md */
+@font-face{font-family:'SG3 Dot';src:url('Galmuri11-Digits.woff2') format('woff2'),url('Galmuri11-Digits.woff') format('woff');font-weight:400;font-style:normal;font-display:swap}
 :root{
   --ink:#0a0c10;
   --ink2:#11161f;
@@ -30,7 +35,7 @@
   --shadow:0 10px 30px rgba(0,0,0,.55);
   --f-title:'Do Hyeon','Hahmlet',serif;
   --f-body:'Pretendard','Hahmlet',system-ui,sans-serif;
-  --f-num:'JetBrains Mono','Pretendard',monospace;
+  --f-num:'SG3 Dot','Galmuri11','Press Start 2P','DungGeunMo','JetBrains Mono','Pretendard',monospace;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;height:100%}
@@ -59,7 +64,7 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
   box-shadow:0 2px 12px rgba(0,0,0,.5);
   z-index:20;
 }
-#topbar .ym{font-family:var(--f-title);font-size:15px;color:var(--gold-b);letter-spacing:.5px;white-space:nowrap}
+#topbar .ym{font-family:var(--f-num);font-size:15px;color:var(--gold-b);letter-spacing:.5px;white-space:nowrap}
 #topbar .fname{font-family:var(--f-title);font-size:13px;color:var(--text);opacity:.9;white-space:nowrap}
 #topbar .res{display:flex;flex-direction:column;gap:0;font-family:var(--f-num);font-size:10px;line-height:1.25;margin-left:auto;text-align:right;white-space:nowrap}
 #topbar .res b{color:var(--gold-b);font-weight:600}
@@ -1299,7 +1304,7 @@ html.is-wide .trbig{font-size:26px}
 #scrollban .bx{
   background:linear-gradient(180deg,#f8efd3,#e2d0a4 60%,#d3bf90);
   border-top:1px solid #8a6a2a;border-bottom:1px solid #8a6a2a;
-  padding:5px 14px;color:#241c10;font-family:var(--f-title);font-size:16.5px;letter-spacing:1px;
+  padding:5px 14px;color:#241c10;font-family:var(--f-num);font-size:15px;letter-spacing:.5px;
   text-shadow:0 1px 0 rgba(255,255,255,.5);box-shadow:0 3px 10px rgba(0,0,0,.5);white-space:nowrap;
 }
 #scrollban .roll{
@@ -2041,6 +2046,167 @@ html[data-rot="1"] #panel .body{padding-right:62px}
 .promobuf{margin-top:8px;padding:7px 9px;border-radius:9px;border:1px solid rgba(201,162,75,.32);background:rgba(201,162,75,.10);
   font-size:11.5px;color:#f0d48a;line-height:1.6}
 
+
+/* ============================================================
+   71차 — 손맛 대개편 : 도트 숫자 폰트 · 중앙 결과 팝업 · 수치 반짝임 · 터치감 · 월 진행 피드백
+   ============================================================ */
+/* 숫자 영역은 tabular-nums 로 폭을 고정한다 — 도트 숫자가 흔들리지 않게 */
+#topbar .ym,#topbar .res,#topbar .res b,.cmdbadge,.stat .v,.wnum .v,.actline b,.stbar b,.kst b,
+.officer .lo,.officer .tp,.trpair,.trbig,.rescard .restxt,#map .city text.tb,#map .city text.tr,#blog,
+.brhd .bw,.brhint,#battle .side .box .v,#battle .bhead .sm,.gal-card .st,.taxline b,.taxprev .pr,
+.wline b,.wline i,.delegchip,#sb-cmd,#sb-tax,#sb-rd,#sb-mon,#monthbanner .mbdate,#monthbanner .mbi,
+#actionpop .apcmd,#actionpop .apd,#actionpop .appair,#actionpop .apchip,#actionpop .apnote{font-variant-numeric:tabular-nums}
+
+/* 지도 이름표·병력 숫자 — 라벨은 #mapin 바로 아래에 그려지므로 .city 하위 선택자가 닿지 않았다.
+   71차에 실제 요소에 맞춰 다시 걸어 이름표(제목 폰트)와 병력 숫자(도트 숫자 폰트)가 의도대로 보이게 한다. */
+#map text.nm{font-family:var(--f-title);fill:#211a10;paint-order:stroke;stroke:rgba(246,236,209,.82);stroke-width:3.4px;stroke-linejoin:round;text-anchor:middle;pointer-events:none}
+#map text.tb{font-family:var(--f-num);font-variant-numeric:tabular-nums;fill:#2c2416;paint-order:stroke;stroke:rgba(246,236,209,.8);stroke-width:2.4px;text-anchor:middle;pointer-events:none}
+#map text.tr{font-family:var(--f-num);font-variant-numeric:tabular-nums;fill:#3a3020;paint-order:stroke;stroke:rgba(246,236,209,.78);stroke-width:2.6px;text-anchor:middle;pointer-events:none}
+
+/* 육각 부대 병력(.uhp) — 도트 숫자가 조금 넓어 '3.3천' 값이 육각 아래 모서리를 넘지 않게 살짝 조인다 */
+#grid .c .u .uhp{letter-spacing:-.25px;font-variant-numeric:tabular-nums}
+#grid[data-fit="lg"] .c .u .uhp{font-size:calc(var(--cs) * .15)}
+
+/* ── 중앙 결과 팝업 (명령 직후 약 1.7초 · 탭하면 즉시 닫힘) ── */
+#actionpop{position:fixed;inset:0;z-index:75;display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:none}
+#actionpop.hidden{display:none !important}
+#actionpop .apcard{position:relative;pointer-events:auto;cursor:pointer;width:min(360px,88vw);max-width:90%;
+  display:flex;gap:10px;align-items:center;padding:10px 11px 13px;border-radius:14px;overflow:hidden;
+  background:linear-gradient(180deg,rgba(28,38,56,.98),rgba(9,14,22,.98));
+  border:1px solid #c9a24b;box-shadow:0 12px 36px rgba(0,0,0,.68),inset 0 0 0 1px rgba(240,212,138,.16),0 0 22px rgba(240,212,138,.16);
+  animation:apIn .22s cubic-bezier(.2,1.4,.4,1) both}
+#actionpop.out .apcard{animation:apOut .28s ease-in forwards}
+@keyframes apIn{from{opacity:0;transform:translateY(10px) scale(.86)}to{opacity:1;transform:none}}
+@keyframes apOut{to{opacity:0;transform:translateY(-6px) scale(.94)}}
+#actionpop .apart{flex:0 0 84px;border-radius:8px;overflow:hidden;border:1px solid rgba(201,162,75,.38);background:#12161d;line-height:0}
+#actionpop .apart svg{display:block;width:84px;height:62px}
+#actionpop .apart img{display:block;width:84px;height:62px;object-fit:cover;object-position:50% 45%}
+#actionpop .apbody{flex:1;min-width:0}
+#actionpop .aphead{display:flex;align-items:center;gap:5px;min-width:0}
+#actionpop .apcmd{font-family:var(--f-title);font-size:15px;color:#f0d48a;letter-spacing:.5px;white-space:nowrap}
+#actionpop .apcity{font-size:9.5px;color:#cbbd98;border:1px solid rgba(201,162,75,.32);border-radius:20px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:64px}
+#actionpop .apwho{margin-left:auto;display:flex;align-items:center;gap:3px;min-width:0;font-size:10px;color:#d8c9a4;white-space:nowrap}
+#actionpop .apwho b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+#actionpop .apwho .porimg{flex:0 0 auto;line-height:0}
+#actionpop .apmain{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;margin-top:3px;min-width:0}
+#actionpop .apk{font-size:11.5px;color:#cbbd98;font-family:var(--f-title)}
+#actionpop .apd{font-family:var(--f-num);font-size:24px;font-weight:800;line-height:1.08;letter-spacing:.5px}
+#actionpop .apd.up{color:#d8f0a0;text-shadow:0 0 12px rgba(170,230,130,.5)}
+#actionpop .apd.dn{color:#ffab90;text-shadow:0 0 12px rgba(230,120,90,.45)}
+#actionpop .apmain.plain .apd{font-size:19px;color:#f0d48a;font-family:var(--f-title);font-weight:400}
+#actionpop .appair{font-family:var(--f-num);font-size:12px;color:#cfc4a8}
+#actionpop .apchips{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
+#actionpop .apchip{font-family:var(--f-num);font-size:10px;line-height:1.5;padding:0 5px;border-radius:6px;border:1px solid rgba(201,162,75,.26);white-space:nowrap}
+#actionpop .apchip.up{color:#c8ecac;border-color:rgba(140,220,140,.42)}
+#actionpop .apchip.dn{color:#ffb09a;border-color:rgba(220,120,100,.42)}
+#actionpop .apnote{margin-top:4px;font-size:9.8px;line-height:1.4;color:#9a917d;display:block;overflow:hidden;word-break:break-word}
+#actionpop .apbar{position:absolute;left:0;bottom:0;height:2.5px;width:100%;transform-origin:left center;
+  background:linear-gradient(90deg,#f0d48a,#c9a24b);animation:apbar 1.7s linear forwards}
+@keyframes apbar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+html[data-rot="1"] #actionpop .apcard{width:min(420px,78vw)}
+
+/* ── 달 넘김 짧은 전환 배너 ── */
+#monthbanner{position:fixed;left:50%;top:calc(80px + env(safe-area-inset-top));transform:translateX(-50%);
+  z-index:70;pointer-events:none;width:max-content;max-width:92vw}
+html.is-wide #monthbanner{top:calc(50px + env(safe-area-inset-top))}
+#monthbanner.hidden{display:none !important}
+#monthbanner .mbcard{display:flex;align-items:center;gap:7px;padding:5px 12px;border-radius:22px;white-space:nowrap;
+  background:linear-gradient(180deg,rgba(30,40,58,.97),rgba(10,15,24,.97));border:1px solid rgba(240,212,138,.65);
+  box-shadow:0 6px 22px rgba(0,0,0,.55),inset 0 0 12px rgba(240,212,138,.14);
+  animation:mbIn 1.45s ease forwards}
+@keyframes mbIn{0%{opacity:0;transform:translateY(-8px) scale(.94)}12%{opacity:1;transform:none}80%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4px)}}
+#monthbanner .mbdate{font-family:var(--f-num);font-size:15px;color:#ffe6a6;letter-spacing:.4px}
+#monthbanner .mbseason{font-size:10.5px;color:#cbbd98;border:1px solid rgba(201,162,75,.35);border-radius:12px;padding:0 6px}
+#monthbanner .mbi{font-family:var(--f-num);font-size:11px;border-radius:12px;padding:0 7px}
+#monthbanner .mbi.coin{color:#ffe6a6;background:rgba(240,212,138,.12)}
+#monthbanner .mbi.rice{color:#cdeaa6;background:rgba(140,220,140,.12)}
+#monthbanner .mbi.none{color:#9a917d}
+
+/* ── 날짜 배지 월 전환 강조 ── */
+#topbar .ym.month-flash,#scrollban .bx.month-flash{animation:monthflash 1.2s ease-out}
+@keyframes monthflash{
+  0%{color:#fff6d0;text-shadow:0 0 16px rgba(255,230,160,.95);transform:scale(1.08)}
+  45%{color:#ffe6a6;text-shadow:0 0 10px rgba(255,220,120,.55);transform:scale(1.03)}
+  100%{text-shadow:none;transform:none}}
+
+/* ── 변동 수치 반짝임 ── */
+.stat.stat-flash{animation:statflash 1.05s ease-out}
+.stat.stat-flash.up .v,.wnum.stat-flash.up .v,#tb-gold.stat-flash.up,#tb-food.stat-flash.up{color:#d8ffc0;text-shadow:0 0 10px rgba(160,240,140,.85)}
+.stat.stat-flash.dn .v,.wnum.stat-flash.dn .v,#tb-gold.stat-flash.dn,#tb-food.stat-flash.dn{color:#ffb09a;text-shadow:0 0 10px rgba(255,120,90,.75)}
+@keyframes statflash{
+  0%{box-shadow:inset 0 0 0 1px rgba(240,212,138,.95),0 0 18px rgba(255,214,110,.75);background:rgba(240,212,138,.30);transform:scale(1.05)}
+  55%{box-shadow:inset 0 0 0 1px rgba(150,230,140,.75),0 0 12px rgba(130,220,130,.45);background:rgba(120,200,120,.15);transform:scale(1)}
+  100%{box-shadow:none;transform:none}}
+.wnum.stat-flash{animation:statflashW 1.05s ease-out}
+@keyframes statflashW{0%{background:rgba(240,212,138,.26);border-radius:6px}100%{background:transparent}}
+#tb-gold.stat-flash,#tb-food.stat-flash{animation:statflashTxt 1.05s ease-out}
+@keyframes statflashTxt{0%{color:#d8ffc0;text-shadow:0 0 12px rgba(180,240,140,.95)}55%{color:#ffe6a6}100%{text-shadow:none}}
+
+/* ── 71차 추가 : 결과 문구 구조화 (제목 줄 · 항목별 줄/칩) ── */
+.rs-head{font-family:var(--f-title);font-size:12px;color:#ffe6a6;margin-bottom:3px;letter-spacing:.2px;line-height:1.35}
+.rs-segs{display:flex;flex-direction:column;gap:2px}
+.rs-seg{position:relative;padding-left:7px;font-size:11px;line-height:1.45;color:#e6dcc3;word-break:break-word}
+.rs-seg::before{content:'·';position:absolute;left:0;color:#c9a24b}
+.rs-grid{display:flex;flex-wrap:wrap;gap:3px;margin-top:1px}
+.rs-chip{display:inline-flex;align-items:baseline;gap:3px;font-family:var(--f-num);font-size:10px;padding:1px 6px;border-radius:6px;
+  border:1px solid rgba(201,162,75,.28);background:rgba(255,255,255,.03);color:#e6dcc3;white-space:nowrap}
+.rs-chip b{font-family:var(--f-body);font-weight:600;color:#f0d48a}
+.rs-chip em{font-style:normal;color:#b8f0a0;font-weight:700}
+.rs-chip.lead{border-color:rgba(240,212,138,.6);background:rgba(240,212,138,.10)}
+.rs-chip.res{border-color:rgba(140,220,140,.4);background:rgba(140,220,140,.08);color:#cdeaa6}
+.rs-chip.res b{color:#b8f0a0}
+#actionpop .apnote{max-height:48px;overflow:hidden}
+#actionpop .apnote .rs-head{font-size:11px;margin-bottom:1px}
+#actionpop .apnote .rs-segs{gap:1px}
+#actionpop .apnote .rs-seg{font-size:9.6px;line-height:1.35;color:#9a917d;padding-left:6px}
+
+/* ── 71차 추가 요청 : 도시 정보 — 같은 나라 영토 전환 바 ── */
+.cdnav{display:flex;align-items:center;gap:5px;margin:2px 0 8px;min-width:0}
+.cdnav-b{flex:0 0 auto;padding:4px 7px;border-radius:8px;border:1px solid var(--line);
+  background:rgba(255,255,255,.03);font-size:10.5px;color:#cbbd98;white-space:nowrap;transition:transform .08s ease,background .12s ease}
+.cdnav-b:active{transform:scale(.96);background:rgba(201,162,75,.2)}
+.cdnav-chips{flex:1 1 auto;min-width:0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;padding:1px 0}
+.cdnav-chips::-webkit-scrollbar{display:none}
+.cdnav-chip{flex:0 0 auto;padding:4px 9px;border-radius:20px;border:1px solid var(--line);
+  background:rgba(255,255,255,.03);font-size:11px;color:#cbbd98;white-space:nowrap;transition:transform .08s ease,background .12s ease}
+.cdnav-chip.on{border-color:#f0d48a;background:linear-gradient(180deg,#2c2513,#171204);color:#ffe6a6;font-weight:700;
+  box-shadow:0 0 8px rgba(240,212,138,.3)}
+.cdnav-chip:active{transform:scale(.95)}
+
+/* ── 71차 추가 요청 : 장수 목록 범위 토글 · 보물 도감 우리 보물고 섹션 ── */
+.otscope{display:flex;gap:5px;margin:2px 0 8px;flex-wrap:wrap}
+.otscope-btn{flex:1 1 0;min-width:0;padding:6px 8px;border-radius:9px;border:1px solid var(--line);
+  background:rgba(255,255,255,.03);font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;display:flex;align-items:center;justify-content:center;gap:4px;transition:transform .08s ease,background .12s ease}
+.otscope-btn i{font-style:normal;font-family:var(--f-num);font-size:10px;color:#cbbd98}
+.otscope-btn.on{border-color:#f0d48a;background:linear-gradient(180deg,#2c2513,#171204);color:#ffe6a6;font-weight:700;
+  box-shadow:0 0 10px rgba(240,212,138,.25),inset 0 0 0 1px rgba(240,212,138,.22)}
+.otscope-btn.on i{color:#ffe6a6}
+.otscope-btn:active{transform:scale(.96)}
+.otscopenote{font-family:var(--f-body);font-size:10px;font-weight:400;color:#9a917d;margin-left:4px}
+.vaultsec{border:1px solid rgba(240,212,138,.36);border-radius:10px;padding:7px 8px 6px;margin-bottom:9px;
+  background:linear-gradient(180deg,rgba(240,212,138,.10),rgba(240,212,138,.02))}
+.vaultsec .tresechd{display:flex;align-items:center;gap:5px;margin-bottom:4px}
+.vaultsec .tresechd .ti{font-size:15px;line-height:1}
+.vaultsec .tresechd b{font-family:var(--f-title);font-size:13.5px;color:#ffe6a6;letter-spacing:.3px}
+.vaultsec .tresechd .cnt{font-family:var(--f-num);font-size:10px;color:#cbbd98;border:1px solid rgba(201,162,75,.35);border-radius:10px;padding:0 6px}
+.vaultsec .trepick{margin:0 0 4px}
+.vaultsec .trebtn{cursor:default}
+.vaultsec .sub{font-size:10px;color:#9a917d;line-height:1.5}
+
+/* ── 버튼·카드 터치감 (누르면 살짝 들어간다) ── */
+.cmd,.btn,.wcat,.officer,.crewrow,.sortchk,.apbtn,.trebtn,.hireb,.tabs button,.dipopt,.devlv,.gal-card,
+.revopt,.dbcard,.iconbtn,.ttag,.taxline,.delegchip,.slotcard,.scard,.startbtn{transition:transform .08s ease,filter .12s ease,background .12s ease,border-color .12s ease}
+.cmd:active,.btn:active,.wcat:active,.officer:active,.crewrow:active,.sortchk:active,.apbtn:active,.trebtn:active,
+.hireb:active,.tabs button:active,.dipopt:active,.devlv:active,.gal-card:active,.revopt:active,.dbcard:active,
+.iconbtn:active,.ttag:active,.taxline:active,.delegchip:active,.slotcard:active{transform:scale(.96)}
+.scard.pick:active{transform:translateY(1px) scale(.985)}
+.startbtn:active{transform:translateY(2px) scale(.99)}
+#map .city .pin,#map .city .pindot,#map .city .ring{transition:transform .09s ease,stroke .09s ease}
+#map .city:active .pin,#map .city:active .pindot{transform-box:fill-box;transform-origin:center;transform:scale(.78)}
+#map .city:active .ring{transform-box:fill-box;transform-origin:center;transform:scale(1.18);stroke:#fff0b8}
+
 </style>
 </head>
 <body>
@@ -2159,6 +2325,9 @@ html[data-rot="1"] #panel .body{padding-right:62px}
 
   <!-- 토스트·전투는 #app 안에 둔다 — 🔄 회전 모드에서 화면과 함께 돌아가도록 -->
   <div id="toast"></div>
+  <!-- 71차 — 명령 결과 중앙 팝업(약 1.7초 뒤 사라짐 · 탭하면 즉시 닫힘)과 달 넘김 짧은 배너 -->
+  <div id="actionpop" class="hidden" aria-live="polite"></div>
+  <div id="monthbanner" class="hidden" aria-live="polite"></div>
 
   <div id="battle" class="hidden">
   <div class="bleft">

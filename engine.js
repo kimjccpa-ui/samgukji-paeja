@@ -1478,6 +1478,67 @@ var SG3Engine = (function () {
     });
     return Math.max(1, Math.round(total));
   }
+  /* ---------- 71차 — 명령 전후 수치 변화 (중앙 결과 팝업 · 수치 반짝임용) ----------
+     perform 이 시작할 때 성의 주요 수치를 재 두고, 끝날 때 달라진 것만 chg 배열로 돌려준다.
+       [{ k:'상업', f:'comm', b:600, a:602, d:2 }, ...]  b=전 a=후 d=변화량
+     충성은 대상 장수(p.target)가 있는 인사 명령(포상·임명·관직)에서만 잰다. */
+  var CHG_FIELDS = [['land', '토지'], ['comm', '상업'], ['flood', '치수'], ['def', '방어'], ['order', '민충'],
+    ['troops', '병력'], ['reserve', '예비'], ['train', '훈련'], ['pop', '인구'], ['gold', '금'], ['food', '병량']];
+  var CHG_LOYALTY_ACTS = ['reward', 'appoint', 'appointAdvisor', 'office'];
+  /* ---------- 71차 — 금 포상 실행자: 그 성에 있는 군주(우선) 또는 태수 ----------
+     포상은 사자를 따로 고르지 않는다. 포상 대상이 있는 성에 주둔한 **군주**가 있으면 군주가,
+     아니면 그 성의 **태수**가 직접 금을 내려 충성을 올린다. 앞사람이 이번 달 이미 행동했으면
+     다음 후보(태수)가 맡고, 둘 다 already acted 면 blocked:'acted', 후보가 아예 없으면 'none'.
+     돌려주는 값: { name, role:'군주'|'태수', charm, gain, acted, blocked, candidates } */
+  function rewardExecutor(st, cityName) {
+    var city = st && st.cities ? st.cities[cityName] : null;
+    var fac = st && st.factions ? st.factions[st.playerFaction] : null;
+    if (!city || !fac) return null;
+    var list = [];
+    var add = function (name, role) {
+      if (!name) return;
+      var o = st.officers[name];
+      if (!o || o.status !== 'active' || o.faction !== st.playerFaction) return;
+      if (o.city !== cityName) return;
+      if (list.some(function (x) { return x.name === name; })) return;
+      var charm = effStat(st, name, 'charm');
+      list.push({ name: name, role: role, charm: charm,
+        gain: 6 + Math.floor(charm / 12), acted: !!o.acted });
+    };
+    add(fac.ruler, '군주');
+    add(city.gov, '태수');
+    var pick = null;
+    for (var i = 0; i < list.length; i++) { if (!list[i].acted) { pick = list[i]; break; } }
+    var head = pick || list[0] || null;
+    return {
+      name: head ? head.name : null,
+      role: head ? head.role : null,
+      charm: head ? head.charm : 0,
+      gain: head ? head.gain : 0,
+      acted: !pick && list.length > 0,
+      blocked: pick ? null : (list.length ? 'acted' : 'none'),
+      candidates: list
+    };
+  }
+  function cityChgSnap(st, city) {
+    if (!city) return null;
+    return { land: city.land, comm: city.comm, flood: city.flood, def: city.def, order: city.order,
+      troops: city.troops, reserve: reserveOf(st, city.name), train: city.train,
+      pop: cityPop(city), gold: city.gold, food: city.food };
+  }
+  function cityChgDiff(before, st, city) {
+    var out = [];
+    if (!before || !city) return out;
+    var now = cityChgSnap(st, city);
+    CHG_FIELDS.forEach(function (f) {
+      var b = before[f[0]], a = now[f[0]];
+      if (typeof b !== 'number' || typeof a !== 'number') return;
+      b = Math.round(b); a = Math.round(a);
+      if (a !== b) out.push({ k: f[1], f: f[0], b: b, a: a, d: a - b });
+    });
+    return out;
+  }
+
   function perform(st, action, p) {
     p = p || {};
     if (st.ended) return fail('이미 천하가 평정되었다.');
@@ -1502,6 +1563,9 @@ var SG3Engine = (function () {
 
     var r, msg, cost = 0;
     var detail = null;                 /* 52차 — 결과 창(삽화 + 오른 수치)에 넘길 변화량 */
+    var chgBefore = city ? cityChgSnap(st, city) : null;      /* 71차 — 명령 전 수치 */
+    var chgTgt = (p && p.target && st.officers && st.officers[p.target]) ? p.target : null;
+    var chgLoy = (chgTgt && typeof st.officers[chgTgt].loyalty === 'number') ? st.officers[chgTgt].loyalty : null;
     var crewLabel = crew.join('·');
     var extra = Math.max(0, crew.length - 1);    // 보조 장수 수
     var lv = devLevelOf(p);                      /* 63차 — 내정 금 투입 단계 (소·보통·집중) */
@@ -1752,17 +1816,30 @@ var SG3Engine = (function () {
         break;
       }
       case 'reward': {
-        if (!off) return fail('포상을 전할 장수를 골라라.');
+        /* 71차 — 포상은 사자를 따로 고르지 않고, 대상이 있는 이 성의 군주(우선) 또는 태수가 직접 수여한다.
+           실행자(군주·태수)의 매력만큼 충성이 오르고, 실행자는 이번 달 행동을 마친다. */
         cost = C.GOLD_REWARD;
         var t3 = p.target;
         if (!t3 || st.officers[t3] === undefined) return fail('포상할 장수를 골라라.');
         /* 65차 — 아군 소속 생존(활동 중) 장수에게만 포상할 수 있다 (적장·재야·포로·사망 거부) */
         var rw = st.officers[t3];
         if (rw.status !== 'active' || rw.faction !== st.playerFaction) return fail('아군으로 있는 장수에게만 포상할 수 있다.');
+        var rwCityName = city ? city.name : rw.city;
+        var rwCity = st.cities[rwCityName];
+        if (!rwCity) return fail('포상할 성을 찾을 수 없다.');
+        if (rw.city !== rwCityName) return fail(t3 + '은(는) ' + rwCityName + '에 없다.');
+        var rwEx = rewardExecutor(st, rwCityName);
+        if (!rwEx || !rwEx.name) return fail('이 성에는 포상을 전할 군주나 태수가 없다.');
+        if (rwEx.blocked === 'acted') return fail(rwEx.name + '은(는) 이번 달 이미 일했다. 포상은 군주나 태수만 할 수 있다.');
+        if (rwEx.name === t3) return fail('군주·태수 자신에게는 금 포상을 할 수 없다.');
         if (!pay(st, cost, 0)) return fail('금이 부족하다.');
+        offName = rwEx.name;                 /* 결과 카드·결과 팝업에 띄울 실행 장수 */
+        off = officerObj(st, offName);
         var inc = 6 + Math.floor(off.charm / 12);
         rw.loyalty = clamp(rw.loyalty + inc, 0, 100);
-        msg = '포상 — ' + t3 + '의 충성이 +' + inc + ' (현재 ' + rw.loyalty + ')';
+        st.officers[offName].acted = true;   /* 포상을 전한 군주·태수는 이번 달 행동을 마친다 */
+        msg = '포상 — ' + offName + '(' + rwEx.role + ')이(가) ' + t3 + '에게 금 ' + cost + '을(를) 내려 충성이 +' + inc +
+          ' (현재 ' + rw.loyalty + ') · ' + rwEx.role + ' ' + offName + ' 행동 완료';
         break;
       }
       /* ---------- 보물 수여 · 회수 (포상 창 — 명령력·금 모두 들지 않는다) ---------- */
@@ -2258,9 +2335,16 @@ var SG3Engine = (function () {
     /* 장수가 성을 떠났거나 새로 임명했으면 태수 자리를 다시 잡아 둔다 (인사 → 임명으로 언제든 교체)
        63차 — 영토 1개 세력의 '태수 = 군주' 규칙도 여기서 함께 맞춘다 */
     if (action === 'move' || action === 'appoint' || action === 'appointAdvisor') autoGovernors(st);
+    /* 71차 — 명령 전후 수치 변화(성 주요 수치 + 인사 명령의 대상 충성) */
+    var chg = cityChgDiff(chgBefore, st, city);
+    if (chgLoy !== null && chgTgt && CHG_LOYALTY_ACTS.indexOf(action) >= 0 &&
+        st.officers[chgTgt] && typeof st.officers[chgTgt].loyalty === 'number') {
+      var loyA = st.officers[chgTgt].loyalty;
+      if (loyA !== chgLoy) chg.push({ k: '충성', f: 'loyalty', b: chgLoy, a: loyA, d: loyA - chgLoy });
+    }
     addLog(st, msg);
     return { ok: true, msg: msg, state: st, action: action, officer: crew.length ? crew[0] : (offName || null),
-      officers: crew, gain: r, detail: detail };
+      officers: crew, gain: r, detail: detail, chg: chg };
   }
 
   function fail(msg) { return { ok: false, msg: msg }; }
@@ -5448,6 +5532,7 @@ var SG3Engine = (function () {
     relation: relation,
     addLog: addLog,
     perform: perform,
+    rewardExecutor: rewardExecutor,
     hireChance: hireChance,
     battlePlan: battlePlan,
     /* 출진 지참 물자 (51차) */
