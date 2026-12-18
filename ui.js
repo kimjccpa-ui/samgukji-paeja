@@ -3734,7 +3734,7 @@
     h += '<div class="row" style="align-items:flex-start">' + por(target, 'md') +
       '<div class="grow"><div class="nm">' + esc(target) + ' <span class="tag">' + (isRuler(o) ? '군주' : '충성 ' + o.loyalty) + '</span></div>' +
       '<div class="sub">금 포상은 충성 +6~12 · 보물 수여는 충성 +' + SG3Engine.GIFT_LOYAL_MIN + '~' + SG3Engine.GIFT_LOYAL_MAX +
-      ' · 회수는 충성 -' + SG3Engine.RECALL_LOYAL + '</div></div>';
+      ' · 회수는 충성 -' + SG3Engine.RECALL_LOYAL + '</div></div></div>';
     /* 금 포상 */
     h += '<div class="secline2">금 포상 — 금 ' + SG3Engine.COSTS.GOLD_REWARD + ' · 명령 1</div>';
     h += '<button class="btn primary" style="width:100%" id="rw-gold">금 ' + SG3Engine.COSTS.GOLD_REWARD +
