@@ -15,7 +15,7 @@ var SG3Engine = (function () {
     GOLD_PATROL_CREW: 13,    // 순찰 보조 1명당 추가 금 (25 → 13, 반올림)
     CREW_MAX: 3,             // 내정(개간·상업·치수·순찰·보수)에 함께 투입할 수 있는 장수 수
     GOLD_RECRUIT: 75,        // 징병 (150 → 75)
-    FOOD_RECRUIT: 50,        // 74차 — 징병 군량 1/4로 축소 (200 → 50)
+    FOOD_RECRUIT: 500,       // 82차 — 군량 10배 스케일업 (74차 50 → 500)
     GOLD_TRAIN: 0,           // 훈련은 금·군량이 들지 않는다 (명령력 1 만 쓴다)
     FOOD_TRAIN: 0,
     GOLD_SEARCH: 0,          // 인재 수색도 무료 (명령력 1 만 쓴다)
@@ -25,11 +25,11 @@ var SG3Engine = (function () {
     GOLD_APPOINT: 0,         // 임명(태수·참모)은 무료
     GOLD_PLOT: 100,          // 이간·유언비어 (200 → 100)
     GOLD_ALLY: 250,          // 동맹 (500 → 250)
-    FOOD_SORTIE: 600,
+    FOOD_SORTIE: 6000,       // 82차 — 군량 10배 스케일업 (600 → 6,000)
     /* 출진 지참 물자 (51차) — 성의 금·군량 중 전쟁에 가져가는 몫 */
-    SORTIE_FOOD_BASE: 300,      // 출진 기본 군량 (1개월분 바닥)
-    SORTIE_MONTHS: 3,           // 권장 지참 개월 (병력 1,000명 당 한 달 12)
-    FOOD_PER_MONTH: 12,         // 병력 1,000명이 한 달에 먹는 군량
+    SORTIE_FOOD_BASE: 3000,     // 82차 — 출진 기본 군량 (300 → 3,000 · 1개월분 바닥)
+    SORTIE_MONTHS: 3,           // 권장 지참 개월 (병력 1,000명 당 한 달 120)
+    FOOD_PER_MONTH: 120,        // 82차 — 병력 1,000명이 한 달에 먹는 군량 (12 → 120)
     SORTIE_GOLD_SUGGEST: 150,   // 권장 군자금 — 65차 (100 → 150): 회유 1회분(BRIBE_GOLD 150)과 맞춘다
     BRIBE_GOLD: 150,            // 전장 회유(등용) 1회에 드는 군자금 (300 → 150)
     REVOLT_GOLD: 100,           // 반란 계략에 얹는 군자금 (200 → 100)
@@ -126,7 +126,7 @@ var SG3Engine = (function () {
   var HARVEST_GOLD_MONTH = 1;      // 금(상업) 수확
   var HARVEST_FOOD_MONTH = 9;      // 쌀(군량) 수확
   var HARVEST_GOLD_K = 2.6;        // 81차 — 금 수확 계수 (상업 기반) · 0.85 → 2.6 (약 3배, 평원 541·50% 기준 ~500금대)
-  var HARVEST_FOOD_K = 4.4;        // 쌀 수확 계수 (농지 기반)
+  var HARVEST_FOOD_K = 44;         // 82차 — 쌀 수확 계수 (농지 기반) · 4.4 → 44 (군량 10배 스케일업)
 
   function ri(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -138,9 +138,13 @@ var SG3Engine = (function () {
   }
   function round2(v) { return Math.round(v * 100) / 100; }
 
-  /* ---------- 상인 시세 ---------- */
+  /* ---------- 상인 시세 ----------
+     82차 — 군량 10배 스케일업: 쌀 단가는 1석당 금의 1/10 (1,000석당 금 110~260).
+     금 가치와 교환 비율은 그대로다 — 쌀 10배가 옛 쌀 1배와 같은 금. */
+  var FOOD_PRICE_LOT = 1000;             // 상인 시세 표시·매매 버튼 단위 (1,000석)
+  var FOOD_PRICE_BUY_MIN = 0.11, FOOD_PRICE_BUY_MAX = 0.26;   // 1석당 금 (옛 1.1~2.6 ÷ 10)
   function rollPrices() {
-    var fb = round2(1.1 + Math.random() * 1.5);
+    var fb = round2(FOOD_PRICE_BUY_MIN + Math.random() * (FOOD_PRICE_BUY_MAX - FOOD_PRICE_BUY_MIN));
     return {
       foodBuy: fb,
       foodSell: round2(fb * (0.58 + Math.random() * 0.14)),
@@ -149,10 +153,12 @@ var SG3Engine = (function () {
       heavy: ri(60, 95)
     };
   }
+  /* 82차 — 상인 시세는 1,000석당 금으로 보여 준다 (1석 단가 × 1,000) */
+  function foodPricePerLot(u) { return Math.round((Number(u) || 0) * FOOD_PRICE_LOT); }
   function driftPrice(c) {
     if (!c.mk) { c.mk = rollPrices(); return c.mk; }
     var m = c.mk;
-    var fb = clamp(round2(m.foodBuy + (Math.random() * 0.7 - 0.35)), 1.1, 2.6);
+    var fb = clamp(round2(m.foodBuy + (Math.random() * 0.07 - 0.035)), FOOD_PRICE_BUY_MIN, FOOD_PRICE_BUY_MAX);
     m.foodBuy = fb;
     m.foodSell = round2(fb * (0.58 + Math.random() * 0.14));
     m.horse = clamp(m.horse + ri(-5, 5), 25, 45);
@@ -447,8 +453,8 @@ var SG3Engine = (function () {
   function popFactor(pop) { return clamp((pop || 0) / POP_REF, POP_TAX_MIN, POP_TAX_MAX); }
   /* 세이브에 pop 이 없을 때(옛 세이브) 쓸 값 — 토지·상업으로 추정 */
   function cityPop(c) { return popOf(c) || basePop((c && c.land) || 400, (c && c.comm) || 400); }
-  /* 순찰(민충 상승)에 드는 쌀 — 인구 10만당 150석, 최소 50석 */
-  function patrolFood(c) { return Math.max(50, Math.round(cityPop(c) / 1000 * 1.5)); }
+  /* 순찰(민충 상승)에 드는 쌀 — 인구 10만당 1,500석, 최소 500석 (82차 — 군량 10배 스케일업) */
+  function patrolFood(c) { return Math.max(500, Math.round(cityPop(c) / 1000 * 15)); }
   /* 인구 자연 증감 — 민충이 높고 평화로우면 늘고, 재해·민란 뒤에는 준다
      popBonus(%) — 청낭서 같은 보물을 지닌 태수가 있으면 성장이 그만큼 빨라진다 */
   function growPop(c, popBonus) {
@@ -480,7 +486,7 @@ var SG3Engine = (function () {
     return Math.max(8000, Math.min(byLand, Math.round(pop * 0.2)));
   }
   function cityGold(c) { return Math.round(c.comm * 2.0); }
-  function cityFood(c) { return Math.round(c.land * 4.2); }
+  function cityFood(c) { return Math.round(c.land * 42); }   // 82차 — 초기 군량 10배 (land × 4.2 → land × 42)
 
   /* ============================================================
      78차 — 세력 연대기 (천하통일까지의 역사)
@@ -621,6 +627,7 @@ var SG3Engine = (function () {
       eventsDone: {},        // 겪은 역사 이벤트 (peach·diaochan·straw)
       pendingEvents: [],     // 아직 보여 주지 않은 역사 이벤트
       stratBonus: 0,         // 계략 성공률 보너스 (삼고초려)
+      saveFoodScale: 10,     // 82차 — 군량 10배 스케일업 세이브 표식 (옛 세이브는 migrate 에서 한 번만 ×10)
       /* 68차 — ② 헌제 옹립 · 세력 작위 · 관직 */
       emperorCity: (SG3.EMPEROR_BY_SCENARIO && SG3.EMPEROR_BY_SCENARIO[sc.id]) || null,
       emperorFaction: null,
@@ -1038,7 +1045,7 @@ var SG3Engine = (function () {
   var DELEG_REPAIR_GOLD = 50;             // 보수 비용 (군사 위임) — 63차 금 소비 절반 (100 → 50)
   /* 보조 위임 — 이만큼은 성에 남기고, 남는 것의 이 비율만 보낸다 */
   var DELEG_SUPPLY = {
-    gold: 300, food: 500, troops: 600,
+    gold: 300, food: 5000, troops: 600,    // 82차 — 병량 최소 방어선 500 → 5,000 (군량 10배)
     goldRate: 0.5, foodRate: 0.5, troopRate: 0.4
   };
 
@@ -2599,7 +2606,7 @@ var SG3Engine = (function () {
         var cf = Math.round(qf * pf.foodBuy);
         if (city.gold < cf) return fail('이 성의 금이 부족하다. (필요 ' + cf + '금)');
         city.gold -= cf; city.food += qf;
-        msg = city.name + ' 상인 — 군량 ' + qf.toLocaleString() + '석 매입, 금 ' + cf + ' 지불 (1석 ' + pf.foodBuy.toFixed(2) + '금)';
+        msg = city.name + ' 상인 — 군량 ' + qf.toLocaleString() + '석 매입, 금 ' + cf + ' 지불 (1,000석 ' + Math.round(pf.foodBuy * FOOD_PRICE_LOT) + '금)';
         break;
       }
       case 'sellFood': {
@@ -2610,7 +2617,7 @@ var SG3Engine = (function () {
         var ps = pricesOf(city);
         var cs = Math.round(qs * ps.foodSell);
         city.food -= qs; city.gold += cs;
-        msg = city.name + ' 상인 — 군량 ' + qs.toLocaleString() + '석 매출, 금 ' + cs + ' 수입 (1석 ' + ps.foodSell.toFixed(2) + '금)';
+        msg = city.name + ' 상인 — 군량 ' + qs.toLocaleString() + '석 매출, 금 ' + cs + ' 수입 (1,000석 ' + Math.round(ps.foodSell * FOOD_PRICE_LOT) + '금)';
         break;
       }
       case 'buyHorse':
@@ -2722,7 +2729,7 @@ var SG3Engine = (function () {
         if (!pay(st, cost, gkind === 'food' ? amt : 0)) {
           return fail(gkind === 'gold' ? '금이 부족하다. (필요 ' + fmtNum(amt) + '금)' : '병량이 부족하다. (필요 ' + fmtNum(amt) + '석)');
         }
-        var gg = Math.round(amt / (gkind === 'gold' ? 80 : 250)) + Math.floor(off.charm / 25) +
+        var gg = Math.round(amt / (gkind === 'gold' ? 80 : 2500)) + Math.floor(off.charm / 25) +
           Math.floor((off.diplo || 0) / 5);
         if (isAlly(st, st.playerFaction, p.faction)) gg = Math.round(gg * 1.3);
         /* 68차 — 설전 3합 승리 보정 (친선 호감도 추가) */
@@ -2748,7 +2755,7 @@ var SG3Engine = (function () {
         var ach2 = 12 + Math.round(arel * 0.45) + Math.floor(off.charm / 4) + Math.floor(off.pol / 6) +
           Math.floor((off.diplo || 0) / 4) + (off.trait === '설전' ? 15 : 0) +
           (isAlly(st, st.playerFaction, p.faction) ? 25 : 0) -
-          Math.round(aamt / (akind === 'gold' ? 150 : 500));
+          Math.round(aamt / (akind === 'gold' ? 150 : 5000));   // 82차 — 군량 10배 스케일 (500 → 5,000)
         ach2 += diffMods(st).diploBonus;           /* 76차 — 난이도 등용·외교 보정 */
         ach2 = clamp(ach2, 5, 92);
         if (roll(ach2)) {
@@ -2964,7 +2971,7 @@ var SG3Engine = (function () {
     if (to.owner === st.playerFaction) return fail('아군 성이다.');
     if (!isAdj(fromName, toName)) return fail('인접한 성에만 출진할 수 있다.');
     if (to.owner !== null && isAlly(st, st.playerFaction, to.owner)) return fail('동맹국이다. 먼저 동맹을 파기하라.');
-    if (from.food < C.FOOD_SORTIE) return fail('병량이 부족하다(600 필요).');
+    if (from.food < C.FOOD_SORTIE) return fail('병량이 부족하다(' + fmtNum(C.FOOD_SORTIE) + ' 필요).');
     var offs = (officerNames && officerNames.length ? officerNames : officersOf(st, fromName).map(function (o) { return o.name; }));
     if (!offs.length) return fail('출진할 장수가 없다.');
     if (offs.length > C.MAX_UNITS) offs = offs.slice(0, C.MAX_UNITS);
@@ -4177,7 +4184,7 @@ var SG3Engine = (function () {
   }
   /* 회유(금·군량 방출)에 드는 비용 — 성의 상업·토지에 비례 */
   function revoltCost(st, c) {
-    return { gold: Math.round(150 + (c.comm || 0) * 0.4), food: Math.round(200 + (c.land || 0) * 0.5) };
+    return { gold: Math.round(150 + (c.comm || 0) * 0.4), food: Math.round(2000 + (c.land || 0) * 5) };   // 82차 — 회유 병량 10배 (200 + land×0.5 → 2,000 + land×5)
   }
   function canAppease(st, c) {
     var cost = revoltCost(st, c), g = 0, f = 0;
@@ -4464,7 +4471,7 @@ var SG3Engine = (function () {
         gold += c.comm * o / 16 * tf * pf;                         // 매달 기본 금수입
         if (st.month === HARVEST_GOLD_MONTH) gold += c.comm * o * HARVEST_GOLD_K * tf * pf;   // 1월 — 금 수확
         if (st.month === HARVEST_FOOD_MONTH) food += c.land * o * HARVEST_FOOD_K * tf * pf;    // 9월 — 쌀 수확
-        food -= c.troops / 55;                                     // 병량 소비
+        food -= c.troops / 5.5;                                    // 병량 소비 — 82차 10배 스케일 (troops/55 → troops/5.5)
       });
       gold = Math.round(gold * taxK); food = Math.round(food * taxK);
       /* 68차 — 헌제 옹립 세력의 매달 외교 보너스(호감도 +diplo)
@@ -4600,7 +4607,7 @@ var SG3Engine = (function () {
       var rcOffs = officersOf(st, rc.name).map(function (o) { return officerObj(st, o.name); }).filter(Boolean);
       if (rcOffs.length) {
         var bo = rcOffs[0];
-        if (rc.troops < maxTroops(rc) * diffMods(st).aiFill && rc.gold > 250 && rc.food > 400) recruitAI(st, rc, bo);
+        if (rc.troops < maxTroops(rc) * diffMods(st).aiFill && rc.gold > 250 && rc.food > 4000) recruitAI(st, rc, bo);
         else if (rc.train < 75 && rc.gold > 120) trainAI(st, rc, bo);
       }
     }
@@ -4736,7 +4743,7 @@ var SG3Engine = (function () {
     /* 65차 — AI 훈련 금 비용 반값 정합 (50 → 25). 플레이어 훈련은 무료(GOLD_TRAIN 0)지만
        AI 는 예전부터 금을 쓰므로 63차 반값 규칙에 맞춰 절반만 줄인다. */
     city.gold = Math.max(0, city.gold - 25);
-    city.food = Math.max(0, city.food - 100);
+    city.food = Math.max(0, city.food - 1000);   // 82차 — 군량 10배 스케일 (100 → 1,000)
   }
 
   function defFactor(city) {
@@ -5309,13 +5316,13 @@ var SG3Engine = (function () {
   function advPrice(st, c) {
     var mk = pricesOf(c);
     var troops = Math.round(c.troops);
-    var months = troops > 0 ? Math.floor(c.food / (troops / 55)) : 0;
-    var d = '군량 1석에 매입 ' + mk.foodBuy.toFixed(2) + '금, 매출 ' + mk.foodSell.toFixed(2) + '금이옵니다. ';
+    var months = troops > 0 ? Math.floor(c.food / (troops / 5.5)) : 0;
+    var d = '군량 1,000석에 매입 ' + fmtNum(Math.round(mk.foodBuy * FOOD_PRICE_LOT)) + '금, 매출 ' + fmtNum(Math.round(mk.foodSell * FOOD_PRICE_LOT)) + '금이옵니다. ';
     var tone = 'info';
-    if (mk.foodBuy >= 2.05) {
+    if (mk.foodBuy >= 0.205) {      // 82차 — 옛 2.05금/석 의 10배 스케일 기준
       tone = 'warn';
-      d += '평소(약 1.9금)보다 비싼 장이옵니다. 주공께서는 지금 사지 마시고, 값이 내려갈 때(9월 수확 뒤) 비축하소서.';
-    } else if (mk.foodBuy <= 1.5) {
+      d += '평소(약 190금)보다 비싼 장이옵니다. 주공께서는 지금 사지 마시고, 값이 내려갈 때(9월 수확 뒤) 비축하소서.';
+    } else if (mk.foodBuy <= 0.15) {
       tone = 'good';
       d += '값이 싼 때이옵니다 — 여유 금이 있거든 지금 사 두심이 이롭사옵니다.';
     } else {
@@ -5338,7 +5345,7 @@ var SG3Engine = (function () {
     if (c.train < 55) w.push('훈련이 ' + c.train + '에 그쳐 전투력이 낮사옵니다(훈련은 이제 무료이옵니다)');
     if (c.def < 40) w.push('방어가 ' + c.def + '이오니 성문이 얇사옵니다 — 보수로 성벽을 쌓으소서');
     if (c.troops < 4000) w.push('병력이 ' + fmtNum(c.troops) + '명뿐이오니 너무 적사옵니다');
-    if (c.food < 2000) w.push('병량이 ' + fmtNum(c.food) + '석뿐이온데, 다하거든 탈영하옵니다');
+    if (c.food < 20000) w.push('병량이 ' + fmtNum(c.food) + '석뿐이온데, 다하거든 탈영하옵니다');
     if (SG3.isRiver(c.name) && st.month >= 6 && st.month <= 8 && c.flood < 800) {
       w.push('강변의 성이온데 7·8월은 홍수철이오니 치수를 800 너머로 올려 두소서');
     }
@@ -5586,6 +5593,21 @@ var SG3Engine = (function () {
       if (typeof fs[fid].taxRate !== 'number') fs[fid].taxRate = TAX_DEFAULT;
     });
     var cs = st.cities || {};
+    /* 82차 — 군량 10배 스케일업: 10배 이전 세이브는 한 번만 옮긴다.
+       · 성 군량 ×10 · 상인 시세 단가 ÷10 (1,000석당 금은 그대로) · 표식 saveFoodScale = 10.
+       이미 옮긴 세이브를 다시 불러도 두 번 곱하지 않는다. */
+    if (st.saveFoodScale !== 10) {
+      Object.keys(cs).forEach(function (cn) {
+        var c82 = cs[cn];
+        if (!c82) return;
+        c82.food = Math.max(0, Math.round((Number(c82.food) || 0) * 10));
+        if (c82.mk) {
+          c82.mk.foodBuy = round2((Number(c82.mk.foodBuy) || 0) / 10);
+          c82.mk.foodSell = round2((Number(c82.mk.foodSell) || 0) / 10);
+        }
+      });
+      st.saveFoodScale = 10;
+    }
     Object.keys(cs).forEach(function (cn) {
       var c = cs[cn];
       // 인구 — 없던 시절의 세이브는 도시 기본 인구로 채운다
@@ -6471,6 +6493,8 @@ var SG3Engine = (function () {
     clamp: clamp,
     pricesOf: pricesOf,
     rollPrices: rollPrices,
+    FOOD_PRICE_LOT: FOOD_PRICE_LOT,
+    foodPricePerLot: foodPricePerLot,
     migrate: migrate,
     /* 세율 */
     TAX_STEPS: TAX_STEPS,

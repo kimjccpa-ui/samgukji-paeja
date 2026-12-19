@@ -27,8 +27,8 @@ var SG3Battle = (function () {
      10합 = 1개월. 합마다 생존 병력에 비례해 조금씩, 10합마다 한 달분을 크게 먹는다.
      군량이 바닥나면 매 턴 아사 — 사기 -15, 병력 2% 이탈. */
   var MONTH_TURNS = 10;            // 10합 = 1개월
-  var FOOD_TURN_K = 0.0006;        // 합마다 — 병력 1,000명 당 약 0.6
-  var FOOD_MONTH_K = 0.012;        // 한 달분 — 병력 1,000명 당 약 12
+  var FOOD_TURN_K = 0.006;         // 82차 — 합마다: 병력 1,000명 당 약 6 (0.0006 → 0.006 · 군량 10배 스케일)
+  var FOOD_MONTH_K = 0.12;         // 82차 — 한 달분: 병력 1,000명 당 약 120 (0.012 → 0.12 · 군량 10배 스케일)
   var STARVE_MORALE = 15;          // 군량 바닥 — 매 턴 사기 하락
   var STARVE_DESERT = 0.02;        // 군량 바닥 — 매 턴 병력 이탈 비율
   var BRIBE_GOLD = 150;            // 적장 회유(등용) 1회 군자금 — 63차 금 소비 절반 (300 → 150)
@@ -557,6 +557,7 @@ var SG3Battle = (function () {
       atkLoss: 0, defLoss: 0,
       supplyTaken: false,
       fireArrow: false,
+      foodScale: 10,             // 82차 — 군량 10배 스케일 배틀 표식 (복구 기록이 옛 스케일이면 ui 가 옮긴다)
       reserves: [],
       autoSide: {},         // AI 가 조종할 진영
       /* 67차 — 수상 성 전장 판정(수계) · 원군 상태 */
@@ -566,7 +567,7 @@ var SG3Battle = (function () {
 
     /* ---------- 지참 군자금·군량 (51차) ----------
        opts.gold/opts.food 가 오면(플레이어 출진·AI 출진 모두) 출발 성에서 미리 빼 둔다.
-       오지 않는 옛 호출은 carried=false 로 두어 전투 끝 출진 비용 600 방식을 그대로 쓴다. */
+       오지 않는 옛 호출은 carried=false 로 두어 전투 끝 출진 비용 6,000 방식(82차 10배 스케일)을 그대로 쓴다. */
     var sup = supplyOf(b);
     if (opts.gold !== undefined || opts.food !== undefined) {
       var taken = SG3Engine.takeSortieSupply ? SG3Engine.takeSortieSupply(st, opts.from, opts.gold, opts.food)

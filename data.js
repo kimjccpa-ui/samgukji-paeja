@@ -14,12 +14,12 @@ var SG3 = (function () {
     '강노': { key: 'heavyCrossbows', label: '강노', per: 100, icon: '🎯' }
   };
   var TROOPS = ['보병', '기마', '노궁', '강노'];
-  // 상인 시세 범위 (금)
+  // 상인 시세 범위 (금) — 82차 군량 10배 스케일업: foodBuy 는 1석당 금 0.11~0.26 (1,000석당 110~260금)
   var PRICE_RANGE = {
     horse: [25, 45],
     crossbow: [25, 45],
     heavy: [60, 95],
-    foodBuy: [1.1, 2.6]
+    foodBuy: [0.11, 0.26]
   };
 
   /* ---------- 특기 ---------- */

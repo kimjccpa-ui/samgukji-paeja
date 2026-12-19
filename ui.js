@@ -421,7 +421,15 @@
     }
     var mode = 'map';
     if (r.battle && r.battle.units && r.battle.grid && !r.battle.over) {
-      openBattleScreen(normalizeBattle(r.battle));
+      var rb82 = normalizeBattle(r.battle);
+      /* 82차 — 군량 10배 스케일업 이전의 복구 기록이면 전투 군량을 한 번만 10배로 */
+      if (rb82.supply && rb82.foodScale !== 10) {
+        ['atkFood', 'atkFood0', 'defFood', 'defFoodUsed'].forEach(function (k) {
+          if (typeof rb82.supply[k] === 'number') rb82.supply[k] = Math.round(rb82.supply[k] * 10);
+        });
+        rb82.foodScale = 10;
+      }
+      openBattleScreen(rb82);
       mode = 'battle';
     }
     saveResume();
@@ -2424,7 +2432,7 @@
       if (noCmd && noActN) html += '<div class="cmdzero-note">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [다음 달로 ▶] 로 달을 넘기세요</div>';
       else if (noCmd) html += '<div class="empty" style="padding:6px 0;color:#d8a06a">이 성의 장수는 모두 행동을 마쳤다 — 다른 성에 ' + playableAll() + '명 남아 있다.</div>';
       if (tab === 'shop') {
-        html += '<div class="mkline">군량 1석 <b>매입 ' + mk.foodBuy.toFixed(2) + '</b> · <b>매출 ' + mk.foodSell.toFixed(2) + '</b>금' +
+        html += '<div class="mkline">군량 1,000석 <b>매입 ' + fmt(SG3Engine.foodPricePerLot(mk.foodBuy)) + '</b> · <b>매출 ' + fmt(SG3Engine.foodPricePerLot(mk.foodSell)) + '</b>금' +
           '<span>시세는 매달 변한다</span></div>';
       }
       html += '<div class="cmds' + (tab === 'dip' ? ' dipcmds' : '') + '">' + catCmds(tab, c, mk) + '</div>';
@@ -2533,7 +2541,7 @@
         wbtn('act', 'tax', '세율', '이 성 ' + SG3Engine.taxRateOf(st, selCity) + '%', 'full');
     }
     if (cat === 'mil') {
-      /* 65차 — 라벨 금액은 상수에서 (74차 징병 75금 · 군량 50석) */
+      /* 65차 — 라벨 금액은 상수에서 (74차 징병 200→50금 · 82차 군량 50→500석 · 금 75 · 량 500) */
       return wbtn('cmd', 'recruit', '징병', '금' + SG3Engine.playerCost(st, SG3Engine.COSTS.GOLD_RECRUIT) + '·량' + SG3Engine.playerFoodCost(st, SG3Engine.COSTS.FOOD_RECRUIT)) + wbtn('cmd', 'train', '훈련', '무료 · 다중') +
         wbtn('act', 'sortie', '출진', '인접 적성', 'primary') +
         wbtn('act', 'assign', '병력 배치', '장수별', 'gold full') + wbtn('act', 'equip', '병과 편제', '무기 배분', 'gold full');
@@ -2574,8 +2582,9 @@
         wbtn('act', 'log', '기록', '최근 사건') + wbtn('act', 'help', '도움말', '규칙');
     }
     /* 상인 */
-    return wbtn('cmd', 'buyFood', '군량 매입', '1석 ' + mk.foodBuy.toFixed(2)) +
-      wbtn('cmd', 'sellFood', '군량 매출', '1석 ' + mk.foodSell.toFixed(2)) +
+    /* 상인 — 82차 군량 10배 스케일에 맞춰 쌀 시세는 1,000석당 금으로 보여 준다 */
+    return wbtn('cmd', 'buyFood', '군량 매입', '1,000석 ' + fmt(SG3Engine.foodPricePerLot(mk.foodBuy)) + '금') +
+      wbtn('cmd', 'sellFood', '군량 매출', '1,000석 ' + fmt(SG3Engine.foodPricePerLot(mk.foodSell)) + '금') +
       wbtn('cmd', 'buyHorse', '군마 매입', '1점 ' + mk.horse + '금') +
       wbtn('cmd', 'buyCrossbow', '노궁 매입', '1점 ' + mk.crossbow + '금') +
       wbtn('cmd', 'buyHeavy', '강노 매입', '1점 ' + mk.heavy + '금');
@@ -2687,7 +2696,7 @@
         (x.frontier ? '<span class="tg">전선</span>' : '') + '</button>';
     });
     h += '</div>';
-    h += '<div class="sub" style="font-size:10.5px;color:#8d8676;line-height:1.5">보조 위주는 최소 방어선(금 300 · 병량 500 · 예비병 600)을 남기고 ' +
+    h += '<div class="sub" style="font-size:10.5px;color:#8d8676;line-height:1.5">보조 위주는 최소 방어선(금 ' + fmt(SG3Engine.DELEG_SUPPLY.gold) + ' · 병량 ' + fmt(SG3Engine.DELEG_SUPPLY.food) + ' · 예비병 ' + fmt(SG3Engine.DELEG_SUPPLY.troops) + ')을 남기고 ' +
       '금·병량 여유분의 50%, 병력 여유분의 40%를 매달 보낸다. 목표 성을 잃으면 자동으로 직할로 돌아간다.</div>';
     h += '<div class="secline2">우리 성 위임 현황 (' + list.length + '성)</div><div class="dgl">';
     list.forEach(function (x) {
@@ -4446,7 +4455,7 @@
       '<div class="cdrow"><span class="k">위임</span><span class="v">' + esc(SG3Engine.delegTag(st, c)) +
         (isOwn ? ' — 인사 → 위임 설정에서 바꿀 수 있다' : '') + '</span>' +
         (isOwn ? '<button class="dglink" data-deleg="1">변경 ›</button>' : '') + '</div>' +
-      '<div class="cdrow"><span class="k">시세</span><span class="v">군량 매입 ' + mk.foodBuy.toFixed(2) + '금 · 매출 ' + mk.foodSell.toFixed(2) + '금</span></div>' +
+      '<div class="cdrow"><span class="k">시세</span><span class="v">군량 1,000석 매입 ' + fmt(SG3Engine.foodPricePerLot(mk.foodBuy)) + '금 · 매출 ' + fmt(SG3Engine.foodPricePerLot(mk.foodSell)) + '금</span></div>' +
       '</div>';
     if (c.owner === st.playerFaction) {
       h += '<div class="sub" style="font-size:11px;color:#9a917d;margin-top:6px">태수·참모는 인사 → 임명으로 바뀔 수 있다. 참모는 군주를 뺀 지력 75 이상 장수다.</div>';
@@ -5103,7 +5112,7 @@
         '<div class="supq"><button data-mg="0">0</button><button data-mg="0.25">25%</button>' +
         '<button data-mg="0.5">50%</button><button data-mg="1">최대</button></div>' +
         '<div class="suprow"><span class="k">🍚 군량</span>' +
-        '<input id="mv-food" type="range" min="0" max="' + maxF + '" step="50" value="' + amt.food + '">' +
+        '<input id="mv-food" type="range" min="0" max="' + maxF + '" step="500" value="' + amt.food + '">' +
         '<b id="mv-food-v">' + fmt(amt.food) + '</b></div>' +
         '<div class="supq"><button data-mf="0">0</button><button data-mf="0.25">25%</button>' +
         '<button data-mf="0.5">50%</button><button data-mf="1">최대</button></div>' +
@@ -5247,7 +5256,7 @@
       return t.owner !== st.playerFaction;
     });
     if (!dests.length) { toast('인접한 적 성이 없다.'); return; }
-    var h = artBar('sortie') + '<div class="row"><div class="grow"><div class="sub">' + selCity + ' 병력 ' + fmt(c.troops) + ' · 병량 ' + fmt(c.food) + ' (출진 비용 병량 600)</div></div></div>';
+    var h = artBar('sortie') + '<div class="row"><div class="grow"><div class="sub">' + selCity + ' 병력 ' + fmt(c.troops) + ' · 병량 ' + fmt(c.food) + ' (출진 비용 병량 ' + fmt(SG3Engine.C.FOOD_SORTIE) + ')</div></div></div>';
     dests.forEach(function (n) {
       var t = st.cities[n];
       var own = t.owner ? st.factions[t.owner] : null;
@@ -5314,12 +5323,12 @@
         '<button data-qg="0.5">50%</button><button data-qg="1">최대</button>' +
         '<span class="pct">' + pctGold + '% · 반란 +' + Math.round(SG3Engine.C.REVOLT_GOLD / 8) + ' / 회유 ' + SG3Engine.C.BRIBE_GOLD + '금</span></div>' +
         '<div class="suprow"><span class="k">🍚 군량</span>' +
-        '<input id="sup-food" type="range" min="0" max="' + Math.max(0, s.maxFood) + '" step="50" value="' + s.food + '">' +
+        '<input id="sup-food" type="range" min="0" max="' + Math.max(0, s.maxFood) + '" step="500" value="' + s.food + '">' +
         '<b id="sup-food-v">' + fmt(s.food) + '</b></div>' +
         '<div class="supq" data-q="food"><button data-qf="0">0</button><button data-qf="0.25">25%</button>' +
         '<button data-qf="0.5">50%</button><button data-qf="1">최대</button>' +
         '<span class="pct">' + pctFood + '% · 권장 ' + fmt(s.needFood) + '</span></div>' +
-        '<div class="supnote">10합 = 1개월 — 한 달마다 생존 병력 1,000명당 군량 12가 준다. 군량이 바닥나면 매 턴 <b>사기 -15 · 병력 이탈</b>, 이기면 남은 군자금·군량은 점령한 성에 들어간다.</div>' +
+        '<div class="supnote">10합 = 1개월 — 한 달마다 생존 병력 1,000명당 군량 ' + SG3Engine.C.FOOD_PER_MONTH + '가 준다. 군량이 바닥나면 매 턴 <b>사기 -15 · 병력 이탈</b>, 이기면 남은 군자금·군량은 점령한 성에 들어간다.</div>' +
         '</div>';
       return h;
     }
@@ -5649,8 +5658,9 @@
   function askTrade(kind) {
     var c = st.cities[selCity];
     var mk = SG3Engine.pricesOf(c);    var conf = {
-      buyFood: { t: '군량 매입', u: mk.foodBuy, unit: '석', gold: true, def: 500 },
-      sellFood: { t: '군량 매출', u: mk.foodSell, unit: '석', gold: false, def: 500 },
+      /* 82차 — 군량 10배 스케일: 쌀은 1,000석 단위(1,000석당 금)로 보여 주고, 기본 5,000석 */
+      buyFood: { t: '군량 매입', u: mk.foodBuy, unit: '석', gold: true, def: 5000, lot: 1000 },
+      sellFood: { t: '군량 매출', u: mk.foodSell, unit: '석', gold: false, def: 5000, lot: 1000 },
       buyHorse: { t: '군마 매입', u: mk.horse, unit: '점', gold: true, def: 20 },
       buyCrossbow: { t: '노궁 매입', u: mk.crossbow, unit: '점', gold: true, def: 20 },
       buyHeavy: { t: '강노 매입', u: mk.heavy, unit: '점', gold: true, def: 10 }
@@ -5658,13 +5668,22 @@
     if (!conf) return;
     var maxQ = conf.gold ? Math.floor(c.gold / conf.u) : c.food;
     var q = Math.max(1, Math.min(conf.def, maxQ || 1));
-    var priceTxt = (conf.u % 1 !== 0) ? conf.u.toFixed(2) : String(conf.u);
+    var priceTxt = conf.lot ? (fmt(SG3Engine.foodPricePerLot(conf.u)) + '금')
+      : (((conf.u % 1 !== 0) ? conf.u.toFixed(2) : String(conf.u)) + '금');
+    var unitLbl = conf.lot ? ('1,000' + conf.unit) : ('1' + conf.unit);
     var h = artBar('trade') + '<div class="row"><div class="grow"><div class="nm">' + esc(selCity) + ' 상인</div>' +
-      '<div class="sub">1' + conf.unit + ' ' + priceTxt + '금 · 이 성 금 ' + fmt(c.gold) + ' · 병량 ' + fmt(c.food) + '</div></div></div>';
+      '<div class="sub">' + (conf.lot ? ('쌀 ' + unitLbl + '당 ' + priceTxt) : (unitLbl + ' ' + priceTxt)) +
+      ' · 이 성 금 ' + fmt(c.gold) + ' · 병량 ' + fmt(c.food) + '</div></div></div>';
     h += '<div style="display:flex;gap:8px;margin:12px 0">' +
       '<div style="flex:1"><div class="k" style="font-size:11px;color:#9a917d;margin-bottom:4px">' + conf.t + ' 수량 (' + conf.unit + ')</div>' +
       '<input id="mq" type="number" inputmode="numeric" value="' + q + '" style="width:100%;padding:9px;border-radius:8px;border:1px solid rgba(201,162,75,.3);background:#0b1018;color:#f0d48a;font-family:var(--f-num);font-size:15px"></div></div>';
-    h += '<div class="sub">최대 ' + fmt(maxQ) + conf.unit + '까지 ' + (conf.gold ? '매입' : '매출') + '할 수 있다.</div>';
+    if (conf.lot) {
+      /* 쌀 1,000석 단위 빠른 버튼 */
+      h += '<div class="supq" style="margin:2px 0 8px"><button data-tq="1000">1,000석</button><button data-tq="5000">5,000석</button>' +
+        '<button data-tq="10000">10,000석</button><button data-tq="max">최대</button></div>';
+    }
+    h += '<div class="sub">최대 ' + fmt(maxQ) + conf.unit + '까지 ' + (conf.gold ? '매입' : '매출') + '할 수 있다.' +
+      (conf.lot ? ' · 쌀 시세는 1,000석당 금으로 표시된다.' : '') + '</div>';
     openModal(conf.t, h, [{ label: '취소' }, {
       label: conf.t.slice(-2), cls: 'primary', onClick: function () {
         var qty = inputVal('mq', 0);
@@ -5672,6 +5691,15 @@
         toast(r.msg); afterAction(r);
       }
     }]);
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-tq]'), function (b) {
+      b.onclick = function () {
+        var inp = $('mq');
+        if (!inp) return;
+        var v = b.getAttribute('data-tq');
+        inp.value = (v === 'max') ? Math.max(1, Math.floor(maxQ)) : String(Math.min(maxQ, parseInt(v, 10)));
+        sfx('click');
+      };
+    });
   }
 
   /* ---------- 외교 ----------
@@ -5689,14 +5717,14 @@
   var DIP_GIFTS = [
     { kind: 'gold', amount: 300, label: '금 300' },
     { kind: 'gold', amount: 1000, label: '금 1,000' },
-    { kind: 'food', amount: 1000, label: '군량 1,000석' },
-    { kind: 'food', amount: 3000, label: '군량 3,000석' }
+    { kind: 'food', amount: 10000, label: '군량 10,000석' },
+    { kind: 'food', amount: 30000, label: '군량 30,000석' }
   ];
   var DIP_AIDS = [
     { kind: 'gold', amount: 300, label: '금 300' },
     { kind: 'gold', amount: 1000, label: '금 1,000' },
-    { kind: 'food', amount: 1000, label: '군량 1,000석' },
-    { kind: 'food', amount: 3000, label: '군량 3,000석' }
+    { kind: 'food', amount: 10000, label: '군량 10,000석' },
+    { kind: 'food', amount: 30000, label: '군량 30,000석' }
   ];
   function showDiplomacy() {
     /* 81차 — 왼쪽: 삽화 + 안내 · 오른쪽: 세력별 호감도 카드 */
@@ -5775,7 +5803,7 @@
     {
       k: 'gift', e: '🎁', t: '친선 (선물)', cost: '금·군량',
       d: '금이나 군량을 보내 호감도를 올린다. 보낸 양이 많을수록, 사신의 매력·외교가 높을수록 크게 오른다.',
-      c: '호감도 +1~30 = 보낸 양(금÷80 · 군량÷250) + 매력÷25 + 외교÷5 · 동맹국은 1.3배 · 보낸 물자는 돌아오지 않는다'
+      c: '호감도 +1~30 = 보낸 양(금÷80 · 군량÷2,500) + 매력÷25 + 외교÷5 · 동맹국은 1.3배 · 보낸 물자는 돌아오지 않는다'
     },
     {
       k: 'aid', e: '🙏', t: '금·군량 요청 (원조)', cost: '명령 1',
@@ -9078,7 +9106,7 @@
       '· <b>보수</b>는 성벽을 쌓아 <b>방어</b>를 올린다(최대 ' + SG3Engine.DEF_MAX + '). 방어가 높으면 성문이 단단해지고 수비군이 유리하다.<br><br>' +
       '<b style="color:#f0d48a">인구</b><br>' +
       '· 성마다 <b>인구</b>가 있다. 많을수록 <b>세금(1월 금·9월 쌀)</b>이 늘고(<b>인구 20만 = ×1.0</b>, 13만 이하는 ×0.65, 31만 이상은 ×1.55), <b>한 번에 징병되는 병력</b>과 <b>최대 병력</b>(인구의 20%)도 커진다.<br>' +
-      '· <b>순찰</b>에는 인구에 비례한 <b>쌀</b>이 든다(인구 10만당 150석, 최소 50석). 병량이 모자라면 있는 만큼만 풀어 효과가 줄어든다.<br>' +
+      '· <b>순찰</b>에는 인구에 비례한 <b>쌀</b>이 든다(인구 10만당 1,500석, 최소 500석). 병량이 모자라면 있는 만큼만 풀어 효과가 줄어든다.<br>' +
       '· 징병하면 백성이 병사가 되어 <b>인구가 그만큼 줄어든다</b>(최소 1.5만은 남는다). 인구 2만 미만인 성은 징병할 수 없다.<br>' +
       '· 민충 70 이상으로 평화로우면 매달 <b>0.2~0.5%</b>씩 늘고, 재해·민란·전쟁으로는 줄어든다.<br><br>' +
       '<b style="color:#f0d48a">재야 인재</b><br>' +
@@ -9119,7 +9147,7 @@
       '<b style="color:#f0d48a">태수 위임 (직할 · 내정 · 군사 · 보조)</b><br>' +
       '· 성이 많을 때는 <b>인사 → 📋 위임 설정</b>이나 성 바의 위임 배지로, 성의 운영을 태수에게 맡길 수 있다. 기본은 <b>직할</b>이다.<br>' +
       '· <b>내정 위주</b>: 치수 → 개간 → 상업 → 순찰, <b>군사 위주</b>: 징병 → 훈련 → 보수 → 인재 수색을 매달 1~2건 알아서 한다.<br>' +
-      '· <b>보조 위주</b>: 정한 목표 성(국경·전선 성을 권장)으로 최소 방어선(금 300 · 병량 500 · 예비병 600)을 남기고 금·병량 여유분의 50%, 병력 여유분의 40%를 매달 보낸다.<br>' +
+      '· <b>보조 위주</b>: 정한 목표 성(국경·전선 성을 권장)으로 최소 방어선(금 ' + fmt(SG3Engine.DELEG_SUPPLY.gold) + ' · 병량 ' + fmt(SG3Engine.DELEG_SUPPLY.food) + ' · 예비병 ' + fmt(SG3Engine.DELEG_SUPPLY.troops) + ')을 남기고 금·병량 여유분의 50%, 병력 여유분의 40%를 매달 보낸다.<br>' +
       '· 위임은 <b>그 성의 금·군량</b>만 쓰고 <b>군주는 행동을 쓰지 않는다</b>. 위임 중에도 직접 명령을 내릴 수 있다.<br>' +
       '· 목표 성을 잃으면 보조 위임은 <b>직할로 돌아가고</b> 알림이 뜬다. 성을 빼앗기면 그 성의 위임도 풀린다. 매달 <b>기록</b>에 위임 보고가 남는다.<br><br>' +
       '<b style="color:#f0d48a">포로</b><br>' +
