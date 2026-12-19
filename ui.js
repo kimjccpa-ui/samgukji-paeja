@@ -126,9 +126,14 @@
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 3400);
   }
   var modalDismiss = null;
+  /* 79차 — 전투 결과 요약 창은 [확인]을 누르기 전까지 닫히지 않는다.
+     배경 클릭·X 버튼(dismissModal)을 막고, [확인] 버튼(closeModal)으로만 닫힌다. */
+  var modalLocked = false;
+  var lastBattleReport = null;   /* 79차 — 마지막 전투 결과 요약 보고서 (자동전투는 battle 객체가 없다) */
 
   function openModal(title, bodyHtml, footBtns, center, onDismiss) {
     dismissActionPop(true);            /* 71차 — 결과 팝업이 떠 있으면 큰 창과 겹치지 않게 먼저 닫는다 */
+    modalLocked = false;
     $('m-title').textContent = title;
     $('m-body').innerHTML = bodyHtml;
     var f = $('m-foot');
@@ -150,12 +155,14 @@
     setTimeout(syncRotScroll, 120);
   }
   function closeModal() {
+    modalLocked = false;
     $('modalwrap').classList.add('hidden');
     modalDismiss = null;
     syncRotScroll();
   }
-  /* X 버튼·바깥 누르기 → 어떤 창이든 무조건 닫힌다 */
+  /* X 버튼·바깥 누르기 → 어떤 창이든 무조건 닫힌다 (잠긴 창은 예외) */
   function dismissModal() {
+    if (modalLocked) return;
     var d = modalDismiss;
     modalDismiss = null;
     $('modalwrap').classList.add('hidden');
@@ -163,6 +170,7 @@
     if (d) d();
   }
   function isModalOpen() { return !$('modalwrap').classList.contains('hidden'); }
+  function isModalLocked() { return !!modalLocked; }
 
   /* ---------- BGM 토글 ---------- */
   function updateBgmBtn() {
@@ -2162,6 +2170,13 @@
     applyView();
     var cameBack = selCity !== target;
     if (cameBack) selectCity(target);        /* 적 성을 보고 있었다면 그 아군 성을 선택해 명령 패널을 연다 */
+    else {
+      /* 79차 — 세로 화면에서 하단 패널(명령창)을 닫아 둔 뒤 🎯 현재 성을 누르면
+         이미 그 성이 선택되어 있어도 명령 패널을 함께 열어 준다. 가로/PC 에서도 그대로 보인다. */
+      $('panel').classList.remove('hidden');
+      renderPanel();
+      updateNextCity();
+    }
     var el = $('mapin').querySelector('.city.sel');
     if (el) {
       el.setAttribute('class', 'city sel flash');
@@ -4941,6 +4956,56 @@
     });
   }
 
+  /* ---------- 79차 — 원군 요청 선택 상자 (방어 경보 · 출진 화면 공용) ----------
+     reinforceCandidates(st, probe, side) 로 인접 아군·동맹 성의 원군 후보를 받아,
+     "📣 인접 성(…)에 원군을 요청하시겠습니까?" 안내와 함께 어느 성에서 부를지 고르게 한다. */
+  function preBattleCandidates(from, to, attackerFid, defenderFid, side) {
+    if (!SG3Battle.reinforceCandidates) return [];
+    return SG3Battle.reinforceCandidates(st, { from: from, to: to, attacker: attackerFid, defender: defenderFid, units: [] }, side);
+  }
+  function reinfHtml(cands) {
+    if (!cands || !cands.length) return '';
+    var names = cands.map(function (c) { return c.city; }).join(' · ');
+    var h = '<div class="reinfbox" data-reinfbox="1">' +
+      '<div class="reinfhead">📣 인접 성(<b>' + esc(names) + '</b>)에 원군을 요청하시겠습니까?</div>' +
+      '<div class="reinfopts">' +
+      '<button type="button" class="reinfopt on" data-reinf="">원군 없음</button>';
+    cands.forEach(function (c) {
+      h += '<button type="button" class="reinfopt" data-reinf="' + esc(c.city) + '">' +
+        '<span class="reinftop"><b>🚩 ' + esc(c.city) + '</b>' + (c.ally ? ' <span class="tag">🤝 동맹</span>' : '') + '</span>' +
+        '<span class="reinfmeta">' + esc((c.officers || []).join('·')) + ' · ' + fmt(c.troops) + '명</span></button>';
+    });
+    h += '</div>' +
+      '<div class="reinfnote">원군은 ' + SG3Battle.REINF_MIN_DELAY + '~' + SG3Battle.REINF_MAX_DELAY +
+      '합 뒤 합류해 함께 싸우고, 전투가 끝나면 제 성으로 돌아간다(손실·부상병은 그 성에 남는다).</div>' +
+      '<div class="reinfsel" data-reinfsel="1">원군 없이 싸운다.</div></div>';
+    return h;
+  }
+  function wireReinfPicker(pickRef) {
+    var mb = $('m-body');
+    var box = mb ? mb.querySelector('[data-reinfbox]') : null;
+    if (!box) return;
+    var sel = box.querySelector('[data-reinfsel]');
+    Array.prototype.forEach.call(box.querySelectorAll('.reinfopt'), function (b) {
+      b.onclick = function () {
+        pickRef.pick = b.getAttribute('data-reinf') || null;
+        Array.prototype.forEach.call(box.querySelectorAll('.reinfopt'), function (x) {
+          if (x.classList) x.classList.toggle('on', x === b);
+        });
+        if (sel) sel.textContent = pickRef.pick
+          ? '🚩 ' + pickRef.pick + '에서 원군을 보낸다 — 원군이 합류하면 전투 결과에 반영된다.'
+          : '원군 없이 싸운다.';
+      };
+    });
+  }
+  /* 개전 안내 한 줄 — 공방 상황 문구 */
+  function battleCallLine(side, atkFid, defFid, to) {
+    var an = (st.factions[atkFid] && st.factions[atkFid].name) || '적';
+    var dn = (st.factions[defFid] && st.factions[defFid].name) || '수비';
+    if (side === 'def') return '⚔️ ' + an + '군이 ' + to + '을(를) 향해 총공세를 개시했다!';
+    return '⚔️ ' + an + '군이 ' + to + '을(를) 향해 총공세를 개시했다! <span class="bsub">(' + dn + '군 수비)</span>';
+  }
+
   /* ---------- 출진 ---------- */
   function showSortie() {
     var c = st.cities[selCity];
@@ -4982,6 +5047,10 @@
     var c = st.cities[selCity];
     var offs = SG3Engine.officersOf(st, selCity).map(function (o) { return SG3Engine.officerObj(st, o.name); }).filter(Boolean);
     if (!offs.length) { toast('출진할 장수가 없다.'); return; }
+    /* 79차 — 출진/개전 화면: 인접 아군·동맹 성의 원군 후보 */
+    var defFid0 = st.cities[to] ? st.cities[to].owner : null;
+    var preCands = preBattleCandidates(selCity, to, st.playerFaction, defFid0, 'atk');
+    var reinfPick = { pick: null };
     var picked = {};
     offs.slice(0, 5).forEach(function (o) { if (SG3Engine.troopsOf(st, o.name) > 0) picked[o.name] = true; });
     if (!Object.keys(picked).length) offs.slice(0, 5).forEach(function (o) { picked[o.name] = true; });
@@ -5024,8 +5093,11 @@
       var selTroops = 0;
       Object.keys(picked).forEach(function (n) { selTroops += SG3Engine.troopsOf(st, n); });
       var s = suggest();
-      var h = artBar('sortie') + '<div class="sub" style="margin-bottom:6px">최대 5부대. 각 장수가 맡은 병력을 이끌고 나간다. ' +
-        '(예비 ' + fmt(reserve) + ' · 출진 병력 <b style="color:#f0d48a">' + fmt(selTroops) + '</b>)</div>';
+      var h = '<div class="artbar chargebar">' + SG3Portrait.art('charge') + '</div>' +
+        '<div class="battlecall">' + battleCallLine('atk', st.playerFaction, defFid0, to) + '</div>' +
+        '<div class="sub" style="margin-bottom:6px">최대 5부대. 각 장수가 맡은 병력을 이끌고 나간다. ' +
+        '(예비 ' + fmt(reserve) + ' · 출진 병력 <b style="color:#f0d48a">' + fmt(selTroops) + '</b>)</div>' +
+        reinfHtml(preCands);
       /* 59차 — 목록 위 정렬 체크 (능력치순 → 병력 보유 우선) */
       var order = pickSort === 'troops' ? troopFirst('sortie', shown) : shown;
       h += sortBarHtml('sortie', order);
@@ -5039,7 +5111,7 @@
           '<span style="font-size:16px;color:' + (picked[o.name] ? '#f0d48a' : '#555') + '">' + (picked[o.name] ? '●' : '○') + '</span></button>';
       });
       h += supHtml(s);
-      openModal(to + ' 공략 부대 편성', h, [{ label: '취소' }, {
+      var footBtns = [{ label: '취소' }, {
         label: '예비 배분', close: false, onClick: function () {
           var names = Object.keys(picked);
           if (!names.length) { toast('부대를 편성하라.'); return; }
@@ -5048,7 +5120,27 @@
           if (r.ok) { renderAll(); saveGame(true); }
           draw();
         }
-      }, {
+      }];
+      /* 79차 — 원군 후보가 있으면 [⚡ 자동전투] 선택지를 함께
+         (양쪽 다 AI가 싸우고, 고른 원군이 실제 합류·정산된다. 결과는 요약 창으로) */
+      if (preCands.length) {
+        footBtns.push({
+          label: '⚡ 자동전투', close: false, onClick: function () {
+            var names = Object.keys(picked);
+            if (!names.length) { toast('부대를 편성하라.'); return; }
+            var tot = 0;
+            names.forEach(function (n) { tot += SG3Engine.troopsOf(st, n); });
+            if (tot < 2000) { toast('이끌고 갈 병력이 2,000 미만이다. [예비 배분]으로 병력을 맡겨라.'); return; }
+            var gi = $('sup-gold'), fi = $('sup-food');
+            var g = gi ? Math.max(0, inputVal('sup-gold', sup ? sup.gold : 0)) : (sup ? sup.gold : 0);
+            var f = fi ? Math.max(0, inputVal('sup-food', sup ? sup.food : 0)) : (sup ? sup.food : 0);
+            var pick = reinfPick.pick;
+            closeModal();
+            autoSortieBattle(selCity, to, names, { gold: g, food: f }, pick);
+          }
+        });
+      }
+      footBtns.push({
         label: '출진!', cls: 'danger', onClick: function () {
           var names = Object.keys(picked);
           if (!names.length) { toast('부대를 편성하라.'); return; }
@@ -5058,9 +5150,11 @@
           var gi = $('sup-gold'), fi = $('sup-food');
           var g = gi ? Math.max(0, inputVal('sup-gold', sup ? sup.gold : 0)) : (sup ? sup.gold : 0);
           var f = fi ? Math.max(0, inputVal('sup-food', sup ? sup.food : 0)) : (sup ? sup.food : 0);
-          startBattle(selCity, to, names, 'atk', st.playerFaction, false, { gold: g, food: f });
+          startBattle(selCity, to, names, 'atk', st.playerFaction, false, { gold: g, food: f }, reinfPick.pick);
         }
-      }]);
+      });
+      openModal(to + ' 공략 부대 편성', h, footBtns);
+      wireReinfPicker(reinfPick);
       Array.prototype.forEach.call($('m-body').querySelectorAll('[data-u]'), function (b) {
         b.onclick = function () {
           var n = b.getAttribute('data-u');
@@ -6113,7 +6207,7 @@
   }
 
   /* ---------- 전투 ---------- */
-  function startBattle(from, to, officers, playerSide, attackerFid, isAI, supply) {
+  function startBattle(from, to, officers, playerSide, attackerFid, isAI, supply, reinfPick) {
     /* 51차 — 출진할 때 정한 군자금·군량을 전장으로 가져간다.
        고르지 않은 전투(AI 출진·방어전)에는 엔젠이 비례 추천량을 잡는다. */
     /* 77차 — 같이하기: 내 턴 완료·다른 군주 전투 중이면 출진을 잠근다 */
@@ -6126,6 +6220,13 @@
       gold: Math.max(0, Math.floor(Number(sup.gold) || 0)),
       food: Math.max(0, Math.floor(Number(sup.food) || 0))
     });
+    /* 79차 — 출진/방어 경보에서 미리 고른 원군을 전투 시작 시점에 요청해 둔다.
+       이미 2~3합 뒤에 도착하도록 예약되므로, 전투 중 [원군] 버튼은 used=true 로 잠긴다. */
+    if (reinfPick) {
+      var rr = SG3Battle.requestReinforce(b, st, reinfPick, playerSide);
+      if (rr && rr.ok) toast('📣 ' + rr.from + '에 원군을 요청했다 — ' + rr.delay + '합 뒤 도착');
+      else if (rr && rr.msg) toast(rr.msg, 'warn');
+    }
     /* 77차 — 같이하기: 전투 시작 잠금 — 다른 기기에는 "⚔️ {군주} 전투 진행 중..." 배너 */
     if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.onBattleStart(from, to, officers, playerSide, attackerFid);
     fromAIQueue = !!isAI;
@@ -7320,30 +7421,62 @@
     tick();
   }
 
-  function showBattleResult() {
-    var b = battle;
-    if (!b) return;
-    autoStop(true);                    /* 56차 — 전투가 끝났으면(승패·퇴각·일기토 종료) 자동전투 타이머를 정리 */
-    var r = b.result || { attackerWins: false, reason: '판정 불가', atkLoss: 0, defLoss: 0 };
-    var win = (b.playerSide === 'atk') ? r.attackerWins : !r.attackerWins;
-    bgmTheme(win ? 'victory' : 'battle');
-    if (!b._sfxDone) { b._sfxDone = true; sfx(win ? 'win' : 'lose'); }
-    var res = b._applied ? { prisoners: b._prisoners || [], wounded: b._wounded || null, reinforce: b._reinforce || null, ambush: b._ambush || null } : SG3Battle.toEngine(st, b);
-    if (!b._applied) { b._applied = true; b._prisoners = res.prisoners || []; b._wounded = res.wounded || null; b._reinforce = res.reinforce || null; b._ambush = res.ambush || null; }
-    var prisoners = win ? (res.prisoners || []) : [];
+  /* ---------- 79차 — 전투 결과 요약 창 ----------
+     자동전투든 직접 지휘든 전투가 끝나면 전용 요약 모달을 띄운다.
+     [확인]을 누르기 전에는 절대 닫히지 않는다(모달 잠금 — 배경 클릭·X 무시).
+     상단 기마 돌진 삽화 + 승패 헤더 + 상황 한 줄, 승패 요인, 양측 병력 비교 바,
+     핵심 활약 장수 · 일기토 · 포로(처분 연결)를 실제 전투 데이터로 보여 준다. */
+  function playerFactionLabel() {
+    return (st && st.factions && st.factions[st.playerFaction] && st.factions[st.playerFaction].name) || '아군';
+  }
+  function reportPlayerSide(b, rep) {
+    if (rep && (rep.playerSide === 'atk' || rep.playerSide === 'def')) return rep.playerSide;
+    return (b && b.playerSide === 'atk') ? 'atk' : 'def';
+  }
+  function battleHeadline(rep, win, side) {
+    if (win && side === 'def') return '🏆 ' + rep.to + ' 방어 승리!';
+    if (win && side === 'atk') return '⚔️ ' + rep.to + ' 함락!';
+    if (!win && side === 'atk') return '💀 패배 · 퇴각';
+    return '💀 패배 · ' + rep.to + ' 함락';
+  }
+  function battleOutcomeLine(rep, win, side) {
+    var mine = playerFactionLabel();
+    if (win && side === 'def') return '🛡️ ' + mine + '군이 ' + rep.atkName + '군의 침공을 막아냈다!';
+    if (win && side === 'atk') return '⚔️ ' + rep.atkName + '군이 ' + rep.to + '을(를) 함락했다!';
+    if (!win && side === 'atk') return '🏳 ' + rep.atkName + '군이 ' + rep.defName + '군의 수성에 밀려 물러났다…';
+    return '💥 ' + rep.atkName + '군이 ' + rep.to + '을(를) 함락했다…';
+  }
+  function troopBarHtml(cls, lab, d) {
+    var start = Math.max(1, d.start || 0);
+    var remPct = Math.max(0, Math.min(100, Math.round((d.remain || 0) / start * 100)));
+    var lossPct = Math.max(0, 100 - remPct);
+    var food = (d.food === null || d.food === undefined) ? '—' : fmt(d.food);
+    return '<div class="bside ' + cls + '">' +
+      '<div class="bsh"><span class="blab">' + lab + '</span><span class="bnum">잔여 <b>' + fmt(d.remain) + '</b> / 시작 ' + fmt(d.start) + '</span></div>' +
+      '<div class="bbar"><i style="width:' + remPct + '%"></i><s style="width:' + lossPct + '%"></s></div>' +
+      '<div class="bsub">피해 <b>' + fmt(d.loss) + '</b> · 사기 <b>' + d.morale + '</b>' +
+      (d.startMorale ? '(시작 ' + d.startMorale + ')' : '') + ' · 군량 <b>' + food + '</b></div></div>';
+  }
+  function battleResultHtml(b, res, rep, win) {
+    var side = reportPlayerSide(b, rep);
+    var r = b.result || { reason: rep.reason || '' };
     var h = '';
+    /* 상단 — 기마 돌진 삽화 + 큰 승패 헤더 + 상황 한 줄 */
+    h += '<div class="artbar chargebar">' + SG3Portrait.art('charge') + '</div>';
+    h += '<div class="bheadline ' + (win ? 'win' : 'lose') + '">' + esc(battleHeadline(rep, win, side)) + '</div>';
+    h += '<div class="boutline">' + esc(battleOutcomeLine(rep, win, side)) + '</div>';
+    h += '<div class="bsubline">' + esc(r.reason || rep.reason || '') + ' · ' + rep.turn + '합</div>';
     /* 군주를 잃고 끝난 전쟁 — 포획/도주 삽화를 결과 창 맨 위에 크게 */
     var rf = b.rulerFate;
     if (rf) {
-      var rfMine = rf.side === b.playerSide;
+      var rfMine = rf.side === side;
       h += '<div class="artbar flashart">' + SG3Portrait.art('capture') + '</div>';
       h += '<div class="flashbig small">' + (rf.kind === 'captured' ? '擒' : '走') + '</div>';
       h += '<div class="flashline">' + esc((rfMine ? '아군' : '적') + ' 군주 ' + rf.officer +
         (rf.kind === 'captured' ? '을(를) 사로잡았다!' : '이(가) 성을 버리고 달아났다!') +
         ' — 군주를 잃은 전쟁은 여기서 끝났다.') + '</div>';
     }
-    h += '<div class="artbar">' + SG3Portrait.art(win ? 'win' : 'lose') + '</div>';
-    h += '<div style="text-align:center;padding:2px 0 8px">' +
+    h += '<div style="text-align:center;padding:2px 0 4px">' +
       '<div style="font-family:var(--f-title);font-size:30px;color:' + (win ? '#f0d48a' : '#c98a7a') + '">' + (win ? '勝' : '敗') + '</div>' +
       '<div class="sub">' + esc(r.reason) + '</div></div>';
     h += '<div style="display:flex;gap:6px;justify-content:center;margin-bottom:8px">';
@@ -7353,13 +7486,42 @@
         '<div style="font-size:9px;color:#9a917d;margin-top:2px">' + esc(u.name) + '</div></div>';
     });
     h += '</div>';
-    h += '<div class="stats">' + stat('아군 손실', fmt(b.playerSide === 'atk' ? r.atkLoss : r.defLoss)) +
-      stat('적 손실', fmt(b.playerSide === 'atk' ? r.defLoss : r.atkLoss)) +
-      stat('잔존 공격', fmt(r.atkRemain)) + stat('잔존 수비', fmt(r.defRemain)) + '</div>';
+    /* 승패 요인 — 실제 전투 데이터에서 */
+    if (rep.factors && rep.factors.length) {
+      h += '<div class="bsec">📌 승패 요인</div><ul class="bfactors">';
+      rep.factors.forEach(function (t) { h += '<li>' + esc(t) + '</li>'; });
+      h += '</ul>';
+    }
+    /* 양측 병력 비교 바 */
+    h += '<div class="bsec">⚖️ 양측 병력 비교</div>';
+    h += troopBarHtml('atk', '⚔ 공격군 · ' + esc(rep.atkName), rep.atk);
+    h += troopBarHtml('def', '🛡 수비군 · ' + esc(rep.defName), rep.def);
+    /* 핵심 활약 장수 */
+    if (rep.officers && rep.officers.length) {
+      h += '<div class="bsec">⭐ 핵심 활약 장수</div><div class="bheroes">';
+      rep.officers.forEach(function (o) {
+        h += '<div class="bhero ' + o.side + '">' + por(o.officer || o.name, 'sm') +
+          '<div class="bhinfo"><div class="nm">' + esc(o.name) +
+          (o.reinforce ? ' <span class="tag">🚩 원군</span>' : '') +
+          ' <span class="tag">' + (o.side === 'atk' ? '공격' : '수비') + '</span></div>' +
+          '<div class="sub">가한 피해 <b>' + fmt(o.dealt) + '</b> · 잔여 ' + fmt(o.remain) + '명' + (o.alive ? '' : ' · 궤주') + '</div></div></div>';
+      });
+      h += '</div>';
+    }
+    /* 일기토 결과 */
+    if (rep.duel) {
+      var du = rep.duel;
+      h += '<div class="bsec">🗡 일기토</div><div class="bduel">' + esc(du.a || '') + ' vs ' + esc(du.b || '') + ' — ' +
+        (du.draw ? '무승부' : '승자 ' + esc(du.winner || '')) + ' (' + (du.rounds || 0) + '합)' +
+        (du.quote ? ' “' + esc(du.quote) + '”' : '') + '</div>';
+    }
+    h += '<div class="stats">' + stat('아군 손실', fmt(side === 'atk' ? rep.atk.loss : rep.def.loss)) +
+      stat('적 손실', fmt(side === 'atk' ? rep.def.loss : rep.atk.loss)) +
+      stat('잔존 공격', fmt(rep.atk.remain)) + stat('잔존 수비', fmt(rep.def.remain)) + '</div>';
     /* 53차 — 부상병: 이번 전투 손실의 30%가 성에 남아 매달 일부가 병력으로 회복된다 */
     if (res.wounded) {
-      var pw = b.playerSide === 'atk' ? res.wounded.atk : res.wounded.def;
-      var pwCity = b.playerSide === 'atk' ? res.wounded.atkCity : res.wounded.defCity;
+      var pw = side === 'atk' ? res.wounded.atk : res.wounded.def;
+      var pwCity = side === 'atk' ? res.wounded.atkCity : res.wounded.defCity;
       if (pw > 0) {
         h += '<div class="supline wound">🩹 부상병 <b>' + fmt(pw) + '</b>명 — ' + esc(pwCity) +
           '에 남아 매달 일부가 병력으로 회복된다</div>';
@@ -7391,17 +7553,68 @@
     if (!win && res.prisoners && res.prisoners.length) {
       h += '<div class="sub" style="margin-top:10px;color:#c98a7a">아군 장수 ' + res.prisoners.length + '명이 포로가 되었다.</div>';
     }
+    /* 포로 — 지금도 우리가 붙잡고 있는 장수만 보여 준다 (처리한 뒤에는 목록에서 빠진다) */
+    var prisoners = win ? (res.prisoners || []).filter(function (p) {
+      return st.officers && st.officers[p] && st.officers[p].status === 'prisoner';
+    }) : [];
     if (prisoners.length) {
-      h += '<div style="margin-top:10px;color:#f0d48a;font-family:var(--f-title)">포로 ' + prisoners.length + '명</div>';
+      h += '<div class="bsec">⛓ 포로 ' + prisoners.length + '명</div>';
       h += '<div class="sub" style="margin-bottom:4px">등용은 한 번뿐 — 거절하면 석방하거나 참수해야 한다.</div>';
       prisoners.forEach(function (p) { h += prisonerRow(p, { note: true }); });
     }
+    return h;
+  }
+  function openBattleResultModal(b, res, rep, win, onConfirm) {
+    var h = battleResultHtml(b, res, rep, win);
+    var reopen = function () { openBattleResultModal(b, res, rep, win, onConfirm); };
     openModal('전투 결과', h, [{
-      label: '계속', cls: 'primary', onClick: function () { closeBattle(); }
-    }], true, closeBattle);
+      label: '확인', cls: 'primary', close: false,
+      onClick: function () {
+        closeModal();
+        if (onConfirm) onConfirm();
+      }
+    }], true);
+    /* 79차 — [확인] 전에는 닫히지 않는다: 배경 클릭·X 버튼 무시 */
+    modalLocked = true;
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-pr]'), function (bt) {
-      wirePrisonerRow(bt, function () { if (battle === b) showBattleResult(); });
+      wirePrisonerRow(bt, function () {
+        if (battle && battle === b) showBattleResult();
+        else reopen();
+      });
     });
+  }
+  function cacheResultOnBattle(b, res) {
+    b._applied = true;
+    b._prisoners = res.prisoners || [];
+    b._wounded = res.wounded || null;
+    b._reinforce = res.reinforce || null;
+    b._ambush = res.ambush || null;
+    b._report = SG3Battle.battleReport(st, b, res);
+    lastBattleReport = b._report;
+    return b._report;
+  }
+  function showCachedBattleResult(b, onConfirm) {
+    var res = { prisoners: b._prisoners || [], wounded: b._wounded || null, reinforce: b._reinforce || null, ambush: b._ambush || null };
+    var rep = b._report || SG3Battle.battleReport(st, b, res);
+    var side = reportPlayerSide(b, rep);
+    var win = side === 'def' ? !rep.attackerWins : rep.attackerWins;
+    bgmTheme(win ? 'victory' : 'battle');
+    if (!b._sfxDone) { b._sfxDone = true; sfx(win ? 'win' : 'lose'); }
+    openBattleResultModal(b, res, rep, win, onConfirm);
+  }
+
+  function showBattleResult() {
+    var b = battle;
+    if (!b) return;
+    autoStop(true);                    /* 56차 — 전투가 끝났으면(승패·퇴각·일기토 종료) 자동전투 타이머를 정리 */
+    var r = b.result || { attackerWins: false, reason: '판정 불가', atkLoss: 0, defLoss: 0 };
+    var win = (b.playerSide === 'atk') ? r.attackerWins : !r.attackerWins;
+    bgmTheme(win ? 'victory' : 'battle');
+    if (!b._sfxDone) { b._sfxDone = true; sfx(win ? 'win' : 'lose'); }
+    var res = b._applied ? { prisoners: b._prisoners || [], wounded: b._wounded || null, reinforce: b._reinforce || null, ambush: b._ambush || null } : SG3Battle.toEngine(st, b);
+    if (!b._applied) cacheResultOnBattle(b, res);
+    var rep = b._report || SG3Battle.battleReport(st, b, res);
+    openBattleResultModal(b, res, rep, win, function () { closeBattle(); });
   }
 
   function closeBattle() {
@@ -7427,6 +7640,33 @@
     else showPending68();      /* 68차 — 성 점령으로 작위 승격·헌제 옹립이 있었으면 알린다 */
   }
 
+  /* 79차 — 출진 화면 [⚡ 자동전투]: 양쪽 다 AI가 싸우고 고른 원군이 실제 합류·정산된다.
+     끝나면 전투 결과 요약 창(모달 잠금)을 띄우고, [확인] 뒤에 지도로 돌아간다. */
+  function autoSortieBattle(from, to, officers, supply, reinfPick) {
+    if (st && st.mp && st.mp.on && st.mpLocal && st.mpLocal.blocked) { toast(st.mpLocal.why || '지금은 출진할 수 없다.'); return; }
+    var sup = supply || SG3Engine.sortieSuggest(st, from, officers);
+    var b = SG3Battle.create(st, {
+      from: from, to: to, attacker: st.playerFaction, officers: officers, playerSide: 'atk',
+      gold: Math.max(0, Math.floor(Number(sup.gold) || 0)),
+      food: Math.max(0, Math.floor(Number(sup.food) || 0))
+    });
+    b.uiSide = 'atk';
+    if (reinfPick) {
+      var rr = SG3Battle.requestReinforce(b, st, reinfPick, 'atk');
+      if (rr && rr.msg && !rr.ok) toast(rr.msg, 'warn');
+    }
+    if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.onBattleStart(from, to, officers, 'atk', st.playerFaction);
+    autoPlay(b);
+    var res = SG3Battle.toEngine(st, b);
+    cacheResultOnBattle(b, res);
+    renderAll(); saveGame(true);
+    showCachedBattleResult(b, function () {
+      if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.onBattleEnd();
+      renderAll(); saveGame(true);
+      showPending68();
+    });
+  }
+
   function continueQueue() {
     if (pendingQueue.length) {
       var nxt = pendingQueue.shift();
@@ -7440,29 +7680,50 @@
 
   function beginAIBattle(pb) {
     var atkName = st.factions[pb.attacker] ? st.factions[pb.attacker].name : '적';
-    var h = '<div style="text-align:center;padding:4px 0 10px"><div style="font-family:var(--f-title);font-size:22px;color:#ffb9a0">' + esc(atkName) + '군의 공격!</div>' +
-      '<div class="sub">' + esc(pb.from) + ' → <b style="color:#f0d48a">' + esc(pb.to) + '</b></div></div>' +
+    var defFid = st.cities[pb.to].owner;
+    var defName = (st.factions[defFid] && st.factions[defFid].name) || '수비';
+    /* 79차 — 적이 쳐들어왔을 때: 인접 아군·동맹 성에 원군 후보가 있으면 원군 선택 UI */
+    var cands = preBattleCandidates(pb.from, pb.to, pb.attacker, defFid, 'def');
+    var reinfPick = { pick: null };
+    var h = '<div class="artbar chargebar">' + SG3Portrait.art('charge') + '</div>' +
+      '<div class="battlecall">' + battleCallLine('def', pb.attacker, defFid, pb.to) + '</div>' +
+      '<div style="text-align:center;padding:0 0 8px"><div style="font-family:var(--f-title);font-size:21px;color:#ffb9a0">' + esc(atkName) + '군의 공격!</div>' +
+      '<div class="sub">' + esc(pb.from) + ' → <b style="color:#f0d48a">' + esc(pb.to) + '</b> · ' + esc(defName) + '군 수비</div></div>' +
       '<div class="stats">' + stat('적 병력', fmt(st.cities[pb.from].troops)) + stat('아군 병력', fmt(st.cities[pb.to].troops)) +
-      stat('성 방어', st.cities[pb.to].def) + stat('민충', st.cities[pb.to].order) + '</div>';
+      stat('성 방어', st.cities[pb.to].def) + stat('민충', st.cities[pb.to].order) + '</div>' +
+      reinfHtml(cands) +
+      '<div class="sub" style="font-size:10.5px;color:#8d8676;margin-top:4px">' +
+      (cands.length ? '원군을 고른 뒤 [자동 전투] 또는 [직접 지휘]를 누르세요.' : '[자동 전투]는 양쪽 다 AI가 싸우고, [직접 지휘]는 전장에서 직접 부대를 움직입니다.') + '</div>';
     openModal('방어전', h, [
       {
         label: '자동 전투', close: false, onClick: function () {
           /* 다음 전투·민란 창이 이어서 열릴 수 있으므로 창을 먼저 닫고 진행한다 */
           $('modalwrap').classList.add('hidden');
-          modalDismiss = null;
-          var b = SG3Battle.create(st, { from: pb.from, to: pb.to, attacker: pb.attacker, officers: pb.officers, playerSide: 'none' });
+          modalDismiss = null; modalLocked = false;
+          var pick = reinfPick.pick;
+          var b = SG3Battle.create(st, { from: pb.from, to: pb.to, attacker: pb.attacker, officers: pb.officers, playerSide: 'def' });
+          b.uiSide = 'def';
+          if (pick) SG3Battle.requestReinforce(b, st, pick, 'def');
           autoPlay(b);
-          SG3Battle.toEngine(st, b);
-          fromAIQueue = true;
-          continueQueue();
+          var res = SG3Battle.toEngine(st, b);
+          cacheResultOnBattle(b, res);
+          renderAll(); saveGame(true);
+          /* 79차 — 자동전투도 전투 결과 요약 창을 띄우고 [확인] 뒤에 다음 전투·턴으로 */
+          showCachedBattleResult(b, function () {
+            fromAIQueue = true;
+            continueQueue();
+          });
         }
       },
       {
-        label: '직접 지휘', cls: 'primary', onClick: function () {
-          startBattle(pb.from, pb.to, pb.officers, 'def', pb.attacker, true);
+        label: '직접 지휘', cls: 'primary', close: false, onClick: function () {
+          var pick = reinfPick.pick;
+          closeModal();
+          startBattle(pb.from, pb.to, pb.officers, 'def', pb.attacker, true, null, pick);
         }
       }
     ], true);
+    wireReinfPicker(reinfPick);
   }
 
   function autoPlay(b) {
@@ -8815,6 +9076,22 @@
     ending: showEnding,
     endingRoll: endingRollApi,
     battleResult: showBattleResult,
+    /* 79차 — 전투 결과 요약 모달(모달 잠금 · 원군 선택 · 자동전투) 테스트·디버깅용 */
+    battleSummary: {
+      locked: function () { return isModalLocked(); },
+      dismiss: dismissModal,
+      close: closeModal,
+      report: function () { return (battle && battle._report) || lastBattleReport; },
+      open: function (b, res) {
+        var out = res || { prisoners: [], wounded: null, reinforce: null, ambush: null };
+        cacheResultOnBattle(b, out);
+        showCachedBattleResult(b, function () { if (battle === b) closeBattle(); });
+      },
+      autoSortie: autoSortieBattle,
+      defenseAlert: beginAIBattle,
+      candidates: preBattleCandidates,
+      reinfHtml: reinfHtml
+    },
     /* 지도 길목 이동 연출 (51차 — 테스트·디버깅용) */
     mapFx: {
       play: mapMarchFx,

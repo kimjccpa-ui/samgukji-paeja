@@ -693,7 +693,9 @@ var SG3Portrait = (function () {
     '출진컷인': 'art_march.webp',
     '포로등용': 'art_captive_recruit.webp',
     '포로석방': 'art_captive_release.webp',
-    '포로참수': 'art_captive_execute.webp'
+    '포로참수': 'art_captive_execute.webp',
+    /* 79차 — 장수 기마 돌진 삽화 (16:9 고전 유화풍) */
+    '돌진': 'art_charge.webp'
   };
   /* 삽화 키(train·sortie·land·duel·win·comm·recruit·patrol·transport·flood·lose·rumor·revolt·ally·turn·move)로도 같은 그림을 찾도록 */
   var ART_ALIAS = { train: '훈련', sortie: '출진', land: '개간', duel: '일기토', win: '승전', comm: '상업', recruit: '징병',
@@ -706,7 +708,8 @@ var SG3Portrait = (function () {
     fire: '화계', battle: '전술', tactic: '전술', allout: '전술', capture: '포획', fled: '포획',
     cutin: '출진컷인', march: '출진컷인',
     captive_recruit: '포로등용', captive_hire: '포로등용', captive: '포로등용',
-    captive_release: '포로석방', captive_execute: '포로참수', captive_kill: '포로참수' };
+    captive_release: '포로석방', captive_execute: '포로참수', captive_kill: '포로참수',
+    charge: '돌진', assault: '돌진', sortie_charge: '돌진' };
 
   /* ---------- 여성 장수 ---------- */
   var FEMALE = {
@@ -2198,6 +2201,17 @@ var SG3Portrait = (function () {
       s += '<circle cx="60" cy="14" r="6" fill="' + GOLD + '" fill-opacity="0.25"/>';
       s += line('M60,4 L60,10 M60,18 L60,24 M50,14 L56,14 M64,14 L70,14', GOLD, 1.4, 0.8);
       s += line('M40,30 L44,34 M76,30 L72,34', A, 1, 0.4);
+      return s;
+    },
+    /* 79차 — 기마 돌진 (삽화 로딩 실패 시 대체) — 달리는 말과 치켜든 창 */
+    charge: function () {
+      var s = '';
+      s += '<circle cx="92" cy="16" r="9" fill="' + GOLD + '" fill-opacity="0.22"/>';
+      s += line('M10,50 L110,50', A, 1.4, 0.4);
+      s += line('M22,44 L34,30 L44,38 L54,24 L68,34 L82,22 L96,30', A, 2, 0.85);
+      s += line('M46,40 L88,10', A, 2.4, 0.9);
+      s += line('M88,10 L94,6 L90,14 Z', GOLD, 1.6, 0.9);
+      s += line('M30,36 L24,46 M40,32 L34,46 M58,28 L54,44 M74,24 L70,44', A, 1.2, 0.55);
       return s;
     },
     /* 월 진행 — 해와 달 */

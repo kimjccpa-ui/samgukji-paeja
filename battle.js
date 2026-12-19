@@ -547,6 +547,8 @@ var SG3Battle = (function () {
       atkCity: from, defCity: to,
       startAtkTroops: from.troops,
       startDefTroops: to.troops,
+      /* 79차 — 결과 요약용 시작 수치 (전투 뒤 성 수치가 바뀌므로 미리 적어 둔다) */
+      cityDef0: Math.round(to.def || 0), cityTrain0: Math.round(to.train || 0), cityOrder0: Math.round(to.order || 0),
       atkLoss: 0, defLoss: 0,
       supplyTaken: false,
       fireArrow: false,
@@ -684,6 +686,8 @@ var SG3Battle = (function () {
     }
     /* 68차 — 시작 배치에서 이미 맞닿은 인연 부대가 있으면 발동 */
     b.units.forEach(function (u) { if (u.alive) activateSynergies(b, u); });
+    /* 79차 — 시작 평균 사기 (결과 요약의 사기 비교) */
+    b.startMorale = { atk: Math.round(moraleAvg(b, 'atk')), def: Math.round(moraleAvg(b, 'def')) };
     return b;
   }
 
@@ -691,6 +695,15 @@ var SG3Battle = (function () {
   function log(b, text) {
     b.log.push({ t: text, turn: b.turn });
     if (b.log.length > 120) b.log.shift();
+  }
+  /* 79차 — 부대별 가한 피해 누적 (전투 결과 요약의 '핵심 활약 장수') */
+  function noteDealt(u, dmg) {
+    if (!u || !(dmg > 0)) return;
+    u.dealt = (u.dealt || 0) + Math.round(dmg);
+  }
+  function noteTaken(u, dmg) {
+    if (!u || !(dmg > 0)) return;
+    u.taken = (u.taken || 0) + Math.round(dmg);
   }
 
   /* ---------- 지참 물자 계산 (51차) ----------
@@ -993,6 +1006,7 @@ var SG3Battle = (function () {
     var tBefore = t.troops, uBefore = u.troops;
     t.troops = Math.max(0, t.troops - dmg);
     t.morale = clamp(t.morale - mdmg, 0, 120);
+    noteDealt(u, dmg); noteTaken(t, dmg);
     log(b, (arrow ? (b.fireArrow ? '🔥🏹 불화살' : '🏹 원거리') : '⚔') + ' ' + u.name + ' → ' + t.name + ' : ' + dmg + '명 사상, 사기 -' + mdmg +
       (crit ? ' · 치명타!' : '') + (wg < 1 ? ' (성벽 방어)' : '') +
       (synA.on ? ' · ✨ 인연 ' + synA.bondName + (colA ? ' 협공 +' + Math.round(COLLAB_BONUS * 100) + '%' : '') : ''));
@@ -1074,6 +1088,7 @@ var SG3Battle = (function () {
     var tBefore = t.troops, uBefore = u.troops;
     t.troops = Math.max(0, t.troops - dmg);
     t.morale = clamp(t.morale - mdmg, 0, 120);
+    noteDealt(u, dmg); noteTaken(t, dmg);
     log(b, '💥 돌격! ' + u.name + ' → ' + t.name + ' : ' + dmg + '명 사상, 사기 -' + mdmg +
       (crit ? ' · 치명타!' : '') + (wg < 1 ? ' (성벽 방어)' : '') +
       (synC.on ? ' · ✨ 인연 ' + synC.bondName + (colC ? ' 협공 +' + Math.round(COLLAB_BONUS * 100) + '%' : '') : ''));
@@ -1278,6 +1293,7 @@ var SG3Battle = (function () {
       total += dmg;
       log(b, '🔥 화계! ' + v.name + ' 부대 ' + dmg + '명 소사, 사기 격감!');
     });
+    noteDealt(u, total);
     ignite(b, c);
     checkRout(b);
     checkOver(b);
@@ -2388,6 +2404,7 @@ var SG3Battle = (function () {
     var mdmg = ri(12, 22);
     t.troops = Math.max(0, t.troops - dmg);
     t.morale = clamp(t.morale - mdmg, 0, 120);
+    noteDealt(u, dmg); noteTaken(t, dmg);
     var turns = 0;
     if (t.troops > 0 && roll(ROCK_CONFUSE_P)) {
       turns = ri(1, 2);
@@ -2449,6 +2466,7 @@ var SG3Battle = (function () {
     var mdmg = ri(14, 24);
     t.troops = Math.max(0, t.troops - dmg);
     t.morale = clamp(t.morale - mdmg, 0, 120);
+    noteDealt(u, dmg); noteTaken(t, dmg);
     var tc = cell(b, t.x, t.y);
     var ext = 0;
     if (tc && tc.fire > 0) { ext = tc.fire; tc.fire = 0; }
@@ -2475,9 +2493,9 @@ var SG3Battle = (function () {
     if (!myFid || !SG3Engine.isAdj) return out;
     var skip = {};
     skip[b.to] = 1;                       // 지금 싸우는 성
-    if (side === 'atk') skip[b.from] = 1; // 이미 주력이 출진한 성 — 중복 출진 방지
+    if (side === 'atk' && b.from) skip[b.from] = 1; // 이미 주력이 출진한 성 — 중복 출진 방지
     var inBattle = {};
-    b.units.forEach(function (u) { if (u.officer) inBattle[u.officer] = 1; });
+    (b.units || []).forEach(function (u) { if (u.officer) inBattle[u.officer] = 1; });
     Object.keys(st.cities).forEach(function (cn) {
       if (skip[cn]) return;
       var c = st.cities[cn];
@@ -2497,14 +2515,27 @@ var SG3Battle = (function () {
     out.sort(function (a, c3) { return c3.troops - a.troops; });
     return out;
   }
-  function requestReinforce(b, st) {
+  function requestReinforce(b, st, pick, sideOverride) {
     if (!b || b.over) return { ok: false, msg: '전투가 끝났다.' };
-    if (!b.playerSide || b.playerSide === 'none') return { ok: false, msg: '지휘할 진영이 없다.' };
-    var side = b.playerSide;
+    /* 79차 — 전투 전(출진·방어 경보)에 미리 원군을 부를 때는 지휘 진영을 직접 넘긴다.
+       (자동전투는 양쪽 다 AI(playerSide 'none')로 돌기 때문에 playerSide 로는 진영을 알 수 없다) */
+    var side = (sideOverride === 'atk' || sideOverride === 'def') ? sideOverride
+      : (b.playerSide === 'atk' || b.playerSide === 'def') ? b.playerSide : null;
+    if (!side) return { ok: false, msg: '지휘할 진영이 없다.' };
     if (b.reinforce && b.reinforce.used) return { ok: false, msg: '이 전투에서는 이미 원군을 요청했다.' };
     var cands = reinforceCandidates(st, b, side);
     if (!cands.length) return { ok: false, msg: '원군을 청할 인접 아군·동맹 성이 없다 (출진할 장수와 병력 필요).' };
-    var pick = cands[0];
+    var pickCity = null;
+    if (typeof pick === 'string') pickCity = pick;
+    else if (pick && pick.city) pickCity = pick.city;
+    var pickIdx = 0;
+    if (pickCity) {
+      pickIdx = -1;
+      for (var ci = 0; ci < cands.length; ci++) if (cands[ci].city === pickCity) { pickIdx = ci; break; }
+      if (pickIdx < 0) return { ok: false, msg: pickCity + '에서는 원군을 보낼 수 없다 (인접·출진 가능 장수 확인).' };
+    }
+    var cand = cands[pickIdx];
+    var pick = cand;
     var src = st.cities[pick.city];
     var built = [];
     pick.officers.forEach(function (n, i) {
@@ -2587,6 +2618,7 @@ var SG3Battle = (function () {
       '부대가 전장 외곽에 합류했다.');
     r.arrived = true;
     r.arrivedNames = names;
+    r.arrivedFrom = from; r.arrivedAlly = ally;
     r.pending = null;
     r.queue = [];
     b.noticeSeq = (b.noticeSeq || 0) + 1;
@@ -2755,6 +2787,178 @@ var SG3Battle = (function () {
     return out;
   }
 
+  /* ---------- 79차 — 전투 결과 요약 보고서 ----------
+     결과 모달이 승패 요인 · 양측 병력 비교 · 핵심 활약 장수 · 일기토 · 포로를
+     실제 전투 데이터에서 그대로 그릴 수 있도록 한 덩어리로 돌려준다. */
+  function gateState(b) {
+    var broken = false, hp = 0, max = 0;
+    (b.grid || []).forEach(function (c) {
+      if (!c || c.t !== 'g') return;
+      hp += Math.max(0, c.gateHp || 0);
+      max += Math.max(0, c.gateMax || 0);
+      if ((c.gateHp || 0) <= 0) broken = true;
+    });
+    return { broken: broken, hp: Math.round(hp), max: Math.round(max) };
+  }
+  function unitsOfSide(b, side, opt) {
+    return b.units.filter(function (u) {
+      if (u.side !== side) return false;
+      if (opt && opt.main && u.reinforce) return false;
+      return true;
+    });
+  }
+  function avgForceOf(list) {
+    var s = 0, n = 0;
+    list.forEach(function (u) { if (u.officer) { s += (u.force || 0); n++; } });
+    return n ? Math.round(s / n) : 0;
+  }
+  function avgMoraleOf(list) {
+    var s = 0, n = 0;
+    list.forEach(function (u) { if (u.alive) { s += (u.morale || 0); n++; } });
+    return n ? s / n : 0;
+  }
+  function num79(n) { return Math.round(Number(n) || 0).toLocaleString(); }
+  function battleReport(st, b, out) {
+    out = out || {};
+    var units = (b && b.units) || [];
+    var r = b.result || { attackerWins: false, reason: '판정 불가' };
+    var winAtk = !!r.attackerWins;
+    var atkAll = unitsOfSide({ units: units }, 'atk');
+    var defAll = unitsOfSide({ units: units }, 'def');
+    var atkMain = unitsOfSide({ units: units }, 'atk', { main: true }).filter(function (u) { return !u.ambush; });
+    var defMain = unitsOfSide({ units: units }, 'def', { main: true });
+    var reinf = units.filter(function (u) { return u.reinforce && u.officer; });
+    var atkStartMain = Number((typeof b.startMainAtk === 'number') ? b.startMainAtk : b.startAtkTroops) || 0;
+    var defStartMain = Number((typeof b.startMainDef === 'number') ? b.startMainDef : b.startDefTroops) || 0;
+    var atk = { start: 0, remain: 0, loss: 0, morale: 0, startMorale: 0, food: null, force: 0, units: 0 };
+    var def = { start: 0, remain: 0, loss: 0, morale: 0, startMorale: 0, food: null, force: 0, units: 0 };
+    var atkR = { start: 0, remain: 0 }, defR = { start: 0, remain: 0 };
+    reinf.forEach(function (u) {
+      var st0 = Math.round(u.startTroops || 0), rm = u.alive ? Math.round(u.troops || 0) : 0;
+      if (u.side === 'atk') { atkR.start += st0; atkR.remain += rm; }
+      else { defR.start += st0; defR.remain += rm; }
+    });
+    atk.start = Math.round(atkStartMain) + atkR.start;
+    atk.remain = Math.round(troopsLeftOf(atkMain)) + atkR.remain;
+    atk.loss = Math.max(0, atk.start - atk.remain);
+    def.start = Math.round(defStartMain) + defR.start;
+    def.remain = Math.round(troopsLeftOf(defMain)) + defR.remain;
+    def.loss = Math.max(0, def.start - def.remain);
+    atk.morale = Math.round(avgMoraleOf(atkAll));
+    def.morale = Math.round(avgMoraleOf(defAll));
+    atk.startMorale = (b.startMorale && b.startMorale.atk) || 0;
+    def.startMorale = (b.startMorale && b.startMorale.def) || 0;
+    atk.force = avgForceOf(unitsOfSide({ units: units }, 'atk'));
+    def.force = avgForceOf(unitsOfSide({ units: units }, 'def'));
+    atk.units = unitsOfSide({ units: units }, 'atk').filter(function (u) { return u.officer; }).length;
+    def.units = unitsOfSide({ units: units }, 'def').filter(function (u) { return u.officer; }).length;
+    var sup = b.supply || null;
+    if (sup && sup.carried) {
+      atk.food = Math.max(0, Math.round(sup.atkFood || 0));
+      def.food = Math.max(0, Math.round((sup.defFood || 0) - (sup.defFoodUsed || 0)));
+    }
+    var fn = function (fid) { return (st && st.factions && st.factions[fid] && st.factions[fid].name) || ''; };
+    var atkName = fn(b.attacker) || '공격군';
+    var defName = fn(b.defender) || '수비군';
+    var winner = winAtk ? atk : def, loser = winAtk ? def : atk;
+    var wName = winAtk ? atkName : defName, lName = winAtk ? defName : atkName;
+    var gate = gateState(b);
+    var factors = [];
+    var reason = String(r.reason || '');
+    if (reason.indexOf('전멸') >= 0 || reason.indexOf('퇴각') >= 0) {
+      factors.push('🏳 ' + (lName) + '군 ' + reason.replace(/^(공격군|수비군)\s*/, '') + ' — 전선이 무너져 승부가 기울었다');
+    } else if (reason.indexOf('병량고') >= 0) {
+      factors.push('🔥 수비군 병량고 점령 — 군량을 뺏긴 수비군의 사기가 붕괴했다');
+    } else if (reason.indexOf('군주') >= 0) {
+      var rfP = b.rulerFate || {};
+      factors.push('👑 ' + (rfP.officer || '군주') + (rfP.kind === 'captured' ? ' 사로잡힘' : ' 도주') + ' — 군주를 잃은 전쟁이 끝났다');
+    } else if (reason.indexOf('30턴') >= 0) {
+      if (reason.indexOf('성문 돌파') >= 0) factors.push('⏳ 30합 제한 — 성문을 돌파하고 병력 우세로 승리를 잡았다');
+      else factors.push('⏳ 30합 공성 제한 — 성문을 부수거나 병량고를 점령하지 못해 공격군이 물러났다');
+    }
+    if (b.cityDef0 > 0) {
+      if (!winAtk) factors.push('🏯 성벽 방어 ' + b.cityDef0 + ' — 성벽 위 수비 부대가 받는 피해 ' + WALL_GUARD_PCT + '% 경감');
+      else if (gate.broken) factors.push('🏯 성벽 방어 ' + b.cityDef0 + '을 뚫고 성문을 부쉈다');
+    }
+    if (gate.max > 0) {
+      if (gate.broken && winAtk) factors.push('💥 성문 붕괴 — 공격군이 성 안으로 밀고 들어갔다');
+      else if (!gate.broken && !winAtk) factors.push('🚪 성문 사수 — 성문 내구 ' + num79(gate.hp) + '을 남기고 버텼다');
+    }
+    if (b.starve && b.starve.side) {
+      var svName = b.starve.side === 'atk' ? atkName : defName;
+      factors.push('🍚 군량 소진 — ' + svName + '군의 군량이 바닥나 매 합 사기 -' + STARVE_MORALE + '·병력 이탈');
+    }
+    if (loser.morale < 45 || (winner.morale - loser.morale) >= 12) {
+      factors.push('📣 사기 — ' + wName + '군 ' + winner.morale + ' vs ' + lName + '군 ' + loser.morale +
+        (loser.morale < 45 ? ' (궤주 직전)' : ' (사기 우위)'));
+    }
+    if (Math.abs(winner.force - loser.force) >= 8) {
+      factors.push('⚔ 무력 — ' + wName + '군 평균 무력 ' + winner.force + ' vs ' + lName + '군 ' + loser.force);
+    }
+    if (winner.start > 0 && loser.start > 0) {
+      if (winner.start >= loser.start) {
+        factors.push('🎖 병력 우위 — 시작 병력 ' + wName + '군 ' + num79(winner.start) + ' vs ' + lName + '군 ' + num79(loser.start));
+      } else {
+        factors.push('🎖 열세를 뒤집었다 — 시작 병력 ' + wName + '군 ' + num79(winner.start) + ' vs ' + lName + '군 ' + num79(loser.start));
+      }
+    }
+    if (reinf.length) {
+      var rf = b.reinforce && b.reinforce.pending ? b.reinforce.pending : null;
+      var rfrom = rf ? rf.from : (reinf[0].homeCity || '');
+      var rnames = reinf.map(function (u) { return u.name; }).filter(Boolean);
+      if (b.reinforce && b.reinforce.arrived) {
+        factors.push('🚩 원군 합류 — ' + rfrom + '의 ' + rnames.join('·') + ' 부대 ' + reinf.length + '부대가 달려와 전세를 도왔다');
+      } else {
+        factors.push('📣 원군 요청 — ' + rfrom + '의 ' + rnames.join('·') + ' 부대가 도착하기 전에 전투가 끝났다');
+      }
+    }
+    if (b.duel && !b.duel.draw && b.duel.winner) {
+      factors.push('🗡 일기토 — ' + b.duel.winner + '이(가) ' + (b.duel.loser || '적장') + '를 꺾었다 (' + (b.duel.rounds || 0) + '합)');
+    }
+    if (b.ambush) {
+      factors.push('🕸 내응 — ' + b.ambush.officer + '이(가) 성문을 열었다 (성문 -' + b.ambush.gateCutPct + '% · 수비 사기 -' + b.ambush.moraleCut + ')');
+    }
+    if (out.prisoners && out.prisoners.length) {
+      factors.push('⛓ 포로 ' + out.prisoners.length + '명 — ' + out.prisoners.join('·'));
+    }
+    var officers = units.filter(function (u) { return u.officer; }).map(function (u) {
+      return { name: u.name, officer: u.officer, side: u.side, dealt: Math.round(u.dealt || 0),
+        remain: u.alive ? Math.round(u.troops || 0) : 0, startTroops: Math.round(u.startTroops || 0),
+        alive: !!u.alive, reinforce: !!u.reinforce, type: u.type };
+    }).sort(function (a, c) {
+      if (c.dealt !== a.dealt) return c.dealt - a.dealt;
+      return c.remain - a.remain;
+    });
+    var top = officers.filter(function (o) { return o.dealt > 0; }).slice(0, 4);
+    if (top.length < 3) {
+      officers.forEach(function (o) { if (top.length < 3 && top.indexOf(o) < 0 && (o.remain > 0 || o.dealt > 0)) top.push(o); });
+    }
+    return {
+      from: b.from, to: b.to, city: b.to,
+      attacker: b.attacker, defender: b.defender, atkName: atkName, defName: defName,
+      attackerWins: winAtk, reason: reason, turn: b.turn,
+      playerSide: b.uiSide || b.playerSide || 'none',
+      atk: atk, def: def,
+      reinforce: {
+        requested: !!(b.reinforce && b.reinforce.used), arrived: !!(b.reinforce && b.reinforce.arrived),
+        from: (b.reinforce && b.reinforce.arrived && b.reinforce.arrivedFrom) || (reinf[0] && reinf[0].homeCity) || '',
+        names: reinf.map(function (u) { return u.name; }).filter(Boolean),
+        start: atkR.start + defR.start, remain: atkR.remain + defR.remain,
+        loss: Math.max(0, (atkR.start + defR.start) - (atkR.remain + defR.remain)),
+        ally: !!(reinf[0] && reinf[0].allyReinforce),
+        info: out.reinforce || null
+      },
+      factors: factors, officers: top,
+      duel: b.duel || null, ambush: out.ambush || null,
+      prisoners: (out.prisoners || []).slice(),
+      wounded: out.wounded || null,
+      gate: gate, cityDef: b.cityDef0 || 0,
+      rulerFate: b.rulerFate || null,
+      supply: sup ? { carried: !!sup.carried, atkGold: Math.max(0, Math.round(sup.atkGold || 0)), atkFood: atk.food == null ? 0 : atk.food,
+        defFoodUsed: Math.max(0, Math.round(sup.defFoodUsed || 0)) } : null
+    };
+  }
+
   /* ---------- 상태 요약 (UI용) ---------- */
   function summary(b) {
     return {
@@ -2865,6 +3069,8 @@ var SG3Battle = (function () {
     CRIT_BOOST: CRIT_BOOST,
     toEngine: toEngine,
     summary: summary,
+    battleReport: battleReport,
+    gateState: gateState,
     troopsLeft: troopsLeft,
     rangeOf: rangeOf,
     mpOf: mpOf,

@@ -1358,6 +1358,47 @@ button.gchron{margin-top:5px}
 .artbar svg{display:block;width:100%;height:54px}
 /* 고화질 사진 삽화 — 3:2 원본을 배너로. 넓은 화면에서는 높이를 제한하고 가운데를 보인다 */
 .artbar img{display:block;width:100%;height:auto;aspect-ratio:720/480;max-height:212px;object-fit:cover;object-position:50% 45%}
+/* 79차 — 기마 돌진 삽화 배너 (16:9) · 원군 요청 상자 · 전투 결과 요약 창 */
+.artbar.chargebar img{aspect-ratio:16/9;max-height:220px;object-position:50% 42%}
+.battlecall{text-align:center;font-family:var(--f-title);font-size:15px;color:#ffd9a0;letter-spacing:.3px;margin:2px 0 8px;line-height:1.35}
+.battlecall .bsub{display:block;font-size:11px;color:#b9ac92;font-family:inherit}
+.reinfbox{margin:8px 0 4px;padding:8px;border-radius:10px;border:1px solid rgba(201,162,75,.4);background:rgba(10,20,40,.55)}
+.reinfhead{font-family:var(--f-title);font-size:13.5px;color:#ffe6a6;margin-bottom:6px;line-height:1.35}
+.reinfopts{display:flex;flex-wrap:wrap;gap:5px}
+.reinfopt{flex:1 1 44%;min-width:0;display:flex;flex-direction:column;gap:2px;align-items:flex-start;padding:6px 8px;border-radius:8px;border:1px solid rgba(201,162,75,.3);background:rgba(255,255,255,.03);color:#d9cfb8;font-size:11.5px;text-align:left;line-height:1.3;cursor:pointer}
+.reinfopt .reinftop{font-family:var(--f-title);font-size:12.5px;color:#f0d48a;white-space:nowrap}
+.reinfopt .reinfmeta{font-size:10px;color:#9a917d;overflow-wrap:anywhere}
+.reinfopt.on{border-color:#f0d48a;background:linear-gradient(180deg,rgba(240,212,138,.22),rgba(240,212,138,.06));box-shadow:0 0 0 1px rgba(240,212,138,.35)}
+.reinfnote{font-size:10px;color:#8d8676;line-height:1.45;margin-top:5px}
+.reinfsel{font-size:11px;color:#ffd9a0;margin-top:4px;overflow-wrap:anywhere}
+.bheadline{text-align:center;font-family:var(--f-title);font-size:23px;letter-spacing:.5px;margin:4px 0 2px;line-height:1.25;text-shadow:0 1px 0 #000}
+.bheadline.win{color:#ffe08a}.bheadline.lose{color:#d99a86}
+.boutline{text-align:center;font-size:13px;color:#f3e6c8;line-height:1.4;margin-bottom:2px;overflow-wrap:anywhere;word-break:keep-all}
+.bsubline{text-align:center;font-size:10.5px;color:#9a917d;margin-bottom:6px}
+.bsec{font-family:var(--f-title);font-size:13px;color:#f0d48a;margin:9px 0 4px;letter-spacing:.3px}
+.bfactors{margin:0 0 4px;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px}
+.bfactors li{font-size:11.5px;line-height:1.45;color:#e6dcc2;background:rgba(255,255,255,.035);border-left:2px solid rgba(201,162,75,.55);border-radius:4px;padding:4px 7px;overflow-wrap:anywhere;word-break:keep-all}
+.bside{margin-bottom:6px;padding:6px 8px;border-radius:8px;border:1px solid rgba(201,162,75,.22);background:rgba(255,255,255,.025)}
+.bside .bsh{display:flex;justify-content:space-between;gap:6px;align-items:baseline;font-size:11px;flex-wrap:wrap}
+.bside .blab{font-family:var(--f-title);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.bside.atk .blab{color:#ffb9a0}.bside.def .blab{color:#a9c8e8}
+.bside .bnum{font-size:10.5px;color:#c9bd9c}
+.bside .bnum b{color:#f5e3b0}
+.bbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:rgba(0,0,0,.45);margin:4px 0;border:1px solid rgba(0,0,0,.4)}
+.bbar i{display:block;height:100%;background:linear-gradient(90deg,#5f9e6a,#8fd18a)}
+.bbar s{display:block;height:100%;background:linear-gradient(90deg,#7a2b22,#b0503c);text-decoration:none}
+.bside .bsub{font-size:10.5px;color:#b9ac92;line-height:1.45;overflow-wrap:anywhere}
+.bside .bsub b{color:#f3e2b8}
+.bheroes{display:flex;flex-direction:column;gap:4px}
+.bhero{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:8px;border:1px solid rgba(201,162,75,.18);background:rgba(255,255,255,.025)}
+.bhero.atk{border-left:3px solid #b0503c}.bhero.def{border-left:3px solid #4f79a8}
+.bhero .bhinfo{min-width:0;flex:1}
+.bhero .nm{font-size:12px;color:#f3e2b8;line-height:1.3;overflow-wrap:anywhere}
+.bhero .sub{font-size:10px;color:#a99f88;line-height:1.35}
+.bhero .sub b{color:#ffd9a0}
+.bduel{font-size:11.5px;color:#e6dcc2;line-height:1.45;padding:5px 8px;border-radius:8px;border:1px solid rgba(201,162,75,.22);background:rgba(255,255,255,.03);overflow-wrap:anywhere}
+html.is-wide .artbar.chargebar img{max-height:130px}
+html[data-rot="1"] .artbar.chargebar img{max-height:120px}
 /* 역사 이벤트 — 삽화 + 故事 + 선택지 */
 .histart{margin:-2px 0 10px;border-radius:10px;overflow:hidden;border:1px solid rgba(201,162,75,.3);
   box-shadow:0 3px 14px rgba(0,0,0,.5)}
