@@ -481,6 +481,110 @@ var SG3Engine = (function () {
   function cityGold(c) { return Math.round(c.comm * 2.0); }
   function cityFood(c) { return Math.round(c.land * 4.2); }
 
+  /* ============================================================
+     78차 — 세력 연대기 (천하통일까지의 역사)
+     humanFactions(st)가 걸어온 주요 사건을 st.chronicle 에 구조화해 남긴다.
+     각 항목: { fid, ym, y, m, kind, text, imp }
+       kind — 'start' | 'capture' | 'battle' | 'recruit' | 'title' | 'emperor' | 'ally' | 'unify'
+     옛 세이브는 chronicle: [] 로 이관한다. 최대 CHRONICLE_MAX(40)건,
+     넘치면 중요도(imp)가 낮은 항목부터 덜어 낸다(거병·통일은 지우지 않는다).
+     ============================================================ */
+  var CHRONICLE_MAX = 40;
+  var CHRON_NOTABLE = 90;        // 유명 장수 기준 — 무력·지력·정치·매력 중 하나라도 90 이상
+  function josa(name, withJong, withoutJong) {
+    var s = String(name === undefined || name === null ? '' : name).replace(/\s+$/, '');
+    if (!s) return withJong;
+    var c = s.charCodeAt(s.length - 1);
+    if (c < 0xAC00 || c > 0xD7A3) return withJong;
+    return ((c - 0xAC00) % 28) ? withJong : withoutJong;
+  }
+  function chronList(st) {
+    if (!st) return [];
+    if (Object.prototype.toString.call(st.chronicle) !== '[object Array]') st.chronicle = [];
+    return st.chronicle;
+  }
+  function chronYm(st) { return st.year + '년 ' + st.month + '월'; }
+  function pruneChronicle(st) {
+    var list = chronList(st);
+    while (list.length > CHRONICLE_MAX) {
+      var idx = -1, low = 1e9;
+      for (var i = 0; i < list.length; i++) {
+        var e = list[i];
+        if (!e || e.kind === 'start' || e.kind === 'unify') continue;
+        var imp = typeof e.imp === 'number' ? e.imp : 3;
+        if (imp <= low) { low = imp; idx = i; }   /* 같은 중요도면 나중 항목부터 덜어 낸다 — 이야기의 처음(거병·초기 점령)을 남긴다 */
+      }
+      if (idx < 0) break;
+      list.splice(idx, 1);
+    }
+  }
+  function chronAdd(st, fid, kind, text, imp) {
+    if (!st || !fid || !st.factions || !st.factions[fid] || !text) return null;
+    var list = chronList(st);
+    /* 같은 달 · 같은 세력 · 같은 내용의 중복은 남기지 않는다 */
+    for (var i = list.length - 1; i >= 0; i--) {
+      var e = list[i];
+      if (!e) continue;
+      if (e.y !== st.year || e.m !== st.month) break;
+      if (e.fid === fid && e.kind === kind && e.text === text) return null;
+    }
+    var rec = { fid: fid, ym: chronYm(st), y: st.year, m: st.month, kind: kind, text: String(text),
+      imp: (typeof imp === 'number' ? imp : 3) };
+    list.push(rec);
+    pruneChronicle(st);
+    return rec;
+  }
+  function notableOfficer(name) {
+    var b = SG3.OFF[name];
+    if (!b) return false;
+    return (b.force || 0) >= CHRON_NOTABLE || (b.intel || 0) >= CHRON_NOTABLE ||
+      (b.pol || 0) >= CHRON_NOTABLE || (b.charm || 0) >= CHRON_NOTABLE;
+  }
+  function chronStartText(st, fid) {
+    var sc = SG3.scenario(st.scenario) || {};
+    var f = st.factions[fid] || {};
+    return (sc.title || (st.startYear + '년')) + ' — ' + (f.ruler || '') + '군, ' + (f.capital || '') +
+      '에서 천하를 향한 깃발을 올리다';
+  }
+  /* 거병 기록 — 아직 없으면 넣는다(멀티플레이에서 사람 군주 전원에게 한 번씩) */
+  function chronAddStart(st, fid) {
+    if (!st || !fid || !st.factions || !st.factions[fid]) return null;
+    var list = chronList(st);
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].fid === fid && list[i].kind === 'start') return list[i];
+    var sy = (typeof st.startYear === 'number') ? st.startYear : st.year;
+    var sm = (typeof st.startMonth === 'number') ? st.startMonth : 1;
+    var rec = { fid: fid, ym: sy + '년 ' + sm + '월', y: sy, m: sm, kind: 'start',
+      text: chronStartText(st, fid), imp: 10 };
+    list.push(rec);
+    pruneChronicle(st);
+    return rec;
+  }
+  function ensureChronicleStart(st) {
+    if (!st || !st.factions) return;
+    humanFactions(st).forEach(function (fid) { chronAddStart(st, fid); });
+  }
+  /* 세력 연대기 — fid 를 주면 그 세력 것만, 없으면 전체. 연월 순(같은 달은 기록 순) */
+  function chronicleOf(st, fid) {
+    var list = chronList(st).slice();
+    if (fid) list = list.filter(function (e) { return e && e.fid === fid; });
+    var arr = list.map(function (e, i) { return { e: e, i: i }; });
+    arr.sort(function (a, b) {
+      var ka = (a.e.y || 0) * 12 + (a.e.m || 0), kb = (b.e.y || 0) * 12 + (b.e.m || 0);
+      return ka !== kb ? ka - kb : a.i - b.i;
+    });
+    return arr.map(function (x) { return x.e; });
+  }
+  /* 천하통일 — 이긴 세력에 통일 기록, 멀티플레이 동료 인간 군주에게는 공동 통일 기록 */
+  function chronUnify(st, winnerFid, lastCity) {
+    var wf = st.factions[winnerFid] || {};
+    var n = citiesOf(st, winnerFid).length;
+    chronAdd(st, winnerFid, 'unify', (lastCity || '마지막 성') + ' 함락 — ' + n + '성 천하통일 달성!', 10);
+    humanFactions(st).forEach(function (fid) {
+      if (fid === winnerFid || !st.factions[fid]) return;
+      chronAdd(st, fid, 'unify', '공동 천하통일 — ' + (wf.name || '') + '군(' + (wf.ruler || '') + ')과 함께 천하를 평정하다', 10);
+    });
+  }
+
   /* ---------- 게임 생성 ---------- */
   function newGame(scenarioId, factionId, difficulty) {
     var sc = SG3.scenario(scenarioId);
@@ -509,6 +613,7 @@ var SG3Engine = (function () {
       pendingEnd: false,
       commandLeft: 0,
       stats: { battles: 0, wins: 0, recruited: 0, captured: 0 },
+      chronicle: [],         // 78차 — 세력 연대기 (거병 → 천하통일)
       ended: null,
       gloryRecorded: false,
       notices: [],
@@ -645,6 +750,8 @@ var SG3Engine = (function () {
     addLog(st, sc.year + '년 ' + sc.month + '월 — ' + sc.title + '. ' + st.factions[factionId].name + '의 군주가 되어 천하에 나아간다.');
     /* 시작하자마자 일어나는 역사 이벤트 (190년 도원결의 등) */
     tickHistoryEvents(st);
+    /* 78차 — 세력 연대기: 거병 */
+    chronAddStart(st, factionId);
     return st;
   }
 
@@ -2022,6 +2129,11 @@ var SG3Engine = (function () {
               (giftId ? ' · ' + giftId + ' 증정' : '');
             notice(st, target + ' 등용 성공!');
           }
+          /* 78차 — 세력 연대기: 유명 장수 합류 */
+          if (notableOfficer(target)) {
+            chronAdd(st, st.playerFaction, 'recruit', '명장 ' + target + josa(target, '이', '가') + ' 합류 — ' +
+              (tgtForeign ? tgtCityName + '의 적장을 데려오다' : '재야의 인재를 맞아들이다'), 4);
+          }
         } else {
           msg = '등용 실패(' + how + ') — ' + target + '은(는) 고개를 저었다.' +
             (tgtForeign ? ' ' + tgtCityName + '의 경비가 더 삼엄해졌다.' : '') +
@@ -2242,6 +2354,9 @@ var SG3Engine = (function () {
               ec.officers = ec.officers.filter(function (x) { return x !== victim.name; });
               city.officers.push(victim.name);
               msg += ' 그리고 ' + victim.name + '이(가) 우리에게 투항했다!';
+              if (notableOfficer(victim.name)) {
+                chronAdd(st, st.playerFaction, 'recruit', '명장 ' + victim.name + josa(victim.name, '이', '가') + ' 이간에 넘어와 투항하다', 4);
+              }
               checkFactionAlive(st, oldf);
             }
           }
@@ -2318,6 +2433,7 @@ var SG3Engine = (function () {
           setAlly(st, st.playerFaction, fid, 24);
           fc.trust = clamp(fc.trust + 15, 0, 100);
           relAdd(st, st.playerFaction, fid, 25);
+          chronAdd(st, st.playerFaction, 'ally', fc.name + josa(fc.name, '과', '와') + ' 24개월 동맹을 맺다', 4);
           msg = '동맹 성립 — ' + fc.name + '과(와) 24개월의 동맹을 맺었다. 호감도 ' + relOf(st, st.playerFaction, fid) +
             ' (' + relLabel(relOf(st, st.playerFaction, fid)) + ')' +
             (adbt ? ' · 설전 ' + adbt.grade + (adbt.instant ? ' 즉시 성사' : ' ' + (adbt.chance >= 0 ? '+' : '') + adbt.chance + '%') : '');
@@ -2809,6 +2925,11 @@ var SG3Engine = (function () {
     // battle: {from, to, attacker, defender, attackerWins, atkLoss, defLoss, atkUnits, defUnits, captives}
     var from = st.cities[battle.from], to = st.cities[battle.to];
     var atkFid = battle.attacker, defFid = battle.defender;
+    /* 78차 — 세력 연대기용 이름·규묘 (전투 결과를 반영하기 전에 읽어 둔다) */
+    var atkName0 = (st.factions && st.factions[atkFid]) ? st.factions[atkFid].name : '';
+    var defName0 = (st.factions && st.factions[defFid]) ? st.factions[defFid].name : '';
+    var battleScale0 = Number(battle.atkStart) || 0;
+    if (!battleScale0) battleScale0 = (Number(battle.atkLoss) || 0) + (Number(battle.defLoss) || 0);
     /* 53차 — 전투 손실의 30%가 부상병으로 남는다 (공격군 → 출발 성 · 수비군 → 지키던 성) */
     var atkWounded = Math.round(Math.max(0, Number(battle.atkLoss) || 0) * WOUNDED_RATE);
     var defWounded = Math.round(Math.max(0, Number(battle.defLoss) || 0) * WOUNDED_RATE);
@@ -2854,6 +2975,10 @@ var SG3Engine = (function () {
         if (to.officers.indexOf(on) < 0) to.officers.push(on);
         addLog(st, '⚑ ' + on + '이(가) 반란으로 ' + (st.factions[atkFid] ? st.factions[atkFid].name : '') + '군에 합류했다.');
         if (atkFid === st.playerFaction) notice(st, '⚑ ' + on + '이(가) 반란으로 우리 편에 합류했다!');
+        /* 78차 — 세력 연대기: 유명 장수가 반란으로 합류 */
+        if (isHumanFaction(st, atkFid) && notableOfficer(on)) {
+          chronAdd(st, atkFid, 'recruit', '명장 ' + on + josa(on, '이', '가') + ' 반란으로 우리 편에 합류하다', 3);
+        }
       }
     });
     /* 공동 공격으로 함께 친 성이면 약속을 완료로 지운다 */
@@ -2939,7 +3064,18 @@ var SG3Engine = (function () {
         to.officers = to.officers.filter(function (x) { return x !== on; });
       });
       addLog(st, st.factions[atkFid].name + '군이 ' + to.name + '을(를) 함락했다!');
-      checkFactionAlive(st, defFid);
+      /* 78차 — 세력 연대기: 성 점령 / 함락 */
+      if (isHumanFaction(st, atkFid)) {
+        var lastOfDef = !!(defFid && citiesOf(st, defFid).length === 0);
+        var capOfDef = !!(defFid && st.factions[defFid] && st.factions[defFid].capital === to.name);
+        var empHere = (emperorCityOf(st) === to.name);
+        chronAdd(st, atkFid, 'capture', to.name + ' 점령 (' + (defName0 ? defName0 + '군' : '무주') + ' 격파)',
+          (lastOfDef || empHere) ? 6 : (capOfDef ? 5 : 2));
+      }
+      if (isHumanFaction(st, defFid)) {
+        chronAdd(st, defFid, 'capture', to.name + ' 함락 — ' + (atkName0 || '적') + '군에게 빼앗기다', 4);
+      }
+      checkFactionAlive(st, defFid, to.name);
     } else {
       // 공격 실패
       prisoners = [];
@@ -2969,6 +3105,20 @@ var SG3Engine = (function () {
       to.order = clamp(to.order - 5, 0, 100);
       to.pop = Math.max(5000, Math.round(cityPop(to) * 0.99));   // 공성전으로 조금 줄어든다
       addLog(st, st.factions[defFid] ? st.factions[defFid].name + '군이 ' + from.name + '에서의 공격을 격퇴했다.' : to.name + ' 방어 성공');
+      /* 78차 — 세력 연대기: 대규모 방어 승리 (적이 8,000 이상의 큰 병력으로 들이닥쳤을 때만) */
+      if (isHumanFaction(st, defFid) && battleScale0 >= 8000) {
+        chronAdd(st, defFid, 'battle', to.name + ' 방어 성공 — ' + (atkName0 || '적') + '군의 대공세를 격퇴하다', 4);
+      }
+    }
+    /* 78차 — 세력 연대기: 일기토 승리 */
+    var du0 = battle.duel;
+    if (du0 && !du0.draw && du0.winner && du0.loser) {
+      var duSide = (du0.winner === du0.a) ? 'atk' : ((du0.winner === du0.b) ? 'def' : null);
+      var duFid = duSide === 'atk' ? atkFid : (duSide === 'def' ? defFid : null);
+      if (duFid && isHumanFaction(st, duFid)) {
+        chronAdd(st, duFid, 'battle', '일기토 — ' + du0.winner + josa(du0.winner, '이', '가') + ' ' +
+          du0.loser + josa(du0.loser, '을', '를') + ' 베어내다', 4);
+      }
     }
     /* ---------- 지참 군자금·군량 정산 (51차) ----------
        이기면 남은 군자금·군량은 점령한 성에 합산하고, 지면 출발 성으로 돌려보낸다.
@@ -3075,13 +3225,20 @@ var SG3Engine = (function () {
     }
   }
 
-  function checkFactionAlive(st, fid) {
+  function checkFactionAlive(st, fid, lastCity) {
     var f = st.factions[fid];
     if (!f) return;
     if (citiesOf(st, fid).length > 0) return;
     f.alive = false;
     addLog(st, '☠ ' + f.name + ' 세력이 멸망했다.');
     notice(st, f.name + ' 세력 멸망!');
+    /* 78차 — 세력 연대기: 타 세력 멸망 (살아 있는 사람 군주 전원의 연대기에 남긴다) */
+    humanFactions(st).forEach(function (hf) {
+      if (hf === fid) return;
+      if (st.factions[hf] && st.factions[hf].alive) {
+        chronAdd(st, hf, 'battle', '☠ ' + f.name + ' 세력 멸망 — ' + (f.ruler || f.name) + '군의 깃발이 쓰러지다', 3);
+      }
+    });
     // 남은 장수 처리
     Object.keys(st.officers).forEach(function (on) {
       if (st.officers[on].faction === fid) {
@@ -3110,6 +3267,7 @@ var SG3Engine = (function () {
       if (alive.length === 1 && isHumanFaction(st, alive[0].id)) {
         st.ended = 'win';
         addLog(st, '★★★ 천하통일! ' + alive[0].name + '이(가) 천하를 평정하셨다. ★★★');
+        chronUnify(st, alive[0].id, lastCity);
         recordGlory(st);
       } else if (!hAlive.length) {
         st.ended = 'lose';
@@ -3118,6 +3276,7 @@ var SG3Engine = (function () {
     } else if (alive.length === 1 && alive[0].id === st.playerFaction) {
       st.ended = 'win';
       addLog(st, '★★★ 천하통일! ' + alive[0].name + '이(가) 천하를 평정하셨다. ★★★');
+      chronUnify(st, alive[0].id, lastCity);
       recordGlory(st);      // 명예의 전당에 남긴다 (같은 판은 한 번만)
     } else if (!citiesOf(st, st.playerFaction).length) {
       st.ended = 'lose';
@@ -4674,11 +4833,19 @@ var SG3Engine = (function () {
       addLog(st, f.name + '군이 ' + to.name + '을(를) 함락했다.');
       normalizeCity(st, to);
       normalizeCity(st, from);
-      checkFactionAlive(st, oldOwner);
+      /* 78차 — 세력 연대기: AI에게 성을 빼앗기다 */
+      if (isHumanFaction(st, oldOwner)) {
+        chronAdd(st, oldOwner, 'capture', to.name + ' 함락 — ' + f.name + '군에게 빼앗기다', 4);
+      }
+      checkFactionAlive(st, oldOwner, to.name);
     } else {
       normalizeCity(st, to);
       normalizeCity(st, from);
       addLog(st, to.name + '에서 ' + f.name + '군이 패퇴했다.');
+      /* 78차 — 세력 연대기: AI의 대공세를 막아 냈다 */
+      if (isHumanFaction(st, oldOwner) && preFromT >= 8000) {
+        chronAdd(st, oldOwner, 'battle', to.name + ' 방어 성공 — ' + f.name + '군의 대공세를 격퇴하다', 4);
+      }
     }
     /* 53차 — AI끼리의 전투에서도 손실의 30%가 부상병으로 남는다 */
     var awAI = Math.round(aiAtkLoss * WOUNDED_RATE), dwAI = Math.round(aiDefLoss * WOUNDED_RATE);
@@ -4722,6 +4889,10 @@ var SG3Engine = (function () {
         if (c.officers.indexOf(name) < 0) c.officers.push(name);
         st.stats.captured++;
         addLog(st, name + '이(가) 항복하여 우리 휘하가 되었다!');
+        /* 78차 — 세력 연대기: 포로 투항 */
+        if (notableOfficer(name)) {
+          chronAdd(st, st.playerFaction, 'recruit', '명장 ' + name + josa(name, '이', '가') + ' 항복하여 우리 휘하에 들다', 4);
+        }
         return { ok: true, msg: name + ' 등용 성공! (충성 65)' + (held.length ? ' · 보유 보물 유지: ' + held.join('·') : '') };
       }
       /* 등용에 실패해도 바로 놓아 주지 않는다 — 석방/참수를 다시 고르게 한다 */
@@ -5259,6 +5430,19 @@ var SG3Engine = (function () {
       })(),
       at: new Date().toISOString()
     };
+    /* 78차 — 명예의 전당에서도 세력 연대기를 다시 볼 수 있게 요약을 함께 남긴다 */
+    rec.chronicle = chronicleOf(st, st.playerFaction).map(function (e) {
+      return { ym: e.ym, kind: e.kind, text: e.text };
+    });
+    if (st.mp && st.mp.on) {
+      var hf78 = humanFactions(st);
+      if (hf78.length > 1) {
+        rec.joint = hf78.map(function (fid) {
+          var ff = st.factions[fid] || {};
+          return (ff.name || '') + '군(' + (ff.ruler || '') + ')';
+        });
+      }
+    }
     var list = glory();
     list.push(rec);
     if (list.length > 20) list = list.slice(list.length - 20);
@@ -5347,6 +5531,8 @@ var SG3Engine = (function () {
       st.startMonth = sc1 ? sc1.month : 1;
     }
     if (st.gloryRecorded === undefined) st.gloryRecorded = false;
+    /* 78차 — 세력 연대기: 옛 세이브는 빈 기록으로 이관한다 */
+    if (Object.prototype.toString.call(st.chronicle) !== '[object Array]') st.chronicle = [];
     /* 역사 이벤트 — 없던 시절의 세이브는 빈 기록으로 채운다 */
     if (!st.eventsDone || typeof st.eventsDone !== 'object') st.eventsDone = {};
     if (!st.pendingEvents) st.pendingEvents = [];
@@ -5607,6 +5793,10 @@ var SG3Engine = (function () {
         '% · 세입 +' + Math.round(EMPEROR_BONUS.tax * 100) + '% · 민충 +' + EMPEROR_BONUS.order + '/월 · 호감도 +' + EMPEROR_BONUS.diplo + '/월');
       st.pendingEmperor = { city: ec, prev: prev };
     }
+    /* 78차 — 세력 연대기: 헌제 옹립 */
+    if (isHumanFaction(st, c.owner)) {
+      chronAdd(st, c.owner, 'emperor', ec + '에서 헌제를 옹립하다 — 奉天子以令不臣', 6);
+    }
     return st.emperorFaction;
   }
 
@@ -5670,6 +5860,10 @@ var SG3Engine = (function () {
       if (f.id === st.playerFaction) {
         notice(st, '🏛 세력이 「' + t.n + '」에 올랐다! — ' + t.desc);
         st.pendingTitle = { rank: want, title: t };
+      }
+      /* 78차 — 세력 연대기: 작위 승격 */
+      if (isHumanFaction(st, f.id)) {
+        chronAdd(st, f.id, 'title', '「' + t.n + '」(' + t.han + ')에 오르다 — ' + t.desc, 5);
       }
     });
     return promoted;
@@ -6123,6 +6317,12 @@ var SG3Engine = (function () {
     glory: glory,
     recordGlory: recordGlory,
     GLORY_KEY: GLORY_KEY,
+    /* 78차 — 세력 연대기 */
+    CHRONICLE_MAX: CHRONICLE_MAX,
+    CHRON_NOTABLE: CHRON_NOTABLE,
+    chronicleOf: chronicleOf,
+    ensureChronicleStart: ensureChronicleStart,
+    notableOfficer: notableOfficer,
     CUSTOM_KEY: CUSTOM_KEY,
     maxTroops: maxTroops,
     /* 인구 */

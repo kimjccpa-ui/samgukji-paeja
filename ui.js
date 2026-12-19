@@ -1317,13 +1317,35 @@
       h += '<div class="glorybest">최단 통일 — ' + esc(best.ruler || '') + ' · ' + esc(best.factionName || '') +
         ' · ' + (best.months || 0) + '개월 (' + best.year + '년 ' + best.month + '월)</div>';
       rev.forEach(function (r, i) {
+        var glen = (r.chronicle && r.chronicle.length) ? r.chronicle.length : 0;
         h += '<div class="gloryrow"><div class="rk">' + (i + 1) + '</div><div style="flex:1;min-width:0">' +
           '<div class="nm">' + esc(r.ruler || '') + ' · ' + esc(r.factionName || '') + '</div>' +
           '<div class="sub">' + esc(String(r.title || '').replace(/^\d+년 · /, '')) + ' — ' + r.year + '년 ' + r.month +
-          '월 통일 · ' + r.months + '개월 · 성 ' + (r.cities || 0) + ' · 장수 ' + (r.officers || 0) + '</div></div></div>';
+          '월 통일 · ' + r.months + '개월 · 성 ' + (r.cities || 0) + ' · 장수 ' + (r.officers || 0) + '</div>' +
+          (r.joint && r.joint.length ? '<div class="gjoint">🤝 공동 통일 — ' + esc(r.joint.join(' · ')) + '</div>' : '') +
+          (glen ? '<button class="btn mini gold gchron" data-gchron="' + i + '">📜 연대기 ' + glen + '장 보기</button>' : '') +
+          '</div></div>';
       });
     }
     openModal('명예의 전당', h, [{ label: '닫기' }], true);
+    /* 78차 — 세력 연대기 요약도 명예의 전당에서 다시 본다 */
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-gchron]'), function (b) {
+      b.onclick = function () {
+        var idx = parseInt(b.getAttribute('data-gchron'), 10);
+        var rec = list.length ? list.slice().reverse()[idx] : null;
+        if (rec) showGloryChronicle(rec);
+      };
+    });
+  }
+  function showGloryChronicle(rec) {
+    var h = '<div class="sub" style="margin-bottom:8px;font-size:11px;color:#cbbd9a;line-height:1.6">' +
+      esc(rec.ruler || '') + ' · ' + esc(rec.factionName || '') + ' — ' + rec.year + '년 ' + rec.month + '월 통일 · ' + rec.months + '개월' +
+      (rec.joint && rec.joint.length ? '<br>🤝 공동 통일 — ' + esc(rec.joint.join(' · ')) : '') + '</div>' +
+      '<div class="endchron" id="glory-chron">' + chronListHtml(rec.chronicle || []) + '</div>';
+    openModal('📜 세력 연대기 — ' + (rec.factionName || ''), h, [
+      { label: '← 명예의 전당', close: false, onClick: function () { openGlory(); } },
+      { label: '닫기' }
+    ], true);
   }
 
 
@@ -1354,6 +1376,8 @@
 
   function beginGame() {
     mpEndedShown = null;
+    /* 78차 — 세력 연대기: 사람 군주(fid)마다 거병 기록이 없으면 넣는다 (멀티플레이 포함) */
+    if (st && SG3Engine.ensureChronicleStart) SG3Engine.ensureChronicleStart(st);
     $('start').classList.add('hidden');
     $('topbar').classList.remove('hidden');
     $('panel').classList.remove('hidden');
@@ -1642,6 +1666,8 @@
       html.classList.toggle('is-wide', wide);
       html.setAttribute('data-rot', rot ? '1' : '0');
       html.setAttribute('data-pc', pc ? '1' : '0');
+      /* 78차 — 90도 CSS 회전 가로 모드 표식(body.ls-rot) — 회전 전용 CSS가 함께 걸린다 */
+      if (document.body && document.body.classList) document.body.classList.toggle('ls-rot', !!rot);
     }
     var app = $('app');
     if (app) {
@@ -7695,6 +7721,166 @@
     return out;
   }
 
+  /* ============================================================
+     78차 — 세력 연대기 · 올라가는 스태프롤 (엔딩 크레딧 개편)
+     ============================================================ */
+  var CHRON_META = {
+    start: { ic: '🚩', cls: 'start' },
+    capture: { ic: '⚔️', cls: 'capture' },
+    battle: { ic: '🗡️', cls: 'battle' },
+    recruit: { ic: '🤝', cls: 'recruit' },
+    title: { ic: '🏛️', cls: 'title' },
+    emperor: { ic: '👑', cls: 'emperor' },
+    ally: { ic: '🛡️', cls: 'ally' },
+    unify: { ic: '🏆', cls: 'unify' }
+  };
+  function chronItems(fid) {
+    if (!st || !SG3Engine.chronicleOf) return [];
+    var list = SG3Engine.chronicleOf(st, fid || st.playerFaction);
+    return Object.prototype.toString.call(list) === '[object Array]' ? list : [];
+  }
+  function chronListHtml(list) {
+    if (!list || !list.length) {
+      return '<div class="empty">아직 기록된 세력 연대기가 없습니다.<br>다음 천하통일에서는 거병부터 통일까지의 발자취가 이곳에 남습니다.</div>';
+    }
+    var h = '<div class="chronlist">';
+    list.forEach(function (e) {
+      if (!e) return;
+      var m = CHRON_META[e.kind] || { ic: '·', cls: 'etc' };
+      h += '<div class="chrow k-' + esc(m.cls) + '" data-kind="' + esc(e.kind || '') + '">' +
+        '<span class="chico" aria-hidden="true">' + m.ic + '</span>' +
+        '<span class="chym">' + esc(e.ym || '') + '</span>' +
+        '<span class="chtx">' + esc(e.text || '') + '</span></div>';
+    });
+    h += '</div>';
+    return h;
+  }
+  /* 같이하기 — 참여한 사람 군주들의 공동 통일 이름 (솔로는 []) */
+  function endingJointNames() {
+    if (!st || !st.mp || !st.mp.on || !SG3Engine.humanFactions) return [];
+    var hfs = SG3Engine.humanFactions(st);
+    if (!hfs || hfs.length < 2) return [];
+    return hfs.map(function (fid) {
+      var ff = st.factions[fid] || {};
+      return (ff.name || '') + '군(' + (ff.ruler || '') + ')';
+    });
+  }
+  function endingRollInner(f, sc, gens, chron, offNames, nOff, months) {
+    var h = '';
+    h += '<div class="rtitle">『삼국지 : 패자의 길』</div>';
+    h += '<div class="rbig">天下統一</div>';
+    h += '<div class="rsub">' + esc(f.name || '') + '군 · ' + esc(f.ruler || '') + '</div>';
+    h += '<div class="rsub2">' + esc(sc.title || '') + ' · ' + months + '개월의 대장정 · ' + st.year + '년 ' + st.month + '월</div>';
+    h += '<div class="rsep">◆ ◆ ◆</div>';
+    if (chron && chron.length) {
+      h += '<div class="rsec">세력 연대기</div>';
+      chron.forEach(function (e) {
+        h += '<div class="rline"><span class="rym">' + esc(e.ym || '') + '</span> ' + esc(e.text || '') + '</div>';
+      });
+      h += '<div class="rsep">◆ ◆ ◆</div>';
+    }
+    if (gens && gens.length) {
+      h += '<div class="rsec">대표 명장</div>';
+      gens.forEach(function (n) {
+        var b = SG3.OFF[n] || {};
+        h += '<div class="rline big">' + esc(n) + '</div>' +
+          '<div class="rsub2">무력 ' + (b.force || 0) + ' · 지력 ' + (b.intel || 0) + ' · 정치 ' + (b.pol || 0) + ' · 매력 ' + (b.charm || 0) + '</div>';
+      });
+      h += '<div class="rsep">◆ ◆ ◆</div>';
+    }
+    if (offNames && offNames.length) {
+      h += '<div class="rsec">휘하 장수 ' + nOff + '명</div>';
+      h += '<div class="rnames">' + offNames.map(function (n) { return esc(n); }).join(' · ') + '</div>';
+      h += '<div class="rsep">◆ ◆ ◆</div>';
+    }
+    h += '<div class="rsec">제작</div>';
+    h += '<div class="rcred">' +
+      '<div>기획 · 총괄 — 김준철</div>' +
+      '<div>개발 · 아트 · 사운드 — 괴단</div>' +
+      '<div>기반 — 90년대 고전 삼국지 3 오마주</div>' +
+      '<div>46성 · 600명</div></div>';
+    h += '<div class="rsep">◆ ◆ ◆</div>';
+    h += '<div class="rfin">천하통일을 축하합니다</div>';
+    h += '<div class="rfin big">終</div>';
+    return h;
+  }
+  /* 스태프롤 조작 — [스태프롤 보기] [일시정지] [다시 재생] · UI.endingRoll로 상태를 읽는다 */
+  var endingRollApi = {
+    active: null,
+    state: function () {
+      var a = endingRollApi.active;
+      return a ? { started: a.state.started, paused: a.state.paused, done: a.state.done } : null;
+    },
+    play: function () { if (endingRollApi.active) endingRollApi.active.play(); },
+    pause: function () { if (endingRollApi.active) endingRollApi.active.pause(); },
+    resume: function () { if (endingRollApi.active) endingRollApi.active.resume(); },
+    replay: function () { if (endingRollApi.active) endingRollApi.active.replay(); }
+  };
+  function cssVar(el, k, v) {
+    if (!el || !el.style) return;
+    if (typeof el.style.setProperty === 'function') el.style.setProperty(k, v);
+    else el.style[k] = v;
+  }
+  function wireEndingRoll() {
+    var view = $('end-roll-view'), track = $('end-roll-track');
+    if (!view || !track) { endingRollApi.active = null; return; }
+    var playBtn = $('end-roll-play'), pauseBtn = $('end-roll-pause'), replayBtn = $('end-roll-replay');
+    var state = { started: false, paused: false, done: false };
+    function measure() {
+      var vh = view.clientHeight || 240;
+      var th = track.scrollHeight || track.offsetHeight || 800;
+      cssVar(track, '--rollh', vh + 'px');
+      cssVar(track, '--rollend', (-th) + 'px');
+      var dur = Math.max(14, Math.round(th / 30));
+      cssVar(track, '--rolldur', dur + 's');
+    }
+    function reset() {
+      track.classList.remove('run', 'paused');
+      void track.offsetWidth;
+      state.started = false; state.paused = false; state.done = false;
+      view.classList.remove('playing', 'paused', 'done');
+    }
+    function start() {
+      measure();
+      reset();
+      state.started = true;
+      track.classList.add('run');
+      view.classList.add('playing');
+    }
+    function pauseIt() {
+      if (!state.started || state.done || state.paused) return;
+      state.paused = true;
+      track.classList.add('paused');
+      view.classList.remove('playing');
+      view.classList.add('paused');
+    }
+    function resumeIt() {
+      if (!state.started || state.done || !state.paused) return;
+      state.paused = false;
+      track.classList.remove('paused');
+      view.classList.add('playing');
+      view.classList.remove('paused');
+    }
+    function playIt() {
+      if (!state.started || state.done) {
+        start();
+        try { if (typeof view.scrollIntoView === 'function') view.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 무시 */ }
+      } else if (state.paused) resumeIt();
+    }
+    function replayIt() { start(); }
+    if (playBtn) playBtn.onclick = function () { playIt(); };
+    if (pauseBtn) pauseBtn.onclick = function () { pauseIt(); };
+    if (replayBtn) replayBtn.onclick = function () { replayIt(); };
+    if (typeof track.addEventListener === 'function') {
+      track.addEventListener('animationend', function () {
+        state.done = true;
+        view.classList.remove('playing');
+        view.classList.add('done');
+      });
+    }
+    endingRollApi.active = { view: view, track: track, state: state, start: start, pause: pauseIt, resume: resumeIt, replay: replayIt, play: playIt, measure: measure };
+  }
+
   function showEnding() {
     var f = st.factions[st.playerFaction] || {};
     var sc = SG3.scenario(st.scenario) || {};
@@ -7702,13 +7888,20 @@
     var gens = endGenerals(5);
     var cities = SG3Engine.citiesOf(st, st.playerFaction).length;
     var nOff = 0;
+    var offNames = [];
     Object.keys(st.officers).forEach(function (n) {
       var o = st.officers[n];
-      if (o && o.status === 'active' && o.faction === st.playerFaction) nOff++;
+      if (o && o.status === 'active' && o.faction === st.playerFaction) { nOff++; offNames.push(n); }
+    });
+    offNames.sort(function (a, c) {
+      var A = SG3.OFF[a] || {}, C = SG3.OFF[c] || {};
+      return ((C.force || 0) + (C.intel || 0) + (C.pol || 0)) - ((A.force || 0) + (A.intel || 0) + (A.pol || 0));
     });
     var pr = (st.stats && st.stats.captured) || 0;
     var battles = (st.stats && st.stats.battles) || 0;
     var wins = (st.stats && st.stats.wins) || 0;
+    var chron = chronItems(st.playerFaction);
+    var joint = endingJointNames();
     bgmTheme('victory');
     sfx('win');
     var h = '<div class="artbar">' + SG3Portrait.art('win') + '</div>';
@@ -7737,10 +7930,27 @@
       '이 천하는 한 사람의 것이 아니라, 함께 싸운 이들의 것이다.' +
       '<i>「天下大勢 分久必合」 — 나뉜 지 오래면 반드시 하나가 된다.</i>' +
       '</div></div>';
+    /* ① 세력 연대기 — 거병부터 천하통일까지의 타임라인 */
+    h += '<div class="endchron" id="end-chron">' +
+      '<div class="endsec"><span>📜 세력 연대기</span><span class="endsecsub">거병에서 천하통일까지 · ' + chron.length + '장</span></div>' +
+      (joint.length ? '<div class="endjoint">🤝 공동 천하통일 — ' + esc(joint.join(' · ')) + '</div>' : '') +
+      chronListHtml(chron) + '</div>';
+    /* ② 올라가는 스태프롤 — 원작 삼국지 3 스타일의 자동 스크롤 크레딧 */
+    h += '<div class="endcred" id="end-cred">' +
+      '<div class="endsec"><span>🎬 스태프롤</span><span class="endsecsub">아래에서 위로 흐르는 고전 크레딧</span></div>' +
+      '<div class="rollview" id="end-roll-view"><div class="rolltrack" id="end-roll-track">' +
+      endingRollInner(f, sc, gens, chron, offNames, nOff, months) +
+      '</div></div>' +
+      '<div class="rollctl">' +
+      '<button class="btn mini primary" id="end-roll-play">▶ 스태프롤 보기</button>' +
+      '<button class="btn mini" id="end-roll-pause">⏸ 일시정지</button>' +
+      '<button class="btn mini" id="end-roll-replay">↻ 다시 재생</button>' +
+      '</div></div>';
     openModal('천하통일 — 엔딩', h, [
       { label: '명예의 전당', onClick: function () { setTimeout(function () { openGlory(); }, 0); } },
       { label: '확인', cls: 'primary' }
     ], true);
+    wireEndingRoll();
   }
 
   function showNotices() {
@@ -8603,6 +8813,7 @@
     /* 큰 연출 창 · 천하통일 엔딩 */
     flash: flashEvent,
     ending: showEnding,
+    endingRoll: endingRollApi,
     battleResult: showBattleResult,
     /* 지도 길목 이동 연출 (51차 — 테스트·디버깅용) */
     mapFx: {

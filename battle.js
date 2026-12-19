@@ -2722,6 +2722,10 @@ var SG3Battle = (function () {
       defectors: b.units.filter(function (u) { return u.turned && !u.reinforce; }).map(function (u) { return u.officer; }).filter(Boolean),
       reason: r.reason,
       rulerFate: b.rulerFate || null,
+      /* 78차 — 세력 연대기: 일기토 승리 · 전투 규모 */
+      duel: b.duel || null,
+      atkStart: Math.round(atkStartMain),
+      defStart: Math.round(defStartMain),
       /* 지참 물자 정산 (51차) */
       supply: b.supply ? {
         carried: !!b.supply.carried,

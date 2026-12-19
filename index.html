@@ -4,11 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>삼국지 : 패자의 길</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%230b1018'/%3E%3Crect%20x='4.5'%20y='4.5'%20width='55'%20height='55'%20rx='11'%20fill='none'%20stroke='%23c9a24b'%20stroke-width='3'/%3E%3Crect%20x='15'%20y='15'%20width='34'%20height='8'%20rx='3'%20fill='%23f0d48a'/%3E%3Crect%20x='20'%20y='28'%20width='24'%20height='8'%20rx='3'%20fill='%23f0d48a'/%3E%3Crect%20x='13'%20y='41'%20width='38'%20height='8'%20rx='3'%20fill='%23f0d48a'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1322">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="90년대 고전 턴제 전략 · 46성 600명 천하통일 — 삼국지 : 패자의 길">
 <meta name="application-name" content="삼국지 : 패자의 길">
 <meta name="apple-mobile-web-app-title" content="삼국지 : 패자의 길">
-<meta name="theme-color" content="#0b1018">
 <meta property="og:title" content="삼국지 : 패자의 길">
 <meta property="og:description" content="90년대 고전 턴제 전략 · 46성 600명 천하통일">
 <style>
@@ -996,6 +1000,64 @@ html.is-wide .duelstage .dsd .porimg.lg{width:60px;height:60px}html.is-wide .fla
 .endpoem{margin-top:8px;font-size:11.5px;line-height:1.9;color:#cfc3a6;animation:endfade 3s 1.1s ease-out both}
 .endpoem i{display:block;color:#9a917d;font-size:10.5px;margin-top:4px}
 @keyframes endfade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* ── 78차 : 세력 연대기 타임라인 · 올라가는 스태프롤 ── */
+.endchron{margin-top:14px;text-align:left}
+.endcred{margin-top:14px;text-align:left}
+.endsec{font-family:var(--f-title);font-size:14.5px;color:#f0d48a;letter-spacing:.8px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;
+  padding:0 2px 6px;border-bottom:1px solid rgba(201,162,75,.32);margin-bottom:8px;border-radius:4px 4px 0 0;
+  background:linear-gradient(90deg,rgba(201,162,75,.14),rgba(201,162,75,0) 72%)}
+.endsecsub{font-family:inherit;font-size:10px;color:#9a917d;letter-spacing:0;font-weight:400}
+.endjoint{margin:0 0 8px;padding:6px 9px;border-radius:8px;border:1px solid rgba(201,162,75,.35);
+  background:linear-gradient(180deg,rgba(201,162,75,.14),rgba(201,162,75,.04));font-size:11px;color:#ffe6a6;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+.chronlist{position:relative;padding-left:16px}
+.chronlist::before{content:'';position:absolute;left:5px;top:5px;bottom:5px;width:2px;border-radius:2px;
+  background:linear-gradient(180deg,#f0d48a,#8a6a2a 60%,rgba(90,66,18,.2))}
+.chrow{position:relative;display:flex;gap:7px;align-items:flex-start;padding:5px 2px 5px 0;
+  border-bottom:1px dashed rgba(201,162,75,.14);font-size:11.5px;line-height:1.55}
+.chrow:last-child{border-bottom:none}
+.chrow .chico{flex:0 0 auto;width:17px;text-align:center;font-size:11px;line-height:1.55}
+.chrow .chym{flex:0 0 auto;min-width:58px;font-family:var(--f-num);font-size:10px;color:#c9a24b;padding-top:1px;white-space:nowrap}
+.chrow .chtx{flex:1;min-width:0;color:#e2d7bd;word-break:keep-all;overflow-wrap:anywhere}
+.chrow.k-start .chtx{color:#ffe6a6}
+.chrow.k-unify .chtx{color:#ffe6a6;text-shadow:0 0 10px rgba(240,200,110,.35)}
+.chrow.k-title .chtx,.chrow.k-emperor .chtx{color:#f4de9e}
+.chrow.k-ally .chtx{color:#bad7e8}
+.chrow.k-capture .chtx{color:#e8dcc0}
+.rollview{position:relative;height:240px;overflow:hidden;border:1px solid rgba(201,162,75,.55);border-radius:10px;
+  background:radial-gradient(ellipse at 50% 38%,#13294f 0%,#0a1730 52%,#050b16 100%);
+  box-shadow:inset 0 0 26px rgba(0,0,0,.7),0 0 0 1px rgba(8,17,31,.9)}
+.rollview::before,.rollview::after{content:'';position:absolute;left:0;right:0;height:36px;z-index:2;pointer-events:none}
+.rollview::before{top:0;background:linear-gradient(180deg,#050b16 10%,rgba(5,11,22,0))}
+.rollview::after{bottom:0;background:linear-gradient(0deg,#050b16 10%,rgba(5,11,22,0))}
+.rolltrack{position:absolute;left:0;right:0;top:0;padding:0 14px;text-align:center;
+  transform:translateY(var(--rollh,240px));will-change:transform}
+.rolltrack.run{animation:endrollup var(--rolldur,30s) linear forwards}
+.rolltrack.paused{animation-play-state:paused}
+@keyframes endrollup{
+  from{transform:translateY(var(--rollh,240px))}
+  to{transform:translateY(var(--rollend,-1200px))}
+}
+.rolltrack .rtitle{font-family:var(--f-title);font-size:19px;color:#f0d48a;letter-spacing:1px;padding-top:10px;text-shadow:0 0 12px rgba(240,190,110,.4)}
+.rolltrack .rbig{font-family:var(--f-title);font-size:27px;color:#ffe6a6;letter-spacing:5px;margin:8px 0 2px;text-shadow:0 0 14px rgba(240,190,110,.45)}
+.rolltrack .rsub{font-family:var(--f-title);font-size:14px;color:#f4ead2;margin-top:4px}
+.rolltrack .rsub2{font-size:10.5px;color:#9a917d;line-height:1.6;margin:2px 0}
+.rolltrack .rsep{font-size:8px;color:#8a6a2a;letter-spacing:4px;margin:12px 0 4px}
+.rolltrack .rsec{font-family:var(--f-title);font-size:14px;color:#f0d48a;letter-spacing:2px;margin:10px 0 5px;padding-bottom:3px;border-bottom:1px solid rgba(201,162,75,.3)}
+.rolltrack .rline{font-size:11.5px;color:#d8cdb4;line-height:1.75;margin:1px 0;word-break:keep-all;overflow-wrap:anywhere}
+.rolltrack .rline .rym{font-family:var(--f-num);font-size:9.5px;color:#c9a24b;margin-right:4px;white-space:nowrap}
+.rolltrack .rline.big{font-family:var(--f-title);font-size:15px;color:#f6ecd3;margin-top:5px}
+.rolltrack .rnames{font-size:10.5px;color:#c2b697;line-height:1.9;word-break:keep-all;overflow-wrap:anywhere}
+.rolltrack .rcred div{font-size:12px;color:#e4d9bf;line-height:2;letter-spacing:.4px}
+.rolltrack .rfin{font-family:var(--f-title);font-size:14px;color:#f0d48a;margin-top:14px;letter-spacing:1px}
+.rolltrack .rfin.big{font-size:28px;letter-spacing:2px;margin-bottom:16px;color:#ffe6a6}
+.rollctl{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+.rollctl .btn.mini{min-width:0;flex:1 1 auto;max-width:170px;text-align:center;white-space:nowrap}
+.rollctl .btn.mini.primary{border-color:var(--gold-dim);color:#ffe6a6;background:linear-gradient(180deg,#3a4f86,#1b2a4f)}
+.rollview.done{border-color:#f0d48a}
+html.is-wide .rollview{height:170px}
+html[data-rot="1"] .rollview{height:150px}
+.gjoint{font-size:10.5px;color:#e8d8b0;margin-top:3px;line-height:1.55}
+button.gchron{margin-top:5px}
 #battle .side{grid-area:side;display:flex;gap:6px;padding:6px 10px;font-size:11px}
 #battle .side .box{flex:1;border:1px solid var(--line);border-radius:8px;padding:4px 7px;background:rgba(255,255,255,.03)}
 #battle .side .box.on{border-color:var(--gold);background:rgba(201,162,75,.12)}
@@ -1481,8 +1543,34 @@ html.is-wide #panel{
   box-shadow:-8px 0 24px rgba(0,0,0,.5);
 }
 html.is-wide #panel .bar{display:none}
-html.is-wide #panel .body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 0 2px;
+html.is-wide #panel .body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 0 12px;
   touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+/* 78차 — 가로 패널(특히 회전 가로)에서 결과 카드가 좁아 글자가 한 글자씩 세로로 꺾이고
+   카드가 화면 밖으로 길게 늘어지던 문제 수정: 삽화·초상은 작게 한 줄로 묶고 결과 글은 카드 전체 너비를 쓴다 */
+html.is-wide .rescard{flex-wrap:wrap;align-items:center;gap:4px 7px;padding:4px 0 0}
+html.is-wide .rescard .resart{flex:0 0 62px;border-radius:6px;overflow:hidden}
+html.is-wide .rescard .resart svg,html.is-wide .rescard .resart img{width:62px;height:38px}
+html.is-wide .rescard .respor{padding:0 0 0 2px}
+html.is-wide .rescard .respor .porimg{width:36px;height:36px;border-radius:6px}
+html.is-wide .rescard .restxt{flex:1 1 100%;min-width:0;padding:4px 2px 6px;font-size:11px;line-height:1.5;overflow-wrap:anywhere;word-break:keep-all}
+html.is-wide .rescard .restxt .rs-head{font-size:12px;line-height:1.45}
+/* 78차 — 가로 패널 상태창(.wstat)이 좁은 회전 가로에서 위임·참모 글씨를 4px로 짜부렀던 문제 수정:
+   깃발·초상·메뉴를 줄이고 값(.v)에 폭을 넓게 내준다 */
+html.is-wide .wstat{gap:5px;padding:6px 9px 5px}
+html.is-wide .wstat .wflag{width:14px;height:22px}
+html.is-wide .wstat .wpor{width:54px;height:54px;border-radius:7px;border-width:1.5px}
+html.is-wide .wstat .wrows{gap:2px}
+html.is-wide .wstat .wrow{padding:1.5px 4px;gap:4px;font-size:11px}
+html.is-wide .wstat .wrow .k{flex:0 0 25px;font-size:9.5px;letter-spacing:.2px}
+html.is-wide .wstat .wmenu{width:20px;height:20px;font-size:10px}
+html.is-wide .wstat .wtap{font-size:10px}
+/* 회전 가로(body.ls-rot · html[data-rot="1"]) — 패널 본문이 버튼 자리(36px)와 아래 여백을 비워도
+   모든 글씨·결과 박스가 잘림 없이 스크롤된다 */
+html.is-wide[data-rot="1"] #panel .body{padding-right:36px;padding-bottom:12px}
+html.is-wide[data-rot="1"] .rescard{min-width:0;max-width:100%}
+html.is-wide[data-rot="1"] .rescard .restxt{max-width:100%}
+body.ls-rot #panel .body{padding-right:36px;padding-bottom:12px}
+body.ls-rot .rescard{min-width:0;max-width:100%}
 /* 가로모드 — 창이 화면을 거의 다 쓰고, 삽화 배너는 낮춰 장수 목록이 여러 명 보이게 */
 html.is-wide #modal{max-height:92vh}
 html.is-wide .artbar img{max-height:76px}
@@ -2830,5 +2918,14 @@ html.is-wide #mpbanner.lock{border-color:rgba(220,120,90,.65)}
 <script src="portrait.js"></script>
 <script src="mp.js"></script>
 <script src="ui.js"></script>
+
+<!-- 78차 — PWA: 서비스 워커 등록 (http/https 에서만 조용히 — file:// 테스트에서는 아무 일도 하지 않는다) -->
+<script>
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', function () {
+    try { navigator.serviceWorker.register('sw.js').catch(function () { /* 조용히 무시 */ }); } catch (e) { /* 무시 */ }
+  });
+}
+</script>
 </body>
 </html>
