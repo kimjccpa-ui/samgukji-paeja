@@ -612,6 +612,27 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
 .cfitem .del{flex:0 0 auto;padding:4px 8px;border-radius:7px;border:1px solid rgba(200,90,60,.5);
   background:rgba(168,70,47,.16);color:#ffc0a8;font-size:10.5px}
 .cfitem .del.armed{background:rgba(200,60,40,.5);color:#fff}
+/* 85차 — 신무장 초상화 고르기 (남·여 유화풍 10종 썸네일 + 내 그림 업로드) */
+.cfporhint{color:#9a917d;font-weight:400;margin-left:4px}
+.cfporgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.cfpor{position:relative;display:block;width:100%;aspect-ratio:4/5;padding:0;border-radius:8px;overflow:hidden;
+  border:1px solid rgba(201,162,75,.25);background:#0b1018;cursor:pointer;line-height:0}
+.cfpor .por-spr{width:100%;height:100%}
+.cfpor.on{border:2px solid #e7c15c;box-shadow:0 0 0 2px rgba(231,193,92,.30),0 0 12px rgba(231,193,92,.35)}
+.cfpor.on::after{content:'✓';position:absolute;right:3px;top:3px;width:15px;height:15px;border-radius:50%;
+  background:#e7c15c;color:#191307;font-size:10px;font-weight:700;line-height:15px;text-align:center;font-family:inherit}
+.cfporup{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.cfupbtn{padding:8px 12px;border-radius:8px;border:1px dashed rgba(201,162,75,.55);background:rgba(201,162,75,.10);
+  color:#f0d48a;font-size:12px;font-family:inherit}
+.cfupthumb{position:relative;display:block;width:46px;aspect-ratio:4/5;padding:0;border-radius:8px;overflow:hidden;
+  border:1px solid rgba(201,162,75,.35);background:#0b1018;line-height:0}
+.cfupthumb img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 10%}
+.cfupthumb.on{border:2px solid #e7c15c;box-shadow:0 0 0 2px rgba(231,193,92,.30)}
+.cfupdel{padding:5px 8px;border-radius:7px;border:1px solid rgba(200,90,60,.5);background:rgba(168,70,47,.16);
+  color:#ffc0a8;font-size:10.5px;font-family:inherit}
+.cfuphint{font-size:10.5px;color:#9a917d;line-height:1.5}
+/* 폰 세로 좁은 화면에서도 썸네일 5열이 깨지지 않게 */
+@media (max-width:380px){.cfporgrid{gap:4px}}
 
 /* ── 토스트 ── */
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:90;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;width:92%;max-width:460px}

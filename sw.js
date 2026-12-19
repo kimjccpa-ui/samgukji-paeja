@@ -3,13 +3,14 @@
      다음 방문에 곧바로 최신 파일을 받는다(네트워크 실패 시 캐시로 오프라인 동작).
    · 이미지(png/webp/jpg/svg/ico) · 폰트(woff/woff2) · 음원(mp3) : 캐시 우선 — 한 번 받은 자원은 캐시에서.
    · 그 밖의 요청 : 네트워크 우선, 실패 시 캐시. */
-var CACHE_NAME = 'samgukji-paeja-v84';
+var CACHE_NAME = 'samgukji-paeja-v85';
 var CORE = [
   './', './index.html', './manifest.webmanifest',
   './data.js', './territory.js', './engine.js', './battle.js', './bgm.js', './portrait.js', './mp.js', './ui.js',
   './icon-192.png', './icon-512.png',
   /* 83차 M7 — 첫 진입·오프라인에 꼭 필요한 에셋: 시작 화면 그림 · 지도 그림 · 대표 BGM 1곡 · 도트 숫자 폰트 */
   './start_bg.webp', './start_bg_tall.webp', './map_terrain.webp', './bgm_small.mp3',
+  './sprites_custom.webp',
   './Galmuri11-Digits.woff2', './Galmuri11-Digits.woff'
 ];
 

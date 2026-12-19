@@ -689,7 +689,9 @@
   function newDraft() {
     return { name: '', birth: 175, sex: 'm', trait: '통솔',
       force: 60, intel: 60, pol: 60, charm: 60, land: 60, water: 60,
-      city: '허창', mode: 'faction' };
+      city: '허창', mode: 'faction',
+      /* 85차 — 고른 유화 초상화(custom_m1~10 · custom_f1~10) 또는 직접 올린 그림('upload') */
+      porId: 'custom_m1', uploadData: null };
   }
   function draftTotal(d) {
     var t = 0;
@@ -1270,19 +1272,23 @@
     var el = $('start');
     if (!cdraft) cdraft = newDraft();
     var d = cdraft;
+    normalizePor(d);
     var list = SG3Engine.customs();
     var total = draftTotal(d);
     var h = startTop('← 이전');
     h += '<div class="stpage">';
     h += '<div class="brand sm"><div class="cn">신무장 생성</div><div class="en">CREATE OFFICER</div></div>';
     h += '<div class="cfbody">';
-    h += '<div class="face"><div class="porimg lg" id="cf-face">' + SG3Portrait.portrait(d.name || '무명', { size: 92 }) + '</div></div>';
+    h += '<div class="face"><div class="porimg lg" id="cf-face">' + SG3Portrait.draftPortrait(d.porId, d.porId === 'upload' ? d.uploadData : '', { size: 92 }) + '</div></div>';
     h += '<div class="form">';
     h += '<div class="cfrow"><span class="lb">이름</span><input class="cftext" id="cf-name" type="text" maxlength="8" value="' + esc(d.name) + '" placeholder="예: 조운"></div>';
     h += '<div class="cfrow"><span class="lb">출생</span><input class="cfnum" id="cf-birth" type="number" value="' + d.birth + '">' +
       '<span style="font-size:10.5px;color:#9a917d">년생 · 만 15세부터 등장</span></div>';
     h += '<div class="cfrow"><span class="lb">성별</span>' + chipHtml('data-sex', [{ v: 'm', t: '남' }, { v: 'f', t: '여' }], d.sex) + '</div>';
     h += '</div></div>';
+    /* 85차 — 성별에 맞는 유화풍 초상화 10종 썸네일 + 직접 그림 업로드 */
+    h += '<div class="cfsec" id="cf-porsec">' + porSecTitle(d) + '</div>';
+    h += '<div id="cf-porbox">' + porSectionHtml(d) + '</div>';
     h += '<div class="cfsec">특기</div><div class="cfchips">';
     Object.keys(SG3.TRAITS).forEach(function (k) {
       h += '<button class="cfchip' + (d.trait === k ? ' on' : '') + '" data-trait="' + esc(k) + '">' + esc(k) + '</button>';
@@ -1320,7 +1326,7 @@
       h += '</div>';
     }
     h += '<div style="text-align:center;font-size:10.5px;color:#8b8574;margin-top:14px;line-height:1.6">' +
-      '만든 장수는 새로하기로 판을 열 때 고른 성에 나타납니다<br>초상화는 이름으로 그려지고, 얼굴이 늘 같습니다</div>';
+      '만든 장수는 새로하기로 판을 열 때 고른 성에 나타납니다<br>고른 유화 초상화(또는 올린 그림)가 성·목록·전투·일기토 모든 화면에 그려집니다</div>';
     h += '</div>';
     el.innerHTML = h;
     wireStartTop();
@@ -1371,7 +1377,79 @@
   function updateDraftFace() {
     var f = $('cf-face');
     if (!f) return;
-    f.innerHTML = SG3Portrait.portrait(cdraft.name || '무명', { size: 92 });
+    f.innerHTML = SG3Portrait.draftPortrait(cdraft.porId, cdraft.porId === 'upload' ? cdraft.uploadData : '', { size: 92 });
+  }
+  /* ---------- 85차 — 신무장 초상화 고르기 (성별 10종 · 내 그림 업로드) ---------- */
+  function normalizePor(d) {
+    if (!d) return;
+    if (d.porId === 'upload' && d.uploadData && /^data:image\//.test(String(d.uploadData))) return;
+    var want = d.sex === 'f' ? 'f' : 'm';
+    if (!SG3Portrait.isGalleryId(d.porId) || String(d.porId).charAt(7) !== want) {
+      d.porId = SG3Portrait.customDefault(want);
+    }
+  }
+  function porSecTitle(d) {
+    return '초상화 — ' + (d.sex === 'f' ? '여성' : '남성') + ' 유화풍 10종 중 선택 <span class="cfporhint">또는 내 그림 업로드</span>';
+  }
+  function porSectionHtml(d) {
+    var ids = SG3Portrait.customGallery(d.sex);
+    var h = '<div class="cfporgrid" id="cf-porgrid">';
+    ids.forEach(function (id, i) {
+      h += '<button type="button" class="cfpor' + (d.porId === id ? ' on' : '') + '" data-porid="' + id +
+        '" aria-label="초상화 ' + (i + 1) + '번">' + SG3Portrait.galleryThumb(id) + '</button>';
+    });
+    h += '</div><div class="cfporup">';
+    h += '<button type="button" class="cfupbtn" id="cf-upload-btn">📁 내 그림 업로드</button>';
+    h += '<input type="file" id="cf-file" accept="image/*" style="display:none">';
+    if (d.uploadData) {
+      h += '<button type="button" class="cfupthumb' + (d.porId === 'upload' ? ' on' : '') + '" data-porid="upload" aria-label="내가 올린 그림">' +
+        SG3Portrait.draftPortrait('upload', d.uploadData) + '</button>';
+      h += '<button type="button" class="cfupdel" id="cf-upload-del">올린 그림 빼기</button>';
+    } else {
+      h += '<span class="cfuphint">폰·PC의 사진을 4:5 초상화로 잘라 넣습니다</span>';
+    }
+    h += '</div>';
+    return h;
+  }
+  function wirePor() {
+    var el = $('start');
+    Array.prototype.forEach.call(el.querySelectorAll('[data-porid]'), function (x) {
+      x.onclick = function () {
+        if (!cdraft) return;
+        var id = x.getAttribute('data-porid');
+        if (id === 'upload') { if (!cdraft.uploadData) return; cdraft.porId = 'upload'; }
+        else cdraft.porId = id;
+        refreshPorUI();
+      };
+    });
+    var ub = $('cf-upload-btn'), fi = $('cf-file');
+    if (ub && fi) ub.onclick = function () { try { fi.click(); } catch (e) { /* 무시 */ } };
+    if (fi) fi.onchange = function () {
+      var f = fi.files && fi.files[0];
+      if (!f) return;
+      SG3Portrait.prepareUpload(f, function (err, data) {
+        if (err) { toast(err); return; }
+        cdraft.porId = 'upload'; cdraft.uploadData = data;
+        refreshPorUI();
+        toast('내 그림을 초상화로 넣었습니다.');
+      });
+    };
+    var del = $('cf-upload-del');
+    if (del) del.onclick = function () {
+      if (!cdraft) return;
+      cdraft.uploadData = null;
+      if (cdraft.porId === 'upload') cdraft.porId = SG3Portrait.customDefault(cdraft.sex);
+      refreshPorUI();
+    };
+  }
+  function refreshPorUI() {
+    if (!cdraft) return;
+    normalizePor(cdraft);
+    var sec = $('cf-porsec'), box = $('cf-porbox');
+    if (sec) sec.innerHTML = porSecTitle(cdraft);
+    if (box) box.innerHTML = porSectionHtml(cdraft);
+    wirePor();
+    updateDraftFace();
   }
   function customProblem(d) {
     if (!d.name) return '이름을 입력하세요.';
@@ -1398,7 +1476,16 @@
     var c = $('cf-city');
     if (c) c.onchange = function () { if (c.value) cdraft.city = c.value; };
     Array.prototype.forEach.call(el.querySelectorAll('[data-sex]'), function (x) {
-      x.onclick = function () { cdraft.sex = x.getAttribute('data-sex'); markChips('data-sex', cdraft.sex, el); updateDraftFace(); };
+      x.onclick = function () {
+        var ns = x.getAttribute('data-sex');
+        if (cdraft.sex !== ns) {
+          cdraft.sex = ns;
+          /* 성별을 바꾸면 그 성별의 기본 유화 초상화로 — 올린 그림은 그대로 둔다 */
+          if (cdraft.porId !== 'upload') cdraft.porId = SG3Portrait.customDefault(ns);
+        }
+        markChips('data-sex', cdraft.sex, el);
+        refreshPorUI();
+      };
     });
     Array.prototype.forEach.call(el.querySelectorAll('[data-mode]'), function (x) {
       x.onclick = function () { cdraft.mode = x.getAttribute('data-mode'); markChips('data-mode', cdraft.mode, el); };
@@ -1444,19 +1531,29 @@
     var save = $('cf-save');
     if (save) save.onclick = function () {
       var d = readDraft();
+      normalizePor(d);
       var msg = customProblem(d);
       if (msg) { toast(msg); return; }
       var r = SG3Engine.addCustom({
         name: d.name, birth: d.birth, sex: d.sex, trait: d.trait,
         force: d.force, intel: d.intel, pol: d.pol, charm: d.charm,
         land: d.land, water: d.water, city: d.city, mode: d.mode,
+        portraitId: d.porId === 'upload' ? '' : d.porId,
+        customPortraitData: d.porId === 'upload' ? (d.uploadData || '') : '',
         at: new Date().toISOString()
       });
       if (!r.ok) { toast(r.msg); return; }
       var made = d.name, cityN = d.city, modeN = d.mode;
-      SG3Engine.registerCustom(d);      // 초상화·능력치를 바로 볼 수 있게 등록
+      SG3Engine.registerCustom({
+        name: d.name, sex: d.sex, trait: d.trait, birth: d.birth,
+        force: d.force, intel: d.intel, pol: d.pol, charm: d.charm, land: d.land, water: d.water,
+        portraitId: d.porId === 'upload' ? '' : d.porId,
+        customPortraitData: d.porId === 'upload' ? (d.uploadData || '') : ''
+      });      // 초상화·능력치를 바로 볼 수 있게 등록
       cdraft = newDraft();
       cdraft.city = cityN; cdraft.mode = modeN;
+      cdraft.sex = d.sex;
+      cdraft.porId = d.porId === 'upload' ? SG3Portrait.customDefault(d.sex) : d.porId;
       renderStart();
       toast(made + ' — 신무장을 만들었습니다. ' + cityN + '에 ' + (modeN === 'faction' ? '우리 세력 장수로' : '재야로') + ' 나타납니다.');
     };
@@ -1473,6 +1570,7 @@
         toast(nm + ' — 만든 장수를 지웠습니다.');
       };
     });
+    wirePor();
   }
 
   /* ── 역사 갤러리 ── */

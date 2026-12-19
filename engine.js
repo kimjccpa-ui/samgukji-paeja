@@ -6414,11 +6414,15 @@ var SG3Engine = (function () {
       name: o.name, force: clamp(numOr(o.force, 60), 1, 100), intel: clamp(numOr(o.intel, 60), 1, 100),
       pol: clamp(numOr(o.pol, 60), 1, 100), charm: clamp(numOr(o.charm, 60), 1, 100),
       land: clamp(numOr(o.land, 60), 1, 100), water: clamp(numOr(o.water, 60), 1, 100),
-      birth: Math.round(numOr(o.birth, 175)), trait: o.trait || '통솔', custom: 1
+      birth: Math.round(numOr(o.birth, 175)), trait: o.trait || '통솔', custom: 1,
+      sex: o.sex === 'f' ? 'f' : 'm',
+      portraitId: o.portraitId || '', customPortraitData: o.customPortraitData || ''
     };
     SG3.OFF[o.name] = rec;
     try {
       if (o.sex === 'f' && typeof SG3Portrait !== 'undefined' && SG3Portrait.addFemale) SG3Portrait.addFemale(o.name);
+      /* 85차 — 유화풍 20종 / 직접 올린 그림을 초상화 그리개에 알린다 */
+      if (typeof SG3Portrait !== 'undefined' && SG3Portrait.registerCustomPortrait) SG3Portrait.registerCustomPortrait(o.name, o);
     } catch (e) { /* 무시 */ }
     return rec;
   }
@@ -6443,12 +6447,34 @@ var SG3Engine = (function () {
         loyalty: fid ? 92 : 50,
         status: fid ? 'active' : 'free',
         acted: false, found: true, weapon: null, troops: 0,
-        train: st.cities[city].train
+        train: st.cities[city].train,
+        /* 85차 — 초상화 정보를 세이브에도 함께 남겨 다른 기기·옛 세이브에서도 같은 얼굴 */
+        sex: o.sex === 'f' ? 'f' : 'm',
+        portraitId: o.portraitId || '', customPortraitData: o.customPortraitData || ''
       };
       if (st.cities[city].officers.indexOf(o.name) < 0) st.cities[city].officers.push(o.name);
       n++;
     });
     return n;
+  }
+
+  /* 85차 — 세이브를 이어 열 때 만든 장수와 초상화를 다시 붙인다.
+     옛 세이브(초상화 정보 없음)는 만든 장수 목록의 성별·그림으로, 그것도 없으면 성별 기본 유화 초상화로 보인다. */
+  function restoreCustomsForSave(st) {
+    if (!st || !st.officers) return;
+    var list = customs();
+    list.forEach(function (o) {
+      if (o && o.name && st.officers[o.name]) registerCustom(o);
+    });
+    Object.keys(st.officers).forEach(function (on) {
+      var o = st.officers[on];
+      if (!o) return;
+      if (o.portraitId || o.customPortraitData) {
+        try {
+          if (typeof SG3Portrait !== 'undefined' && SG3Portrait.registerCustomPortrait) SG3Portrait.registerCustomPortrait(on, o);
+        } catch (e) { /* 무시 */ }
+      }
+    });
   }
 
   /* ---------- 명예의 전당 (천하통일 기록) ---------- */
@@ -6578,6 +6604,8 @@ var SG3Engine = (function () {
     if (Object.prototype.toString.call(st.pendingDeaths) !== '[object Array]') st.pendingDeaths = [];
     if (Object.prototype.toString.call(st.pendingRebellions) !== '[object Array]') st.pendingRebellions = [];
     ensureOfficerLifeAll(st);
+    /* 85차 — 만든 장수(신무장) 등록 · 초상화 복원 (옛 세이브 포함) */
+    restoreCustomsForSave(st);
     /* 관계·밀정 — 없던 시절의 세이브 */
     if (!st.relations || typeof st.relations !== 'object') st.relations = {};
     if (!st.spies || typeof st.spies !== 'object') st.spies = {};
@@ -7464,6 +7492,7 @@ var SG3Engine = (function () {
     removeCustom: removeCustom,
     registerCustom: registerCustom,
     applyCustoms: applyCustoms,
+    restoreCustomsForSave: restoreCustomsForSave,
     /* 명예의 전당 */
     glory: glory,
     recordGlory: recordGlory,

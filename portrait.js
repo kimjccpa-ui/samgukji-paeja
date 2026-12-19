@@ -1783,21 +1783,167 @@ var SG3Portrait = (function () {
       '<i style="' + st + '"></i></span>';
   }
 
+  /* ---------- 85차 — 신무장 전용 유화풍 초상화 20종 · 직접 그림 업로드 ----------
+     sprites_custom.webp : 5×4 시트(1500×1500), 한 칸 300×375(4:5).
+     칸 0~9 = 남성 custom_m1~custom_m10 · 칸 10~19 = 여성 custom_f1~custom_f10.
+     · 신무장 초상화는 만든 이름으로 찾는다 — ① 직접 올린 그림(customPortraitData)
+       ② 고른 20종(portraitId) ③ 옛 신무장 데이터(초상화 정보 없음)면 성별 기본 유화 초상화.
+     · 성 패널·장수 목록·전투·일기토·설전·사망 알림 모두 SG3Portrait.portrait(name) 하나를
+       쓰므로 여기서만 갈래를 정하면 게임 안 모든 자리에 똑같이 그려진다. */
+  var CUSTOM_SHEET = 'sprites_custom.webp';
+  var CUSTOM_COLS = 5, CUSTOM_ROWS = 4, CUSTOM_PER = 10;
+  var CUSTOM_STORE_KEY = 'samgukji3_custom';
+  var UP_W = 240, UP_H = 300, UP_MAX_KB = 45;   // 직접 올린 그림 — 4:5, 45KB 이하로 압축
+  var CUSTOM_P = {};        // 이름 → { id: 'custom_m3' | 'upload', data: 'data:image/...' | null, sex: 'm'|'f' }
+  var CUSTOM_IDS = { m: [], f: [] };
+  (function () {
+    for (var i = 1; i <= CUSTOM_PER; i++) {
+      CUSTOM_IDS.m.push('custom_m' + i);
+      CUSTOM_IDS.f.push('custom_f' + i);
+    }
+  })();
+  function escA(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  }
+  function galleryIds(sex) { return (sex === 'f' ? CUSTOM_IDS.f : CUSTOM_IDS.m).slice(); }
+  function defaultPortraitId(sex) { return sex === 'f' ? 'custom_f1' : 'custom_m1'; }
+  function isGalleryId(id) { return typeof id === 'string' && /^custom_[mf](10|[1-9])$/.test(id); }
+  function galleryCell(id) {
+    var m = /^custom_([mf])(10|[1-9])$/.exec(String(id || ''));
+    if (!m) return null;
+    var n = parseInt(m[2], 10);
+    var idx = (m[1] === 'f' ? CUSTOM_PER : 0) + (n - 1);
+    return { sheet: CUSTOM_SHEET, cols: CUSTOM_COLS, rows: CUSTOM_ROWS, idx: idx,
+      col: idx % CUSTOM_COLS, row: Math.floor(idx / CUSTOM_COLS) };
+  }
+  function spriteStyle(pos) {
+    return 'background-image:url(' + pos.sheet + ');background-position:' +
+      pct(pos.cols > 1 ? (pos.col / (pos.cols - 1)) * 100 : 0) + '% ' +
+      pct(pos.rows > 1 ? (pos.row / (pos.rows - 1)) * 100 : 0) + '%;background-size:' +
+      (pos.cols * 100) + '% ' + (pos.rows * 100) + '%';
+  }
+  /* 시트 한 칸(유화 초상화 20종) — data-por 가 있으면 신무장 이름으로 표시 */
+  function galleryHtml(id, name) {
+    var pos = galleryCell(id);
+    if (!pos) return '';
+    checkSprite(CUSTOM_SHEET);
+    return '<span class="por-spr por-cust-spr" data-gid="' + id + '" data-sheet="' + CUSTOM_SHEET + '" data-idx="' + pos.idx + '"' +
+      (name ? ' data-por="' + escA(name) + '"' : '') + '><i style="' + spriteStyle(pos) + '"></i></span>';
+  }
+  function uploadHtml(data, name) {
+    return '<img class="por-img por-cust-img" src="' + data + '" alt="" draggable="false" decoding="async"' +
+      (name ? ' data-por="' + escA(name) + '" onerror="SG3Portrait.fb(this)"' : '') + '/>';
+  }
+  /* 신무장 초상화 등록 — 엔진 registerCustom · 세이브 이관 · 테스트가 부른다 */
+  function registerCustomPortrait(name, info) {
+    if (!name) return null;
+    info = info || {};
+    var sex = info.sex === 'f' ? 'f' : 'm';
+    var id = info.portraitId || info.id || '';
+    var data = String(info.customPortraitData || info.data || '');
+    if (!/^data:image\//.test(data)) data = '';
+    if (data) {
+      CUSTOM_P[name] = { id: 'upload', data: data, sex: sex };
+    } else {
+      CUSTOM_P[name] = { id: isGalleryId(id) ? id : defaultPortraitId(sex), data: null, sex: sex };
+    }
+    return CUSTOM_P[name];
+  }
+  function loadCustomList() {
+    try {
+      if (typeof localStorage === 'undefined') return [];
+      var a = JSON.parse(localStorage.getItem(CUSTOM_STORE_KEY) || '[]');
+      return Object.prototype.toString.call(a) === '[object Array]' ? a : [];
+    } catch (e) { return []; }
+  }
+  function customInfoOf(name) {
+    if (!name) return null;
+    if (CUSTOM_P[name]) return CUSTOM_P[name];
+    /* 앱을 새로 열어도 localStorage 에 남은 만든 장수의 초상화를 그대로 찾는다 */
+    var list = loadCustomList();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].name === name) return registerCustomPortrait(name, list[i]);
+    }
+    /* 옛 신무장 데이터 — 초상화 정보가 없으면 성별 기본 유화 초상화로 (만화풍 SVG 금지) */
+    var off = (typeof SG3 !== 'undefined' && SG3.OFF) ? SG3.OFF[name] : null;
+    if (off && off.custom) return registerCustomPortrait(name, { sex: off.sex });
+    return null;
+  }
+  /* 초상화 고르기 미리보기 — cdraft 의 porId/올린 그림으로 그린다 (이름 등록 전) */
+  function draftPortrait(porId, data, arg) {
+    if (data && /^data:image\//.test(String(data))) return uploadHtml(data, '');
+    var id = isGalleryId(porId) ? porId : defaultPortraitId('m');
+    return galleryHtml(id, '');
+  }
+  /* 직접 올린 그림 — 브라우저 Canvas 로 4:5(240×300) 가운데 크롭 + WebP/JPEG 압축 */
+  function resizeToPortrait(src, cb) {
+    if (typeof Image === 'undefined' || typeof document === 'undefined') { cb('이 환경에서는 그림을 줄일 수 없습니다.'); return; }
+    var im = new Image();
+    im.onload = function () {
+      try {
+        var w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+        if (!w || !h) { cb('그림 크기를 읽지 못했습니다.'); return; }
+        var canvas = document.createElement('canvas');
+        var tw = UP_W, th = UP_H, q = 0.82;
+        canvas.width = tw; canvas.height = th;
+        var ctx = canvas.getContext('2d');
+        var out = '';
+        for (var attempt = 0; attempt < 4; attempt++) {
+          ctx.fillStyle = '#0b1018'; ctx.fillRect(0, 0, tw, th);
+          var sc = Math.max(tw / w, th / h);
+          var dw = w * sc, dh = h * sc;
+          var dx = (tw - dw) / 2;
+          var dy = (th - dh) * 0.20;   // 얼굴이 위쪽에 오게 위 여백을 남기고 자른다
+          ctx.drawImage(im, dx, dy, dw, dh);
+          out = '';
+          try { out = canvas.toDataURL('image/webp', q); } catch (e) { out = ''; }
+          if (!/^data:image\/webp/.test(out)) out = canvas.toDataURL('image/jpeg', q);
+          var bytes = out.length * 0.75;   // base64 길이 → 바이트 어림
+          if (bytes <= UP_MAX_KB * 1024) break;
+          q -= 0.12;
+          if (q < 0.5) { tw = Math.max(160, Math.round(tw * 0.82)); th = Math.round(tw * 1.25); canvas.width = tw; canvas.height = th; q = 0.78; }
+        }
+        cb(null, out);
+      } catch (e) { cb('그림을 바꾸지 못했습니다.'); }
+    };
+    im.onerror = function () { cb('그림 파일을 열지 못했습니다.'); };
+    im.src = src;
+  }
+  function prepareUpload(file, cb) {
+    if (!file) { cb('그림 파일이 없습니다.'); return; }
+    if (typeof FileReader === 'undefined') { cb('이 기기에서는 업로드를 쓸 수 없습니다.'); return; }
+    if (file.size && file.size > 20 * 1024 * 1024) { cb('그림이 너무 큽니다(20MB 이하로 골라 주세요).'); return; }
+    var fr = new FileReader();
+    fr.onerror = function () { cb('그림 파일을 읽지 못했습니다.'); };
+    fr.onload = function () { resizeToPortrait(String(fr.result || ''), cb); };
+    fr.readAsDataURL(file);
+  }
+
   /* ---------- 사진 초상화 / 사진 삽화 ---------- */
   function porImg(name, file) {
     return '<img class="por-img" src="' + file + '" alt="" draggable="false" decoding="async"' +
       ' data-por="' + name + '" onerror="SG3Portrait.fb(this)"/>';
   }
-  /* 사진이 없거나 못 읽으면 그 자리에서 SVG 초상화로 되돌린다 */
+  /* 사진이 없거나 못 읽으면 그 자리에서 되돌린다 — 신무장은 성별 기본 유화 초상화, 나머지는 SVG */
   function porFallback(img) {
     var nm = (img && img.getAttribute) ? img.getAttribute('data-por') : '';
     if (!nm) { if (img) img.style.display = 'none'; return; }
+    var ci = customInfoOf(nm);
+    if (ci) {
+      try { img.outerHTML = galleryHtml(defaultPortraitId(ci.sex), nm); } catch (e) { img.style.display = 'none'; }
+      return;
+    }
     try { img.outerHTML = svg(nm, {}); } catch (e) { img.style.display = 'none'; }
   }
-  function hasPortrait(name) { return !!SPRITE_PORTRAITS[name]; }
+  function hasPortrait(name) { return !!(SPRITE_PORTRAITS[name] || customInfoOf(name)); }
   /* portrait(장수명, px) 또는 portrait(장수명, {size, age}) */
   function portrait(name, arg) {
     var opts = (typeof arg === 'number') ? { size: arg } : (arg || {});
+    var ci = customInfoOf(name);
+    if (ci) {
+      if (ci.data) return uploadHtml(ci.data, name);
+      return galleryHtml(isGalleryId(ci.id) ? ci.id : defaultPortraitId(ci.sex), name);
+    }
     var sp = spritePos(name);
     if (sp && !SPRITE_FAIL[sp.sheet]) return porSprite(name);
     return svg(name, opts);
@@ -2276,6 +2422,18 @@ var SG3Portrait = (function () {
     artFile: artFile,
     artFb: artFallback,
     addFemale: addFemale,
+    /* 85차 — 신무장 유화풍 초상화 20종 + 직접 그림 업로드 */
+    customGallery: galleryIds,
+    customDefault: defaultPortraitId,
+    customSheet: CUSTOM_SHEET,
+    isGalleryId: isGalleryId,
+    registerCustomPortrait: registerCustomPortrait,
+    customInfo: customInfoOf,
+    hasCustom: function (name) { return !!customInfoOf(name); },
+    draftPortrait: draftPortrait,
+    galleryThumb: function (id) { return galleryHtml(id, ''); },
+    prepareUpload: prepareUpload,
+    resizeToPortrait: resizeToPortrait,
     sceneKeys: function () { var k = []; Object.keys(SCENES).forEach(function (x) { k.push(x); }); return k; },
     presets: function () { var k = []; Object.keys(PRESET).forEach(function (x) { k.push(x); }); return k; },
     females: function () { var k = []; Object.keys(FEMALE).forEach(function (x) { k.push(x); }); return k; }
