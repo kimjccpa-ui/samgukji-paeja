@@ -3609,20 +3609,20 @@ var SG3 = (function () {
 
   /* ---------- 세력 작위 — 자사 → 주목 → 대장군 → 승상 → 왕 → 황제 ----------
      보유 성 수(cities)와 세력 규모(power = 병력 + 방어)가 조건을 넘으면 승격한다.
-     cmd 추가 명령력 · hire 등용 성공률(%p) · tax 세입 배율 · order 매달 민충 · morale 전투 시작 사기 */
+     cmd 추가 명령력 — 74차부터 행정력 한도가 없어져(현역 장수 1명당 월 1회 행동) 쓰이지 않는다 · hire 등용 성공률(%p) · tax 세입 배율 · order 매달 민충 · morale 전투 시작 사기 */
   var FACTION_TITLES = [
     { k: 'jasa', n: '자사', han: '刺史', cities: 0, power: 0, cmd: 0, hire: 0, tax: 0, order: 0, morale: 0,
       desc: '한 주의 자사 — 모든 세력의 출발점.' },
     { k: 'jumok', n: '주목', han: '州牧', cities: 3, power: 20000, cmd: 1, hire: 5, tax: 0, order: 0, morale: 0,
-      desc: '한 주를 다스리는 주목 — 명령력 +1 · 등용 +5%' },
+      desc: '한 주를 다스리는 주목 — 등용 +5%' },
     { k: 'daegun', n: '대장군', han: '大將軍', cities: 5, power: 50000, cmd: 1, hire: 5, tax: 0.03, order: 0, morale: 5,
       desc: '천하의 병권을 쥔 대장군 — 세입 +3% · 전투 사기 +5' },
     { k: 'seungsang', n: '승상', han: '丞相', cities: 9, power: 100000, cmd: 2, hire: 10, tax: 0.05, order: 1, morale: 5,
-      desc: '조정을 이끄는 승상 — 명령력 +2 · 등용 +10% · 세입 +5% · 민충 +1/월' },
+      desc: '조정을 이끄는 승상 — 등용 +10% · 세입 +5% · 민충 +1/월' },
     { k: 'wang', n: '왕', han: '王', cities: 14, power: 200000, cmd: 2, hire: 15, tax: 0.08, order: 1, morale: 8,
       desc: '한 나라의 왕 — 등용 +15% · 세입 +8% · 전투 사기 +8 · 민충 +1/월' },
     { k: 'hwangje', n: '황제', han: '皇帝', cities: 20, power: 350000, cmd: 3, hire: 20, tax: 0.12, order: 2, morale: 10,
-      desc: '천하의 황제 — 명령력 +3 · 등용 +20% · 세입 +12% · 민충 +2/월 · 전투 사기 +10' }
+      desc: '천하의 황제 — 등용 +20% · 세입 +12% · 민충 +2/월 · 전투 사기 +10' }
   ];
 
   /* ---------- 관직 — 세력 작위로 해금된다 ----------

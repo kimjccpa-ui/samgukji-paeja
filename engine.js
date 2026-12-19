@@ -14,8 +14,8 @@ var SG3Engine = (function () {
     GOLD_PATROL: 25,         // 63차 — 순찰 기본 금 (50 → 25). 쌀(병량)은 그대로 든다
     GOLD_PATROL_CREW: 13,    // 순찰 보조 1명당 추가 금 (25 → 13, 반올림)
     CREW_MAX: 3,             // 내정(개간·상업·치수·순찰·보수)에 함께 투입할 수 있는 장수 수
-    GOLD_RECRUIT: 75,        // 징병 (150 → 75). 군량은 그대로 200석
-    FOOD_RECRUIT: 200,
+    GOLD_RECRUIT: 75,        // 징병 (150 → 75)
+    FOOD_RECRUIT: 50,        // 74차 — 징병 군량 1/4로 축소 (200 → 50)
     GOLD_TRAIN: 0,           // 훈련은 금·군량이 들지 않는다 (명령력 1 만 쓴다)
     FOOD_TRAIN: 0,
     GOLD_SEARCH: 0,          // 인재 수색도 무료 (명령력 1 만 쓴다)
@@ -616,8 +616,7 @@ var SG3Engine = (function () {
   }
   /* ---------- 70차 — 행동 가능 장수 ----------
      이번 달 아직 행동하지 않은 우리 세력의 현역 장수.
-     명령력(commandLeft)은 다중 장수 명령에서도 1만 차감되므로, 보유 장수가 명령력보다 적으면
-     모두 행동을 마쳤는데도 명령력이 남아 있을 수 있다.
+     74차 — 명령력(행정력 한도)이 없어졌으므로 이 수가 곧 이번 달 남은 행동 수다.
        · playableOfficersOf(st, cityName) — 그 성에서 이번 달 아직 행동할 수 있는 장수 목록
        · factionPlayableCount(st) — 보유한 모든 성을 합친 행동 가능 장수 수 */
   function playableOfficersOf(st, cityName) {
@@ -1221,11 +1220,11 @@ var SG3Engine = (function () {
     return officerObj(st, f.ruler) || { name: f.ruler, charm: 70, pol: 60, force: 60, intel: 60 };
   }
   function commandPoints(st) {
-    var r = rulerOf(st, st.playerFaction);
-    var cs = citiesOf(st, st.playerFaction).length;
-    /* 68차 — 작위·헌제 보너스(명령력 +cmd) */
-    var bf = factionBuff(st, st.playerFaction);
-    return clamp(4 + Math.floor((r && r.charm ? r.charm : 70) / 25) + Math.floor(cs / 2) + (bf.cmd || 0), 4, 12);
+    /* 74차 — 원작 삼국지 3 방식: 행정력 한도 없이 우리 세력의 현역 장수 전원이
+       한 달에 한 번씩 행동한다(1명당 월 1회). commandPoints 는 화면·호환용
+       '우리 세력 전체 현역 장수 수'를 돌려준다(최소 1). */
+    var n = factionOfficers(st, st.playerFaction).length;
+    return Math.max(1, n);
   }
   function aliveFactions(st) {
     var out = [];
@@ -1570,7 +1569,15 @@ var SG3Engine = (function () {
       }
       off = officerObj(st, crew[0]);
     }
-    if (st.commandLeft <= 0 && !FREE_ACTIONS[action]) return fail('이번 달 명령을 모두 썼다. 턴을 넘기자.');
+    /* 74차 — 행정력 한도(명령력) 폐지: 장수마다 한 달에 한 번(acted)
+       만 보면 된다. 아직 안 행동한 장수가 있으면 언제든 명령할 수 있고,
+       이미 행동한 장수는 그 달에 다시 쓸 수 없다. */
+    if (crew.length && action !== 'reward' && !FREE_ACTIONS[action]) {
+      for (var ai = 0; ai < crew.length; ai++) {
+        var ao = st.officers[crew[ai]];
+        if (ao && ao.acted) return fail(ao.name + '은(는) 이번 달 이미 일했다.');
+      }
+    }
 
     var r, msg, cost = 0;
     var detail = null;                 /* 52차 — 결과 창(삽화 + 오른 수치)에 넘길 변화량 */
@@ -4208,7 +4215,7 @@ var SG3Engine = (function () {
     if (r <= 0) return;
     city.pop = ppl - r;
     city.troops += r;
-    /* 65차 — 플레이어 63차 반값(GOLD_RECRUIT 75 · FOOD_RECRUIT 200)과 맞춘다 (150 → 75) */
+    /* 65차 — 플레이어 63차 반값(GOLD_RECRUIT 75 · FOOD_RECRUIT 50)과 맞춘다 (150 → 75) */
     city.gold = Math.max(0, city.gold - C.GOLD_RECRUIT);
     city.food = Math.max(0, city.food - C.FOOD_RECRUIT);
     city.order = clamp(city.order - 1, 0, 100);

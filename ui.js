@@ -514,22 +514,37 @@
   }
   function slotTap(slot, ctx, card) {
     if (ctx === 'save') {
-      var s = SG3Engine.listSaves()[slot - 1];
-      /* 저장된 칸은 두 번 눌러야 덮어쓴다 (창 없이도 실수로 덮어쓰지 않게) */
-      if (s && s.exists && slotPending !== slot) {
-        slotPending = slot;
-        var hint = card && card.querySelector ? card.querySelector('.sl-over') : null;
-        if (hint) hint.textContent = '한 번 더';
-        if (card && card.classList) card.classList.add('over');
-        toast('슬롯 ' + slot + '에는 저장된 판이 있다. 한 번 더 누르면 덮어쓴다.');
-        setTimeout(function () { if (slotPending === slot) slotPending = null; }, 5000);
-        return;
-      }
+      /* 74차 — 슬롯을 누르면 바로 저장하지 않고 확인 창을 띄운다(빈 칸·덮어쓰기 모두) */
       slotPending = null;
-      saveToSlot(slot);
+      askSaveSlot(slot);
       return;
     }
     if (!loadSlot(slot)) toast(slot + '번 칸은 비어 있다.');
+  }
+  /* 74차 — 저장 확인 창 — 누른 칸이 빈 칸인지·기존 판인지 보여 주고 [취소]/[저장]을 묻는다 */
+  function askSaveSlot(slot) {
+    var s = SG3Engine.listSaves()[slot - 1];
+    var exists = !!(s && s.exists);
+    var m = (s && s.meta) || {};
+    var cur = st ? (st.year + '년 ' + st.month + '월 · ' + esc(st.factions[st.playerFaction].name) + '군') : '-';
+    var h = '<div class="slconfirm">';
+    h += '<div class="sc-ic">' + (exists ? '💾' : '📄') + '</div>';
+    h += '<div class="sc-t">슬롯 ' + slot + (exists ? '에 저장된 판이 있습니다' : '는 빈 칸입니다') + '</div>';
+    h += '<div class="sc-box">';
+    if (exists) {
+      h += '<div class="sc-row"><span class="sc-k">저장된 판</span><span class="sc-v">' +
+        esc(slotTitle(m)) + (m.year ? ' · ' + m.year + '년 ' + m.month + '월' : '') + ' · ' + esc(slotFaction(m)) + '</span></div>';
+    }
+    h += '<div class="sc-row"><span class="sc-k">지금 진행</span><span class="sc-v now">' + cur + '</span></div>';
+    h += '</div>';
+    h += '<div class="sc-q">' + (exists
+      ? '현재 진행으로 덮어써서 저장하시겠습니까?'
+      : '슬롯 ' + slot + '에 현재 진행을 저장하시겠습니까?') + '</div>';
+    h += '</div>';
+    openModal(exists ? '덮어쓰기 확인' : '저장 확인', h, [
+      { label: '취소', close: false, onClick: function () { showSlotPicker('save'); } },
+      { label: exists ? '저장하기' : '저장', cls: 'primary', onClick: function () { saveToSlot(slot); } }
+    ], true);
   }
   function slotDeleteTap(slot, btn, ctx) {
     if (slotPending !== slot) {
@@ -1195,22 +1210,28 @@
     setTimeout(function () { toast('명령을 다 쓰면 아래 [다음 달로 ▶] 를 누릅니다.'); }, 2600);
   }
 
-  /* ---------- 남은 명령 / 최대 명령 배지 (52차) ----------
+  /* ---------- 남은 행동 / 전체 장수 배지 (52차 → 74차 원작 방식) ----------
      세로 상단바 · 도시 헤더 · 가로 두루마리 · 가로 상태창이 같은 수치를 함께 본다.
-     명령을 다 쓰면 붉게 바뀌어 '이번 달은 끝' 임을 바로 알 수 있다. */
-  function cmdLeftOf() { return st ? Math.max(0, st.commandLeft) : 0; }
+     74차 — 행정력 한도가 없어졌다: 남은 수 = 이번 달 아직 행동하지 않은 현역 장수,
+     전체 수 = 우리 세력 전체 현역 장수. 모두 행동하면 붉게 바뀌어 '이번 달은 끝' 임을 알린다. */
+  function cmdLeftOf() { return st ? SG3Engine.factionPlayableCount(st) : 0; }
   function cmdMaxOf() { return st ? SG3Engine.commandPoints(st) : 0; }
   /* 70차 — 세력 전체 · 성 하나의 행동 가능 장수 (이번 달 아직 행동하지 않은 현역 장수) */
-  function playableAll() { return st ? SG3Engine.factionPlayableCount(st) : 0; }
+  function playableAll() { return cmdLeftOf(); }
   function playableHere(cityName) {
     return (st && cityName) ? SG3Engine.playableOfficersOf(st, cityName).length : 0;
   }
-  /* 이번 달 행동 가능 장수가 하나도 없는가 — 명령력이 남아 있어도 이번 달 장수들은 할 일을 끝냈다 */
+  /* 이번 달 행동 가능 장수가 하나도 없는가 */
   function noPlayable() { return !!st && playableAll() <= 0; }
   function monthBtnLabel() { return wide ? '[휴양 (월 진행)]' : '[다음 달로 ▶]'; }
+  /* 74차 — 점은 최대 12개까지. 장수가 아주 많으면 남은 비율대로 켜진 점을 보여 주고 숫자는 정확히 N / M */
   function cmdDots(left, maxN) {
+    var n = Math.min(maxN, 12);
+    if (n <= 0) return '';
+    var on = Math.min(n, Math.max(0, left));
+    if (maxN > 12) on = left <= 0 ? 0 : (left >= maxN ? n : Math.max(1, Math.round(left / maxN * n)));
     var h = '';
-    for (var i = 0; i < maxN; i++) h += '<s' + (i < left ? ' class="on"' : '') + '></s>';
+    for (var i = 0; i < n; i++) h += '<s' + (i < on ? ' class="on"' : '') + '></s>';
     return h;
   }
   /* 70차 — 성 정보 상단의 '행동 가능 N/M명' 줄. 이 성을 다 썼는데 다른 성에 장수가 남았는지 함께 알린다 */
@@ -1230,10 +1251,8 @@
     if (!st) return;
     var left = cmdLeftOf(), maxN = cmdMaxOf(), leftZero = left <= 0;
     var noAct = noPlayable();
-    /* 71차 — 행동 가능 장수가 0명이면 엔진 명령력이 남아 있어도 화면에는 0 / Y · 점은 모두 빈 점으로 보여 준다.
-       st.commandLeft 자체는 0으로 깎지 않는다(무료 명령·기존 규칙 유지). */
+    /* 74차 — 남은 행동 가능 장수 / 전체 현역 장수. 모두 행동했으면 0 / M · 모두 빈 점 */
     if (noAct) left = 0;
-    /* 70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 붉게(zero) + 안내 */
     var zero = leftZero || noAct;
     var tb = $('tb-cmd'); if (tb) tb.textContent = left;
     var tx = $('tb-cmdmax'); if (tx) tx.textContent = '/' + maxN;
@@ -1243,26 +1262,26 @@
       tw.classList.toggle('noact', noAct);
       tw.title = noAct
         ? '이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료. [휴양 (월 진행)]으로 달을 넘기세요'
-        : '이번 달 남은 명령 ' + left + ' / 최대 ' + maxN;
+        : '이번 달 남은 행동 가능 장수 ' + left + ' / 전체 ' + maxN + '명';
     }
     /* 상단바 배지 아래 한 줄 — 행동 가능 장수가 없을 때만 보인다 */
     var tn = $('tb-cmdzero');
     if (tn) {
       tn.classList.toggle('hidden', !noAct);
       if (noAct) {
-        tn.textContent = leftZero ? '명령 소진 · 달 넘기기' : '모든 장수 행동 완료';
+        tn.textContent = '모든 장수 행동 완료 · 달 넘기기';
         tn.title = '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — ' + (wide ? '[휴양 (월 진행)]' : '[다음 달로 ▶]') + '으로 달을 넘기세요';
       }
     }
     var sw = $('sb-cmdwrap');
-    var sb = $('sb-cmd'); if (sb) sb.textContent = '명령 ' + left + '/' + maxN;
-    if (sb && noAct) sb.textContent = '명령 ' + left + '/' + maxN + (leftZero ? ' · 명령 소진' : ' · 모든 장수 행동 완료');
+    var sb = $('sb-cmd'); if (sb) sb.textContent = '행동 ' + left + '/' + maxN;
+    if (sb && noAct) sb.textContent = '행동 0/' + maxN + ' · 모든 장수 행동 완료';
     if (sw) {
       sw.classList.toggle('zero', zero);
       sw.classList.toggle('noact', noAct);
       sw.title = noAct
         ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [휴양 (월 진행)]으로 달을 넘기세요'
-        : '이번 달 남은 명령 ' + left + ' / 최대 ' + maxN;
+        : '이번 달 남은 행동 가능 장수 ' + left + ' / 전체 ' + maxN + '명';
     }
     /* 도시 헤더 배지 — 우리 성을 보고 있을 때만 */
     var pc = $('p-cmd');
@@ -1274,7 +1293,7 @@
       pc.classList.toggle('noact', noAct);
       pc.title = noAct
         ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료)'
-        : '이번 달 남은 명령 ' + left + ' / 최대 ' + maxN;
+        : '이번 달 남은 행동 가능 장수 ' + left + ' / 전체 ' + maxN + '명';
     }
     /* 하단 [다음 달로 ▶] / [휴양 (월 진행) ▶] — 행동 가능 장수가 없으면 눈에 띄게 */
     var tbtn = $('turnbtn');
@@ -1283,7 +1302,7 @@
       tbtn.classList.toggle('zero', zero);
       tbtn.title = noAct
         ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — 눌러서 달을 넘긴다'
-        : (leftZero ? '이번 달 명령을 다 썼다 — 눌러서 달을 넘긴다' : '');
+        : '';
     }
   }
 
@@ -1312,7 +1331,7 @@
         if (emp0.isPlayer) {
           teEl.textContent = '👑 헌제';
           teEl.className = 'ttag emp';
-          teEl.title = emp0.city + ' — 우리가 헌제를 옹립했다 (명령력·등용·세입·민충·호감도 보너스)';
+          teEl.title = emp0.city + ' — 우리가 헌제를 옹립했다 (등용·세입·민충·호감도 보너스)';
         } else if (emp0.factionName) {
           teEl.textContent = '👑 ' + emp0.factionName;
           teEl.className = 'ttag emp foe';
@@ -1767,11 +1786,11 @@
       var col = c.owner ? (FCOL[c.owner] || '#7a6a4a') : '#b8a684';
       var sel = selCity === n ? ' sel' : '';
       var star = c.owner === st.playerFaction && n === st.factions[st.playerFaction].ruler;
-      /* 52차 — 아군 성은 '여기서 아직 명령할 장수가 있는지' 를 핀에 바로 표시한다.
-         ⚡ = 남은 명령도 있고 행동할 장수가 있다 / 흐린 점선 테 = 이 성엔 남은 명령 없음 */
+      /* 52차 → 74차 — 아군 성은 '여기서 아직 행동할 장수가 있는지' 를 핀에 바로 표시한다.
+         ⚡ = 이번 달 행동할 장수가 있다 / 흐린 점선 테 = 이 성엔 행동할 장수 없음 */
       var own = c.owner === st.playerFaction;
       var canCmd = false;
-      if (own && st.commandLeft > 0) {
+      if (own) {
         canCmd = SG3Engine.playableOfficersOf(st, n).length > 0;
       }
       var pinCls = 'city' + sel + (own ? (canCmd ? ' cancmd' : ' nocmd') : '');
@@ -1990,19 +2009,19 @@
     if (!b) return;
     var n = myCityNames().length;
     b.style.display = n >= 2 ? '' : 'none';
-    /* 52차 — 성을 넘길 때마다 남은 명령을 버튼에 작게 붙여 바로 보이게 */
+    /* 52차 — 성을 넘길 때마다 남은 행동을 버튼에 작게 붙여 바로 보이게 */
     var cl = cmdLeftOf(), cmx = cmdMaxOf();
     var noAct = noPlayable();
     b.textContent = '다음 성 ▸' + (n >= 2 ? ' (' + n + ')' : '') + (st ? ' ⚡' + cl + '/' + cmx : '');
     if (st && noAct) {
-      /* 70차 — 명령력이 남아도 행동 가능 장수가 없으면 붉게 + 안내 */
+      /* 70차 — 행동 가능 장수가 없으면 붉게 + 안내 */
       b.textContent = '다음 성 ▸' + (n >= 2 ? ' (' + n + ')' : '') + (wide ? ' 완료' : ' · 장수 완료');
       b.title = '보유한 성을 차례로 돌아본다 (성 ' + n + '개) · 이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — ' +
         monthBtnLabel() + '으로 달을 넘기세요';
     } else {
-      b.title = '보유한 성을 차례로 돌아본다 (성 ' + n + '개) · 이번 달 남은 명령 ' + cl + '/' + cmx;
+      b.title = '보유한 성을 차례로 돌아본다 (성 ' + n + '개) · 이번 달 남은 행동 가능 장수 ' + cl + '/' + cmx;
     }
-    b.classList.toggle('zero', !!st && (cl <= 0 || noAct));
+    b.classList.toggle('zero', !!st && cl <= 0);
     b.classList.toggle('noact', !!st && noAct);
   }
   function nextCity() {
@@ -2121,10 +2140,10 @@
     if (c.owner === st.playerFaction) {
       /* 가로 패널과 똑같은 8개 명령 구분 */
       html += '<div class="tabs cats">' + CMDCATS.map(function (w) { return tabBtn(w.k, w.n); }).join('') + '</div>';
-      var noCmd = st.commandLeft <= 0;
+      var noCmd = playableHere(selCity) <= 0;
       var noActN = noPlayable();
-      if (noActN && !noCmd) html += '<div class="cmdzero-note">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [다음 달로 ▶] 로 달을 넘기세요</div>';
-      if (noCmd) html += '<div class="empty" style="padding:6px 0;color:#d8a06a">이번 달 명령을 모두 썼다 — [다음 달로 ▶] 를 누르세요.</div>';
+      if (noCmd && noActN) html += '<div class="cmdzero-note">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [다음 달로 ▶] 로 달을 넘기세요</div>';
+      else if (noCmd) html += '<div class="empty" style="padding:6px 0;color:#d8a06a">이 성의 장수는 모두 행동을 마쳤다 — 다른 성에 ' + playableAll() + '명 남아 있다.</div>';
       if (tab === 'shop') {
         html += '<div class="mkline">군량 1석 <b>매입 ' + mk.foodBuy.toFixed(2) + '</b> · <b>매출 ' + mk.foodSell.toFixed(2) + '</b>금' +
           '<span>시세는 매달 변한다</span></div>';
@@ -2235,7 +2254,7 @@
         wbtn('act', 'tax', '세율', '이 성 ' + SG3Engine.taxRateOf(st, selCity) + '%', 'full');
     }
     if (cat === 'mil') {
-      /* 65차 — 라벨 금액은 상수에서 (63차 징병 75금 · 군량 200석) */
+      /* 65차 — 라벨 금액은 상수에서 (74차 징병 75금 · 군량 50석) */
       return wbtn('cmd', 'recruit', '징병', '금' + SG3Engine.COSTS.GOLD_RECRUIT + '·량' + SG3Engine.COSTS.FOOD_RECRUIT) + wbtn('cmd', 'train', '훈련', '무료 · 다중') +
         wbtn('act', 'sortie', '출진', '인접 적성', 'primary') +
         wbtn('act', 'assign', '병력 배치', '장수별', 'gold full') + wbtn('act', 'equip', '병과 편제', '무기 배분', 'gold full');
@@ -2265,7 +2284,7 @@
         wbtn('cmd', 'instigate', '🔥 이간전 · 구호탄랑', '금 ' + SG3Engine.COSTS.GOLD_INSTIGATE + ' · 두 군주', 'full');
     }
     if (cat === 'info') {
-      return wbtn('act', 'advice', '💬 참모 조언', '명령력 없음') +
+      return wbtn('act', 'advice', '💬 참모 조언', '무료') +
         wbtn('act', 'cityDetail', '도시 정보', '모든 수치') +
         wbtn('act', 'officers', '장수 목록', '우리 세력 전원') +
         wbtn('act', 'treasureDex', '💎 보물 도감', '전체 현황', 'gold') +
@@ -2284,8 +2303,8 @@
     if (cat === 'move') return '장수를 여럿 체크해 인접한 아군 성으로 한 번에 옮긴다(병력 동행). 금·군량미도 함께 실을 수 있고, 예비병력만 보낼 때는 수송을 쓴다.';
     if (cat === 'dip') return '세부 명령을 먼저 고르고, 그다음에 <b>대상 군주</b>를 고른다 — 호감도(-100~+100)·동맹/적대·거리를 보고 정하라. 선물·원조·공동 공격은 사신의 매력·정치가 성패를 가른다. [관계 현황]에서 세력별 호감도를 한눈에 볼 수 있다.';
     if (cat === 'shop') return '병사 100명당 군마·노궁·강노 1점으로 부대를 편성한다. 거래는 명령을 쓰지 않는다.';
-    if (cat === 'info') return '참모 조언은 지력 75 이상의 참모가 있을 때 들을 수 있다(명령력 없음). 도시 정보는 항목을 눌러 관련 명령으로 바로 갈 수 있다.';
-    if (cat === 'hr') return '수색·훈련은 금이 들지 않고 명령력만 쓴다. <b>임명</b>을 누르면 <b>[참모 임명]·[태수 임명]·[장군 임명]·[군사 임명]</b> 네 버튼이 함께 뜨다(영토가 1개면 태수는 군주 고정 · 장군·군사는 세력 전체에서 고른다). 직위별 병력 상한 — 일반 10,000 · 참모 12,000 · 장군 14,000 · 태수 15,000 · 군사 15,000 · 군주 20,000. 등용은 이 성의 재야 인재뿐 아니라 <b>도로로 이어진 타국 성의 장수</b>도 충성·매력으로 빼내올 수 있다(설득·금·보물 · 💬 설전 도전). <b>관직 수여</b>는 세력 작위로 해금되는 조정 관직을 맡겨 직위 상한에 병력 증원과 충성을 더한다. 포상 창에서는 금 포상과 보물 수여·회수를 함께 할 수 있다.';
+    if (cat === 'info') return '참모 조언은 지력 75 이상의 참모가 있을 때 들을 수 있다(무료). 도시 정보는 항목을 눌러 관련 명령으로 바로 갈 수 있다.';
+    if (cat === 'hr') return '수색·훈련은 금이 들지 않고, 맡은 장수 1명이 이번 달 행동을 쓴다. <b>임명</b>을 누르면 <b>[참모 임명]·[태수 임명]·[장군 임명]·[군사 임명]</b> 네 버튼이 함께 뜨다(영토가 1개면 태수는 군주 고정 · 장군·군사는 세력 전체에서 고른다). 직위별 병력 상한 — 일반 10,000 · 참모 12,000 · 장군 14,000 · 태수 15,000 · 군사 15,000 · 군주 20,000. 등용은 이 성의 재야 인재뿐 아니라 <b>도로로 이어진 타국 성의 장수</b>도 충성·매력으로 빼내올 수 있다(설득·금·보물 · 💬 설전 도전). <b>관직 수여</b>는 세력 작위로 해금되는 조정 관직을 맡겨 직위 상한에 병력 증원과 충성을 더한다. 포상 창에서는 금 포상과 보물 수여·회수를 함께 할 수 있다.';
     if (cat === 'plot') return '모략 — 이간·유언비어·밀정·이간전(구호탄랑). 누르기 전에 아래 <b>설명 칸</b>에서 무엇을 하는지·성공 조건·소모 비용을 확인하라. 모두 명령 1을 쓴다.';
     if (cat === 'mil') return '징병은 금·병량을 쓰고 민충을 떨어뜨린다. 훈련은 무료이며 여러 장수를 한 번에 조련할 수 있다.';
     return '개간·상업·치수·보수·순찰로 성을 키운다. 내정에는 최대 3명을 함께 투입할 수 있다(첫 사람 100%·보조 50%). 세율은 나라 전체와 이 성만 따로 정할 수 있다.';
@@ -2360,7 +2379,7 @@
       ' · 장수 ' + SG3Engine.officersOf(st, name).length + '명</div></div>' +
       dgTagHtml(c) + '</div>';
     h += '<div class="sub" style="line-height:1.6;margin-bottom:8px">위임한 성은 매달 <b>그 성의 금·군량</b>만 써서 태수와 장수가 알아서 일한다. ' +
-      '<b>군주 명령력은 들지 않고</b>, 위임 중에도 직접 명령을 내릴 수 있다.</div>';
+      '<b>군주는 행동을 쓰지 않고</b>, 위임 중에도 직접 명령을 내릴 수 있다.</div>';
     h += '<div class="secline2">위임 방식</div><div class="dgm">';
     SG3Engine.DELEG_MODES.forEach(function (m) {
       var lab = m === 'direct' ? '직할' : SG3Engine.DELEG_LABEL[m] + ' 위주';
@@ -2389,7 +2408,7 @@
         '<span class="dgtag ' + x.mode + '">' + esc(x.label) + '</span></button>';
     });
     h += '</div>';
-    h += '<div class="sub" style="font-size:10.5px;color:#8d8676;margin-top:6px">성 이름을 누르면 그 성을 위에서 바꿀 수 있다. 설정은 명령력을 쓰지 않고 바로 저장된다.</div>';
+    h += '<div class="sub" style="font-size:10.5px;color:#8d8676;margin-top:6px">성 이름을 누르면 그 성을 위에서 바꿀 수 있다. 설정은 행동을 쓰지 않고 바로 저장된다.</div>';
     var rep = st.delegationReport;
     if (rep && rep.entries && rep.entries.length) {
       h += '<div class="secline2">지난달 위임 보고 — ' + rep.year + '년 ' + rep.month + '월</div><div class="dgr">';
@@ -2482,21 +2501,18 @@
       wnum('인구', q(fmtPop(SG3Engine.cityPop(c))), 'pop') +
       wnum('금', q(fmt(c.gold)), isOwn ? 'gold' : null) + wnum('쌀', q(fmt(c.food)), isOwn ? 'food' : null) +
       wnum('병력', q(fmt(c.troops)), isOwn ? 'troops' : null) + wnum('민충', q(c.order), isOwn ? 'order' : null) + '</div>';
-    /* 52차 — 이번 달 남은 명령 / 최대 명령 : 굵은 배지 + 점(남은 만큼 켜진다)
-       70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 zero 강조 + 안내 */
+    /* 52차 → 74차 — 이번 달 남은 행동 가능 장수 / 전체 현역 장수 : 굵은 배지 + 점(남은 비율, 최대 12개) */
     if (isOwn) {
-      var cl = cmdLeftOf(), cmx = cmdMaxOf(), noActW = noPlayable(), leftZeroW = cl <= 0;
-      /* 71차 — 행동 가능 장수 0명이면 표시 숫자·점을 0 / 모두 빈 점으로 (st.commandLeft 는 그대로) */
+      var cl = cmdLeftOf(), cmx = cmdMaxOf(), noActW = noPlayable();
       var shownW = noActW ? 0 : cl;
-      h += '<div class="wcmdbar' + (cl <= 0 ? ' zero' : '') + (noActW ? ' zero noact' : '') + '" title="' +
+      h += '<div class="wcmdbar' + (noActW ? ' zero noact' : '') + '" title="' +
         (noActW ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [휴양 (월 진행)]으로 달을 넘기세요'
-                : '이번 달 남은 명령 ' + shownW + ' / 최대 ' + cmx) + '">' +
-        '<span class="lbl">⚡ 명령</span><b>' + shownW + '</b><i>/' + cmx + '</i>' +
+                : '이번 달 남은 행동 가능 장수 ' + shownW + ' / 전체 ' + cmx + '명') + '">' +
+        '<span class="lbl">⚡ 행동</span><b>' + shownW + '</b><i>/' + cmx + '</i>' +
         '<span class="dots">' + cmdDots(shownW, cmx) + '</span>' +
         (noActW
-          ? '<span class="warn wfull">' + (leftZeroW ? '이번 달 명령을 다 썼다 · ' : '') +
-            '이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [휴양 (월 진행)]으로 달 넘기기</span>'
-          : (leftZeroW ? '<span class="warn">이번 달 명령을 다 썼다</span>' : '')) + '</div>';
+          ? '<span class="warn wfull">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [휴양 (월 진행)]으로 달 넘기기</span>'
+          : '') + '</div>';
       /* 70차 — 이번 달 행동 가능 N/M명 (다른 성에 남은 장수도 함께) */
       h += actLineHtml(selCity, 'wactline');
     }
@@ -2530,12 +2546,10 @@
             '<span>최근 ' + disName(c.lastDisaster) + ' 피해 — 치수·순찰로 회복하라.</span></div>';
         }
       }
-      if (st.commandLeft <= 0) {
-        h += '<div class="wtip" style="color:#d8a06a">이번 달 명령을 모두 썼다 — 아래 [휴양]으로 달을 넘긴다.</div>';
-      }
-      /* 70차 — 명령력이 남아 있어도 행동 가능 장수가 0명이면 달 넘기기를 안내 */
-      if (noPlayable() && st.commandLeft > 0) {
+      if (noPlayable()) {
         h += '<div class="cmdzero-note" style="margin:0 9px 8px">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료. 아래 [휴양 (월 진행)]으로 달을 넘기세요.</div>';
+      } else if (playableHere(selCity) <= 0) {
+        h += '<div class="wtip" style="color:#d8a06a">이 성의 장수는 모두 행동을 마쳤다 — 다른 성에 ' + playableAll() + '명 남아 있다.</div>';
       }
     } else {
       h += '<div class="wtip">아직 우리 성이 아니다 (소유 ' + (owner ? owner.name : '무소속') +
@@ -2898,10 +2912,10 @@
       if (d.food && d.food[0] !== d.food[1]) h += trRow('군량', d.food[0], d.food[1], '석');
     }
     h += '</div>';
-    var left = st ? st.commandLeft : 0;
+    var left = st ? playableAll() : 0;
     var maxN = st ? SG3Engine.commandPoints(st) : 0;
     h += '<div class="trnote">' + '명령 1 소모 · ' + (isTrain ? '금·군량 없음' : '금 ' + fmt(SG3Engine.COSTS.GOLD_RECRUIT) + ' · 군량 ' + fmt(SG3Engine.COSTS.FOOD_RECRUIT)) +
-      ' · <b>남은 명령 ' + left + '/' + maxN + '</b></div>';
+      ' · <b>남은 행동 ' + left + '/' + maxN + '</b></div>';
     openModal(isTrain ? '훈련 결과' : '징병 결과', h, [{ label: '계속', cls: 'primary' }], true);
     return true;
   }
@@ -3973,7 +3987,7 @@
     });
   }
 
-  /* ---------- 참모 조언 — 명령력을 쓰지 않는다 ---------- */
+  /* ---------- 참모 조언 — 행동을 쓰지 않는다 ---------- */
   function showAdvice() {
     var c = st.cities[selCity];
     if (!c) return;
@@ -3988,7 +4002,7 @@
     }
     var h = '<div class="row" style="align-items:flex-start">' + por(r.advisor, 'lg') +
       '<div class="grow"><div class="nm" style="font-size:17px">' + esc(r.advisor) + ' <span class="tag">참모 · 지력 ' + r.intel + '</span></div>' +
-      '<div class="sub">주공, ' + esc(selCity) + '의 형편을 살펴 아뢰옵니다 — 명령력은 들지 않사옵니다.</div>' +
+      '<div class="sub">주공, ' + esc(selCity) + '의 형편을 살펴 아뢰옵니다 — 행동은 들지 않사옵니다.</div>' +
       (r.strategist ? '<div class="sub" style="font-size:11px;color:#9fd0b4;margin-top:2px">🎖 나라의 군사 ' + esc(r.strategist) + '이(가) 천하 형세를 함께 살폈습니다.</div>' : '') +
       '</div></div>';
     r.items.forEach(function (it, i) {
@@ -4643,7 +4657,7 @@
       h += '<div class="pr' + (er === r ? ' on' : '') + '"><span>' + r + '%</span><span>' + fmt(pv.gold) + '</span><span>' + fmt(pv.food) + '</span><span>' + (pv.order > 0 ? '+' : '') + pv.order + '</span></div>';
     });
     h += '</div>';
-    h += '<div class="sub" style="font-size:10.5px;color:#8d8676;margin-top:6px">세율 변경은 명령력을 쓰지 않는다. 성 개별 세율은 나라 세율보다 우선한다.</div>';
+    h += '<div class="sub" style="font-size:10.5px;color:#8d8676;margin-top:6px">세율 변경은 행동을 쓰지 않는다. 성 개별 세율은 나라 세율보다 우선한다.</div>';
     openModal('세율 — ' + selCity, h, [{ label: '닫기' }]);
     var applyTax = function (params) {
       var r = SG3Engine.perform(st, 'tax', params);
@@ -4835,7 +4849,7 @@
     draw();
   }
 
-  /* ---------- 병력 배치 ---------- */
+  /* ---------- 병력 배치 (74차 — 게이지 max = 직위별 상한 officerCap · 예비 한도까지 클램프) ---------- */
   function showAssign() {
     var c = st.cities[selCity];
     var offs = SG3Engine.officersOf(st, selCity).filter(function (o) { return o.faction === st.playerFaction; });
@@ -4846,18 +4860,29 @@
       '<div class="sub">총 <b style="color:#f0d48a">' + fmt(total) + '</b> · 예비 <b style="color:#8fd6a0">' + fmt(reserve) + '</b></div></div>' +
       '<div class="asgb"><button class="btn" data-a="even">균등 배분</button>' +
       '<button class="btn" data-a="withdraw">전원 회수</button></div></div>';
-    h += '<div class="sub" style="margin:0 0 8px;font-size:10.5px;color:#9a917d">장수마다 병력을 맡긴다. 예비병력은 성에 남아 방어·수송에 쓰인다. 명령력은 쓰지 않는다.</div>';
+    h += '<div class="sub" style="margin:0 0 8px;font-size:10.5px;color:#9a917d">장수마다 병력을 맡긴다. 예비병력은 성에 남아 방어·수송에 쓰인다. 게이지는 <b style="color:#c9a24b">현재 병력</b> · <b style="color:#8fd6a0">배정 가능</b> · <b style="color:#7d8496">예비 없음</b> 구간을 직위별 상한 기준으로 보여 준다. 행동은 쓰지 않는다.</div>';
+    var info = {};
     offs.forEach(function (o) {
       var t = SG3Engine.troopsOf(st, o.name);
-      var max = t + reserve;
+      var cap = SG3Engine.officerCap(st, o.name);          /* 74차 — 직위별 실제 최대 병력 상한 */
+      var gmax = Math.max(cap, t);                        /* 게이지 끝 — 옛 세이브로 상한을 넘겨 맡고 있으면 그 값까지 */
+      var availMax = Math.min(gmax, t + reserve);         /* 실제 배치 가능한 상한 (상한·예비 중 작은 쪽) */
+      info[o.name] = { cap: cap, gmax: gmax, availMax: availMax, t: t };
+      var pCur = gmax > 0 ? Math.round(t / gmax * 1000) / 10 : 0;
+      var pCan = gmax > 0 ? Math.round(Math.max(0, availMax - t) / gmax * 1000) / 10 : 0;
       h += '<div class="asgrow">' + por(o.name, 'xs') +
         '<div class="grow"><div class="nm">' + esc(o.name) +
         ' <span class="tag">' + (o.weapon || '보병') + '</span>' +
         (o.acted ? ' <span class="tag">행동완료</span>' : '') + '</div>' +
-        '<input type="range" class="asgr" data-s="' + esc(o.name) + '" min="0" max="' + max + '" step="100" value="' + t + '">' +
-        '<div class="sub">병력 <b class="asgnum" data-n="' + esc(o.name) + '">' + fmt(t) + '</b> / 최대 ' + fmt(max) + '</div></div>' +
+        '<input type="range" class="asgr" data-s="' + esc(o.name) + '" min="0" max="' + gmax + '" step="100" value="' + t + '"' +
+        ' style="background:linear-gradient(to right,#c9a24b 0%,#c9a24b ' + pCur + '%,rgba(143,214,160,.55) ' + pCur + '%,rgba(143,214,160,.55) ' + (pCur + pCan) + '%,rgba(120,128,148,.28) ' + (pCur + pCan) + '%,rgba(120,128,148,.28) 100%)">' +
+        '<div class="asgmeter" aria-hidden="true"><i class="mcur" data-b="' + esc(o.name) + '" style="width:' + pCur + '%"></i>' +
+        '<i class="mcan" style="width:' + pCan + '%"></i></div>' +
+        '<div class="sub">병력 <b class="asgnum" data-n="' + esc(o.name) + '">' + fmt(t) + '</b> / 상한 ' + fmt(cap) +
+        (availMax > t ? ' · 배정 가능 +' + fmt(availMax - t) : '') +
+        (t > cap ? ' <span style="color:#e0a070">(상한 초과 보유)</span>' : '') + '</div></div>' +
         '<div class="asgpm"><button class="btn" data-m="' + esc(o.name) + '">−1,000</button>' +
-        '<button class="btn" data-p="' + esc(o.name) + '">+1,000</button></div></div>';
+        '<button class="btn" data-p="' + esc(o.name) + '"' + (t >= availMax ? ' disabled' : '') + '>+1,000</button></div></div>';
     });
     openModal('병력 배치 — ' + selCity, h, [{ label: '닫기' }]);
     function apply(params) {
@@ -4867,21 +4892,44 @@
       } else toast(r.msg);
       showAssign();
     }
+    function paintSlider(sl, inf, val) {
+      var lab = $('m-body').querySelector('.asgnum[data-n="' + sl.getAttribute('data-s') + '"]');
+      if (lab) lab.textContent = fmt(val);
+      var p1 = inf.gmax > 0 ? Math.round(val / inf.gmax * 1000) / 10 : 0;
+      var p2 = inf.gmax > 0 ? Math.round(Math.max(0, inf.availMax - val) / inf.gmax * 1000) / 10 : 0;
+      sl.style.background = 'linear-gradient(to right,#c9a24b 0%,#c9a24b ' + p1 + '%,rgba(143,214,160,.55) ' + p1 + '%,rgba(143,214,160,.55) ' + (p1 + p2) + '%,rgba(120,128,148,.28) ' + (p1 + p2) + '%,rgba(120,128,148,.28) 100%)';
+      var bar = $('m-body').querySelector('.asgmeter [data-b="' + sl.getAttribute('data-s') + '"]');
+      if (bar) bar.style.width = p1 + '%';
+      var can = bar && bar.parentNode ? bar.parentNode.querySelector('.mcan') : null;
+      if (can) can.style.width = p2 + '%';
+    }
     Array.prototype.forEach.call($('m-body').querySelectorAll('.asgr'), function (sl) {
+      var n = sl.getAttribute('data-s');
+      var inf = info[n];
+      function clamped() {
+        var v = parseInt(sl.value, 10) || 0;
+        if (v < 0) v = 0;
+        if (inf && v > inf.availMax) { v = inf.availMax; sl.value = String(v); }   /* 74차 — 예비·상한 너머로 못 올라간다 */
+        return v;
+      }
       sl.oninput = function () {
-        var n = sl.getAttribute('data-s');
-        var lab = $('m-body').querySelector('.asgnum[data-n="' + n + '"]');
-        if (lab) lab.textContent = fmt(parseInt(sl.value, 10) || 0);
+        var v = clamped();
+        if (inf) paintSlider(sl, inf, v);
       };
       sl.onchange = function () {
-        apply({ city: selCity, mode: 'set', officer: sl.getAttribute('data-s'), value: parseInt(sl.value, 10) || 0 });
+        var v = clamped();
+        apply({ city: selCity, mode: 'set', officer: n, value: v });
       };
     });
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-m]'), function (b) {
       b.onclick = function () { apply({ city: selCity, mode: 'add', officer: b.getAttribute('data-m'), value: -1000 }); };
     });
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-p]'), function (b) {
-      b.onclick = function () { apply({ city: selCity, mode: 'add', officer: b.getAttribute('data-p'), value: 1000 }); };
+      b.onclick = function () {
+        var n = b.getAttribute('data-p'), inf = info[n];
+        if (inf && inf.t >= inf.availMax) { toast('이미 배치할 수 있는 한도까지 찼다(예비 부족 또는 상한).'); return; }
+        apply({ city: selCity, mode: 'add', officer: n, value: 1000 });
+      };
     });
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-a]'), function (b) {
       b.onclick = function () { apply({ city: selCity, mode: b.getAttribute('data-a') }); };
@@ -7537,12 +7585,12 @@
       h += '<div class="factionbox"><b>이미 천하의 「황제」다.</b></div>';
     }
     h += '<div class="factionbox"><b>지금 세력 버프</b>' +
-      '<div class="pr">명령력 +' + bf.cmd + ' · 등용 +' + bf.hire + '% · 세입 +' + Math.round(bf.tax * 100) + '% · 민충 +' + bf.order + '/월' +
+      '<div class="pr">등용 +' + bf.hire + '% · 세입 +' + Math.round(bf.tax * 100) + '% · 민충 +' + bf.order + '/월' +
       (bf.morale ? ' · 전투 사기 +' + bf.morale : '') + '</div></div>';
     if (emp.city) {
       h += '<div class="factionbox"><b>👑 헌제 (' + esc(emp.city) + ')</b>' +
         (emp.isPlayer
-          ? '<div>지금 <b>우리가 헌제를 옹립</b>하고 있다. <span class="pr">명령력 +' + emp.bonus.cmd + ' · 등용 +' + emp.bonus.hire + '% · 세입 +' + Math.round(emp.bonus.tax * 100) + '% · 민충 +' + emp.bonus.order + '/월 · 호감도 +' + emp.bonus.diplo + '/월</span></div>'
+          ? '<div>지금 <b>우리가 헌제를 옹립</b>하고 있다. <span class="pr">등용 +' + emp.bonus.hire + '% · 세입 +' + Math.round(emp.bonus.tax * 100) + '% · 민충 +' + emp.bonus.order + '/월 · 호감도 +' + emp.bonus.diplo + '/월</span></div>'
           : (emp.factionName
             ? '<div><b>' + esc(emp.factionName) + '군</b>이 헌제를 옹립하고 있다. <b>' + esc(emp.city) + '</b>을(를) 점령하면 천자를 모실 수 있다.</div>'
             : '<div>아직 아무도 옹립하지 않았다 — <b>' + esc(emp.city) + '</b>을(를) 점령하라.</div>')) + '</div>';
@@ -7579,7 +7627,7 @@
     if (preset) {
       var po = SG3Engine.officerObj(st, preset);
       var h = '<div class="factionbox"><div class="big">🎖 관직 수여 — ' + esc(preset) + '</div>' +
-        '<div class="sub">작위 「' + esc(ttl.n) + '」로 해금된 관직을 맡긴다. 무료 · 명령력 소모 없음.</div></div>';
+        '<div class="sub">작위 「' + esc(ttl.n) + '」로 해금된 관직을 맡긴다. 무료 · 행동 소모 없음.</div></div>';
       h += '<div class="row" style="align-items:center">' + por(preset, 'md') + '<div class="grow"><div class="nm">' + esc(preset) +
         ' <span class="tag">' + (po && po.office ? esc(po.office) : '관직 없음') + '</span></div><div class="sub">최대 병력 상한 ' + fmt(SG3Engine.officerCap(st, preset)) +
         ' · 맡은 병력 ' + fmt(SG3Engine.troopsOf(st, preset)) + '</div></div></div>';
@@ -7608,7 +7656,7 @@
       return;
     }
     var h2 = '<div class="factionbox"><div class="big">🎖 조정 관직 — 「' + esc(ttl.n) + '」(' + esc(ttl.han) + ')</div>' +
-      '<div class="sub">관직은 세력 작위로 해금된다. 수여받은 장수는 <b>직위 상한에 더해</b> 병력 상한(일반 직위 ' + fmt(SG3Engine.OFFICER_CAP_BASE) + ')이 오르고 <b>충성</b>이 오른다. 무료 · 명령력 소모 없음 · 한 관직에 한 명.' +
+      '<div class="sub">관직은 세력 작위로 해금된다. 수여받은 장수는 <b>직위 상한에 더해</b> 병력 상한(일반 직위 ' + fmt(SG3Engine.OFFICER_CAP_BASE) + ')이 오르고 <b>충성</b>이 오른다. 무료 · 행동 소모 없음 · 한 관직에 한 명.' +
       '<br>※ 인사 → 임명의 직위 「군사(軍師)」(나라 1명 · 상한 ' + fmt(SG3Engine.POST_CAP.strategist) + ')와 이름이 같으나 <b>별개</b>다 — 조정 관직 「군사」는 병력 +2,500을 직위 상한에 더한다.</div></div>';
     (SG3.OFFICES || []).forEach(function (o) {
       var unlocked = o.title <= rank;
@@ -7790,7 +7838,7 @@
       var h = '<div class="promoart"><div class="big">' + esc(t.n) + '</div><div class="han">' + esc(t.han) + '</div>' +
         '<div class="sub">' + esc(t.desc) + '</div>' +
         '<div class="promobuf">🏛 세력 전체 버프 — 전 성 민충 +' + SG3Engine.TITLE_PROMO_ORDER + ' · 전 장수 충성 +' + SG3Engine.TITLE_PROMO_LOYAL +
-        '<br>명령력 +' + bf.cmd + ' · 등용 +' + bf.hire + '% · 세입 +' + Math.round(bf.tax * 100) + '% · 민충 +' + bf.order + '/월' +
+        '<br>등용 +' + bf.hire + '% · 세입 +' + Math.round(bf.tax * 100) + '% · 민충 +' + bf.order + '/월' +
         (bf.morale ? ' · 전투 사기 +' + bf.morale : '') +
         (unlocked ? '<br>해금된 관직 — ' + unlocked : '') + '</div></div>';
       openModal('🏛 작위 승격', h, [{ label: '계속', cls: 'primary', close: false, onClick: function () { closeModal(); nextPending68(); } }], true, function () { nextPending68(); });
@@ -7802,7 +7850,7 @@
       var eb = SG3Engine.EMPEROR_BONUS;
       var h2 = '<div class="promoart"><div class="big">👑 헌제 옹립</div><div class="han">奉天子以令不臣</div>' +
         '<div class="sub">' + esc(pe.city) + '을(를) 차지해 <b>헌제</b>를 모시게 되었다. 천하의 명분과 조정이 우리 편이다.</div>' +
-        '<div class="promobuf">명령력 +' + eb.cmd + ' · 등용 +' + eb.hire + '% · 세입 +' + Math.round(eb.tax * 100) +
+        '<div class="promobuf">등용 +' + eb.hire + '% · 세입 +' + Math.round(eb.tax * 100) +
         '% · 민충 +' + eb.order + '/월 · 다른 세력 호감도 +' + eb.diplo + '/월</div></div>';
       openModal('👑 헌제 옹립', h2, [{ label: '계속', cls: 'primary', close: false, onClick: function () { closeModal(); nextPending68(); } }], true, function () { nextPending68(); });
       return;
@@ -7815,13 +7863,13 @@
       '<b style="color:#f0d48a">기본 진행</b><br>' +
       '· 매달 명령을 써서 내정·인사·계략을 하고 <b>다음 달</b>로 넘긴다.<br>' +
       '· 명령은 <b>내정·군사·인사·이동·외교·모략·상인·정보</b> 8개로 나뉜다. 가로 화면과 세로 화면의 메뉴가 같다. 가로 화면에서는 상태창을 누르면 도시 정보가 크게 열린다.<br>' +
-      '· 장수는 한 달에 한 번 행동한다. 장수가 명령력보다 적으면 <b>모두 행동했는데도 명령력이 남을 수 있다</b> — 그때는 상단 배지·[다음 성]·[휴양]이 붉게 바뀌어 <b>이번 달 행동 가능 장수 없음</b>을 알리고, 성 정보에는 <b>행동 가능 N/M명</b>이 보인다. 무료 명령(수송·편제·병력 배치·세율·관직·상인 거래 등)은 그대로 쓸 수 있고, [휴양 (월 진행)]으로 달을 넘기면 된다.<br>' +
+      '· 우리 세력의 <b>현역 장수는 한 명당 한 달에 한 번</b> 행동한다(원작 삼국지 3 방식 — 행정력 한도 없음). 상단 배지에는 <b>이번 달 남은 행동 가능 장수 / 전체 현역 장수</b>가 보이고(장수 5명 중 2명이 행동했으면 <b>3/5</b>), 다중 장수 명령에 N명을 투입하면 그만큼 줄어든다(점은 최대 12개까지 비율로 표시). 전원 행동하면 상단 배지·[다음 성]·[휴양]이 붉게 바뀌어 <b>행동 가능 장수 없음</b>을 알리고, 성 정보에는 <b>행동 가능 N/M명</b>이 보인다. 무료 명령(수송·편제·병력 배치·세율·관직·상인 거래 등)은 그대로 쓸 수 있고, [휴양 (월 진행)]으로 달을 넘기면 된다.<br>' +
       '· <b>1월에 금</b>(세금·상업), <b>9월에 쌀</b>(군량·농지)이 들어오고 매달 소액의 금이 들어온다. 병량이 바닥나면 병사가 탈영한다.<br>' +
       '· 성을 모두 잃으면 멸망, 천하의 모든 성을 차지하면 통일이다.<br><br>' +
       '<b style="color:#f0d48a">세율</b><br>' +
       '· 성 바의 <b>세율</b> 칩이나 내정 탭의 <b>세율</b>로 연다. 나라 전체(기본 50%)와 이 성만 따로 정할 수 있다.<br>' +
       '· 낮음 30% / 보통 50% / 높음 75% / 가혹 100% — 높을수록 1월 금·9월 쌀 수입이 비례해 늘고, 매달 민충이 떨어진다.<br>' +
-      '· 세율 변경은 명령력을 쓰지 않는다. 성 개별 세율이 나라 세율보다 우선한다.<br><br>' +
+      '· 세율 변경은 행동을 쓰지 않는다. 성 개별 세율이 나라 세율보다 우선한다.<br><br>' +
       '<b style="color:#f0d48a">내정</b><br>' +
       '· 개간(토지)·상업(금)·치수(홍수 방지)·<b>보수(성벽 방어)</b>·순찰(민충)은 장수의 정치·매력이 높을수록 효과가 크다.<br>' +
       '· 내정 한 번에 <b>최대 3명</b>을 함께 투입할 수 있다 — 첫 사람이 <b>주 담당(100%)</b>, 나머지는 <b>보조(50%씩)</b>로 힘을 보탠다. 보조 1명당 금이 더 든다(개간·상업·치수·보수 +' + SG3Engine.COSTS.GOLD_CREW + ', 순찰 +' + SG3Engine.COSTS.GOLD_PATROL_CREW + ').<br>' +
@@ -7832,7 +7880,7 @@
       '· 징병하면 백성이 병사가 되어 <b>인구가 그만큼 줄어든다</b>(최소 1.5만은 남는다). 인구 2만 미만인 성은 징병할 수 없다.<br>' +
       '· 민충 70 이상으로 평화로우면 매달 <b>0.2~0.5%</b>씩 늘고, 재해·민란·전쟁으로는 줄어든다.<br><br>' +
       '<b style="color:#f0d48a">재야 인재</b><br>' +
-      '· 성에 있는 <b>재야 인재</b>는 <b>수색</b>(무료 · 명령력 1)으로 찾아내고 <b>등용</b>으로 맞아들인다.<br>' +
+      '· 성에 있는 <b>재야 인재</b>는 <b>수색</b>(무료 · 장수 1명 행동)으로 찾아내고 <b>등용</b>으로 맞아들인다.<br>' +
       '· 해가 바뀌어 <b>만 15세가 된 장수</b>는 자기 <b>연고 성</b>의 재야에 나타난다(매년 1월, 기록에 남는다). 우리 성에 나타나면 알림이 뜬다.<br>' +
       '· <b>재야 인재</b>는 <b>설득 · 금 제공 · 보물 증정</b> 중 골라 등용한다. <b>임명은 무료</b>, <b>포상은 금 ' + SG3Engine.COSTS.GOLD_REWARD + '</b>이다.<br>' +
       '· 이미 우리 휘하이거나 포로·처형된 장수는 다시 나타나지 않는다. AI 세력도 재야 인재를 수색·등용한다.<br><br>' +
@@ -7843,8 +7891,8 @@
       '· 성의 <b>민충이 30 이하</b>면 위험하다. <b>고세율(75% 이상)·최근 징병·재해 직후</b>가 겹치면 확률이 급상승한다.<br>' +
       '· 민란이 나면 <b>무력 진압</b>(병력·시설 피해, 민충 +8)과 <b>금·군량 방출</b>(자원 소모, 민충 +18, 피해 거의 없음) 중에 고른다. 자원이 모자라면 진압만 가능하다.<br><br>' +
       '<b style="color:#f0d48a">군사</b><br>' +
-      '· 징병은 금·병량을 쓰고 민충을 떨어뜨린다. <b>훈련은 무료</b>(명령력 1)이며 <b>장수 여럿을 한 번에</b> 조련할 수 있다(첫 사람 100%·보조 50%).<br>' +
-      '· <b>병력 배치</b>: 성의 병력을 장수마다 나눠 맡긴다(명령력 소모 없음). 장수가 맡은 병력을 이끌고 출진하며, 성에 남은 <b>예비병력</b>은 방어와 수송에 쓰인다.<br>' +
+      '· 징병은 금·병량을 쓰고 민충을 떨어뜨린다. <b>훈련은 무료</b>(장수 1명 행동)이며 <b>장수 여럿을 한 번에</b> 조련할 수 있다(첫 사람 100%·보조 50%).<br>' +
+      '· <b>병력 배치</b>: 성의 병력을 장수마다 나눠 맡긴다(행동 소모 없음). 장수가 맡은 병력을 이끌고 출진하며, 성에 남은 <b>예비병력</b>은 방어와 수송에 쓰인다.<br>' +
       '· <b>병과 편제</b>: 병사 100명당 군마 1(기마)·노궁 1(노궁)·강노 1(강노)을 쓰며, 보병은 무기가 필요 없다.<br>' +
       '· 기마는 이동력 8로 빠르지만 성벽을 넘지 못한다. 노궁은 사거리 2, 강노는 사거리 3의 원거리 부대다.<br>' +
       '· 원거리 부대는 <b>훈련도</b>가 높을수록 화살을 많이 쓤다. 부대가 피해를 입으면 무기도 같이 소모된다.<br>' +
@@ -7862,7 +7910,7 @@
       '· <b>영토가 1개뿐이면 태수는 언제나 군주</b>다(바꿀 수 없다) — 나라를 하나뿐인 성에서 군주가 직접 다스린다.<br>' +
       '· 성이 여러 개면 군주가 있는 성이 <b>치소</b>다 — 군주가 직접 다스리거나 다른 장수를 태수로 앉힐 수 있다. 태수가 되면 민충 +4 · 충성 +8.<br>' +
       '· <b>참모</b>는 이 성의 우리 장수(군주 제외) 중 <b>지력 ' + SG3Engine.ADVISOR_INTEL + ' 이상</b>을 앉힌다(무료 · 명령 1). 자격자가 없으면 없다고 알려 준다.<br>' +
-      '· <b>정보 → 💬 참모 조언</b>을 누르면 참모가 인재·외교·쌀 시세·내정 경보를 짚어 아뢴다(명령력 소모 없음).<br>' +
+      '· <b>정보 → 💬 참모 조언</b>을 누르면 참모가 인재·외교·쌀 시세·내정 경보를 짚어 아뢴다(행동 소모 없음).<br>' +
       '· <b>정보 → 도시 정보</b>의 각 항목을 누르면 관련 명령으로 바로 가거나 그 수치의 쓰임을 알려 준다(토지→개간, 방어→보수, 병력→징병, 군마·노궁·강노→1점당 병력 100명).<br>' +
       '· 지도 아래 <b>다음 성 ▸</b>을 누르면 보유한 성을 차례로 돌며 본다(성이 하나면 숨는다).<br>' +
       '· <b>장수 목록</b>은 표로 보여 주며 열 제목을 누르면 정렬되고, 이름을 누르면 열전·보물·능력치 막대를 본다. 표에는 <b>훈련</b> 열(장수별 부대 훈련도)이 있고, 표 위 <b>[◀ 왼쪽] · [오른쪽 ▶]</b> 버튼으로 좌우로 넘긴다(꾹 누르면 계속 넘어간다).<br><br>' +
@@ -7870,7 +7918,7 @@
       '· 성이 많을 때는 <b>인사 → 📋 위임 설정</b>이나 성 바의 위임 배지로, 성의 운영을 태수에게 맡길 수 있다. 기본은 <b>직할</b>이다.<br>' +
       '· <b>내정 위주</b>: 치수 → 개간 → 상업 → 순찰, <b>군사 위주</b>: 징병 → 훈련 → 보수 → 인재 수색을 매달 1~2건 알아서 한다.<br>' +
       '· <b>보조 위주</b>: 정한 목표 성(국경·전선 성을 권장)으로 최소 방어선(금 300 · 병량 500 · 예비병 600)을 남기고 금·병량 여유분의 50%, 병력 여유분의 40%를 매달 보낸다.<br>' +
-      '· 위임은 <b>그 성의 금·군량</b>만 쓰고 <b>군주 명령력은 쓰지 않는다</b>. 위임 중에도 직접 명령을 내릴 수 있다.<br>' +
+      '· 위임은 <b>그 성의 금·군량</b>만 쓰고 <b>군주는 행동을 쓰지 않는다</b>. 위임 중에도 직접 명령을 내릴 수 있다.<br>' +
       '· 목표 성을 잃으면 보조 위임은 <b>직할로 돌아가고</b> 알림이 뜬다. 성을 빼앗기면 그 성의 위임도 풀린다. 매달 <b>기록</b>에 위임 보고가 남는다.<br><br>' +
       '<b style="color:#f0d48a">포로</b><br>' +
       '· 전투에서 이기면 적 장수를 포로로 잡는다. 결과 창에서 <b>등용·노획·석방·처형</b>을 고른다.<br>' +
@@ -7910,8 +7958,8 @@
       '· 매달 정산 때 부상병의 일부가 <b>예비병력</b>으로 돌아온다 — 회복률은 민충·태수 정치력에 비례해 15~60%, 아무리 적어도 <b>최소 ' + SG3Engine.WOUNDED_HEAL_MIN + '명</b>은 회복된다.<br>' +
       '· 성 정보 창에는 성마다 값이 달라지는 <b>부상병·월 회복</b> 두 칸만 두고, 고정 규칙(손실의 30% · 최소 50명)은 부상병이 있을 때 안내 줄로 보여 준다. 자세한 쓰임은 <b>정보 → 도시 정보</b>의 부상병·월 회복 칸을 누르면 나온다.<br><br>' +
       '<b style="color:#f0d48a">헌제 · 작위 · 관직 (68차)</b><br>' +
-      '· <b>헌제</b>는 시나리오마다 다른 성에 있다(190 낙양 · 194 장안 · 201·207·211 허창 · 221은 없음). 그 성을 점령한 세력이 <b>헌제를 옹립</b>해 매달 명령력 +1 · 등용 +10% · 세입 +5% · 민충 +1/월 · 다른 세력 호감도 +2/월을 얻는다.<br>' +
-      '· 세력 <b>작위</b>는 보유 성 수와 세력 규모(병력+방어)로 오른다 — 자사 → 주목(3성·2만) → 대장군(5성·5만) → 승상(9성·10만) → 왕(14성·20만) → 황제(20성·35만). 승격하면 세력 전체 버프(전 성 민충 +5 · 전 장수 충성 +5)와 함께 명령력·등용·세입·전투 사기가 영구히 오른다.<br>' +
+      '· <b>헌제</b>는 시나리오마다 다른 성에 있다(190 낙양 · 194 장안 · 201·207·211 허창 · 221은 없음). 그 성을 점령한 세력이 <b>헌제를 옹립</b>해 매달 등용 +10% · 세입 +5% · 민충 +1/월 · 다른 세력 호감도 +2/월을 얻는다.<br>' +
+      '· 세력 <b>작위</b>는 보유 성 수와 세력 규모(병력+방어)로 오른다 — 자사 → 주목(3성·2만) → 대장군(5성·5만) → 승상(9성·10만) → 왕(14성·20만) → 황제(20성·35만). 승격하면 세력 전체 버프(전 성 민충 +5 · 전 장수 충성 +5)와 함께 등용·세입·전투 사기가 영구히 오른다.<br>' +
       '· <b>인사 → 🎖 관직 수여</b>(또는 장수 정보창)에서 작위로 해금되는 관직(표기장군·거기장군·진동장군·군사·태위·대장군)을 맡긴다(무료). 수여받은 장수는 <b>최대 병력 상한</b>(기본 ' + fmt(SG3Engine.OFFICER_CAP_BASE) + ' + 관직 증원)과 <b>충성</b>이 오른다.<br>' +
       '· 상단 배지(자사·헌제)를 누르면 <b>세력 정보</b>에서 다음 승격 조건과 버프를 볼 수 있다.<br><br>' +
       '<b style="color:#f0d48a">인연 · 원수 (68차)</b><br>' +
