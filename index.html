@@ -100,6 +100,23 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
 #topbar .exitbtn{flex:0 0 auto;padding:4px 7px;border-radius:8px;border:1px solid rgba(201,162,75,.5);
   background:rgba(201,162,75,.10);font-family:var(--f-title);font-size:11.5px;color:#e8cf90;white-space:nowrap}
 #topbar .exitbtn:active{background:rgba(201,162,75,.28)}
+/* 83차 M5 — 360px 소형 폰: 상단 바(메뉴·날짜·금/량·행동력·소리·종료)가 화면 밖으로 잘리지 않게 콤팩트하게 */
+#topbar > div{min-width:0}
+@media (max-width:380px){
+  #topbar{gap:3px;padding-left:5px;padding-right:5px}
+  #topbar .iconbtn{width:26px;height:26px;font-size:13px;border-radius:7px}
+  #topbar .ym{font-size:11.5px;letter-spacing:0}
+  #topbar .fname{display:none}
+  #topbar .ftags{gap:2px;flex-wrap:nowrap}
+  #topbar .ttag{font-size:8px;padding:0 4px;line-height:1.45}
+  #topbar .res{font-size:8.5px}
+  #topbar .res .cmdrow{gap:2px}
+  #topbar .res .cmdbadge{padding:0 4px 0 3px}
+  #topbar .res .cmdbadge b{font-size:11px}
+  #topbar .res .cmdbadge i,#topbar .res .cmdbadge s{font-size:8.5px}
+  #topbar .res .cmdzero{font-size:7.5px;max-width:74px}
+  #topbar .exitbtn{padding:3px 4px;font-size:9.5px;border-radius:6px}
+}
 .iconbtn{
   width:32px;height:32px;flex:0 0 auto;border:1px solid var(--line);border-radius:8px;
   background:rgba(255,255,255,.03);display:flex;align-items:center;justify-content:center;font-size:15px;
@@ -670,7 +687,8 @@ html[data-rot="1"] #start{background:
   overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #start .stfoot{margin:16px auto 0;padding:7px 12px;border-radius:12px;max-width:min(430px,90%);
   font-size:10.5px;color:#c0b394;text-align:center;line-height:1.65;flex:0 0 auto;
-  background:rgba(6,9,14,.52);border:1px solid rgba(201,162,75,.16);text-shadow:0 1px 3px rgba(0,0,0,.9)}
+  background:rgba(6,9,14,.52);border:1px solid rgba(201,162,75,.16);text-shadow:0 1px 3px rgba(0,0,0,.9);
+  word-break:keep-all;text-wrap:balance}   /* 83차 L2 — 어색한 1글자 줄바꿈 방지 */
 #start .stpage{width:100%;max-width:760px;margin:0 auto;flex:0 0 auto}
 /* 슬롯 목록은 몇 줄 안 되니 화면 가운데에 — 넘치면 auto 여백이 풀려 위부터 스크롤된다 */
 #start .stpage.slots{margin:auto;padding:6px 0 4px}
@@ -701,7 +719,7 @@ html[data-rot="1"] #start{background:
 .scard.pick:active{transform:translateY(1px);filter:brightness(1.22)}
 .scard .go{margin-top:7px;padding-top:5px;border-top:1px dashed rgba(201,162,75,.24);
   font-family:var(--f-title);font-size:11.5px;color:var(--gold-b);letter-spacing:.5px;text-align:right}
-.s1foot{text-align:center;font-size:10.5px;color:#9a917d;margin-top:12px;line-height:1.6}
+.s1foot{text-align:center;font-size:10.5px;color:#9a917d;margin-top:12px;line-height:1.6;word-break:keep-all;text-wrap:balance}
 /* 2단계 군주 선택 — 위에 고른 시나리오 이름 + ← 시나리오 다시 고르기 */
 .rhead{position:relative;border:1px solid rgba(201,162,75,.36);border-radius:12px;padding:9px 12px 10px;margin:0 0 2px;
   background:linear-gradient(135deg,rgba(201,162,75,.16),rgba(255,255,255,.02));text-align:left}
@@ -720,15 +738,16 @@ html[data-rot="1"] #start{background:
 @media (min-width:900px){ .sgrid{grid-template-columns:repeat(3,1fr)} }
 /* 가로로 눕힌 휴대폰·작은 창 — 머리말과 메뉴 높이를 줄여 한 화면에 들어오게 */
 @media (max-height:560px){
-  #start{padding-top:calc(6px + env(safe-area-inset-top))}
-  #start .stbrand,#start .brand{margin:0 0 8px}
+  #start{padding-top:calc(4px + env(safe-area-inset-top));padding-bottom:calc(6px + env(safe-area-inset-bottom))}
+  #start .menuwrap{padding:4px 0 2px}
+  #start .stbrand,#start .brand{margin:0 0 5px}
   #start .stbrand .cn,#start .brand .cn{font-size:21px;letter-spacing:7px}
   #start .stbrand .en,#start .brand .en{display:none}
-  #start .stbrand .sub,#start .brand .sub{font-size:10.5px;margin-top:3px}
-  #start .menu{gap:7px;width:min(520px,76%)}
-  #start .mbtn,#start .mpbtn{padding:8px 8px;font-size:14.5px;letter-spacing:2px}
-  #start .savelink{margin-top:8px;padding:5px 12px;font-size:10.5px}
-  #start .stfoot{margin-top:8px;font-size:9.5px}
+  #start .stbrand .sub,#start .brand .sub{font-size:10.5px;margin-top:2px}
+  #start .menu{gap:6px;width:min(520px,76%)}
+  #start .mbtn,#start .mpbtn{padding:7px 8px;font-size:14px;letter-spacing:2px}
+  #start .savelink{margin-top:6px;padding:4px 12px;font-size:10.5px}
+  #start .stfoot{margin-top:4px;margin-bottom:0;padding:3px 9px;font-size:9px;line-height:1.45}
   #start .stpage{max-width:640px}
   .secline{margin:10px 0 6px}
   /* 56차 — 가로(작은 높이)에서 1·2단계 화면이 한 화면에 들어오게 줄인다 */
@@ -857,7 +876,12 @@ html[data-rot="1"] #cutin .cinline{font-size:13px;padding:6px 8px}
    그래도 넘치면 제목 → 차례 순서로 줄어들고(말줄임) 칩들은 마지막에 다음 줄로 내려간다 */
 #battle .bhead{grid-area:bhead;padding:calc(8px + env(safe-area-inset-top)) 8px 5px;display:flex;align-items:center;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 /* 62차 — 좁은 세로 화면에서는 전투 이름을 숨긴다(어차피 몇 글자만 남아 잘린다). 그만큼 [종료]·칩이 한 줄에 들어간다 */
-@media (max-width:430px){ html:not(.is-wide) #battle .bhead .t{display:none} }
+/* 83차 L3 — 폭 430px 이하 세로 전투에서도 "업 → 평원" 같은 짧은 전투 제목을 보여 준다 */
+@media (max-width:430px){
+  html:not(.is-wide) #battle .bhead .t{display:block;flex:1 1 auto;min-width:46px;max-width:44%;font-size:11px}
+  html:not(.is-wide) #battle .bhead .sm{font-size:9.5px}
+  html:not(.is-wide) #battle .bhead .sup,html:not(.is-wide) #battle .bhead .wx{font-size:8.5px;padding:1px 2px}
+}
 #battle .bhead .t{font-family:var(--f-title);font-size:15px;color:var(--gold-b);flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #battle .bhead .sm{font-family:var(--f-num);font-size:10.5px;color:var(--muted);flex:0 1 auto;min-width:0;text-align:right;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1639,6 +1663,15 @@ html.is-wide #turnbtn{
   display:flex;align-items:center;justify-content:center;
   font-size:12px;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
+/* 83차 — 핵심 수치 6칸(병력·금·군량·행동력·훈련·민충) 세로·가로 공통 정렬 */
+.keystrip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:6px 9px 5px;padding:4px 5px;border-radius:8px;
+  border:1px solid rgba(201,162,75,.30);background:rgba(201,162,75,.07)}
+.keystrip .ks{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;text-align:center}
+.keystrip .ks i{font-style:normal;font-size:8.5px;color:#9a917d;white-space:nowrap;line-height:1.2}
+.keystrip .ks b{font-family:var(--f-num);font-size:11px;color:#f0d48a;white-space:nowrap;line-height:1.25;letter-spacing:-.2px}
+html.is-wide .keystrip{margin:3px 6px 2px;padding:2px 4px;gap:2px}
+html.is-wide .keystrip .ks i{font-size:7.5px}
+html.is-wide .keystrip .ks b{font-size:10px}
 /* 가로 상단 수치 6칸 — 글자를 줄이고 칸 여백을 줄여 긴 숫자도 최대한 다 보이게 */
 html.is-wide .wnums{padding:5px 6px;gap:2px}
 html.is-wide .wnum{padding:2px 0}
@@ -2487,11 +2520,13 @@ html.is-wide #monthbanner{top:calc(50px + env(safe-area-inset-top))}
 .r2sum .fdiff{margin-left:auto;font-size:10px;font-family:var(--f-title)}
 .r2s-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:10.5px;color:#b7ab90}
 .r2s-row b{font-family:var(--f-num);font-size:12px;color:#ffe6a6}
-.r2s-tops{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;overflow:hidden;margin-top:5px}
-.r2s-lbl{font-style:normal;font-size:9.5px;color:#8d8676;margin-right:1px}
+/* 83차 L1 — "핵심 장수"·장수 이름이 한 글자씩 세로로 꺾이거나 세 번째 장수가 잘리지 않게
+   nowrap + 줄바꿈 허용 (좁은 화면에서는 다음 줄로 넘긴다) */
+.r2s-tops{display:flex;align-items:center;gap:4px;flex-wrap:wrap;overflow:visible;margin-top:5px}
+.r2s-lbl{font-style:normal;font-size:9.5px;color:#8d8676;margin-right:1px;white-space:nowrap;flex:0 0 auto}
 .r2s-top{display:inline-flex;align-items:center;gap:3px;padding:1px 5px 1px 2px;border-radius:8px;
-  border:1px solid rgba(201,162,75,.3);background:rgba(201,162,75,.08)}
-.r2s-top em{font-style:normal;font-size:10px;color:#efe3c4}
+  border:1px solid rgba(201,162,75,.3);background:rgba(201,162,75,.08);flex:0 0 auto;max-width:100%}
+.r2s-top em{font-style:normal;font-size:10px;color:#efe3c4;white-space:nowrap}
 .r2diff{
   border:1px solid rgba(201,162,75,.45);border-radius:11px;padding:6px 8px 7px;
   background:linear-gradient(180deg,rgba(26,36,58,.86),rgba(10,14,22,.86));
@@ -2534,7 +2569,7 @@ html.is-wide #monthbanner{top:calc(50px + env(safe-area-inset-top))}
   box-shadow:0 0 0 1px rgba(240,212,138,.45),0 0 14px rgba(240,212,138,.3)}
 .r2card:active{transform:scale(.98)}
 .r2page .startbtn{margin-top:8px;padding:11px 10px;font-size:16px}
-.r2foot{text-align:center;font-size:10px;color:#8b8574;margin-top:8px;line-height:1.55}
+.r2foot{text-align:center;font-size:10px;color:#8b8574;margin-top:8px;line-height:1.55;word-break:keep-all;text-wrap:balance}
 #tb-diff{font-family:var(--f-title)}
 #tb-diff.easy{color:#9fe0b4;border-color:rgba(110,200,140,.6)}
 #tb-diff.hard{color:#ffb9a2;border-color:rgba(220,120,90,.7)}
@@ -2566,7 +2601,7 @@ html.is-wide .r2head .rsum{display:none}
 html.is-wide .r2s-fn{font-size:13px}
 html.is-wide .r2s-top em{font-size:9px}
 html.is-wide .r2s-lbl{display:none}
-html.is-wide .r2s-tops{margin-top:2px;gap:3px}
+html.is-wide .r2s-tops{margin-top:2px;gap:3px;flex-wrap:wrap;overflow:visible}
 html.is-wide .r2s-row{margin-top:1px;font-size:9.5px;gap:5px}
 html.is-wide .r2s-row b{font-size:11px}
 html.is-wide .r2diffhd{margin-bottom:2px}

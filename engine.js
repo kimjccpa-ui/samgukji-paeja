@@ -62,11 +62,35 @@ var SG3Engine = (function () {
     { k: 'hard', n: '상', sub: '고급', label: '상 (고급)',
       desc: '내정·징병 비용 1.15배 · 등용·외교 −8% · 적군 병력·금·군량 1.25배에 적극 출진' }
   ];
+  /* 83차 — 난이도별 첫 침공 유예(개월)와 한 달 플레이어 대상 최대 침공 횟수
+     · 하(초급): 12개월 유예 · 한 달 최대 1회 침공
+     · 중(보통): 6개월 유예 · 최대 2회
+     · 상(고급): 3개월 유예 · 최대 2회 */
   var DIFF_MODS = {
-    easy:   { k: 'easy',   n: '하', sub: '초급', label: '하 (초급)', costMul: 0.8,  devGain: 1.2, diploBonus: 10, aiTroops: 0.85, aiGoldFood: 1.0,  aiAttack: -18, aiNeed: 1.0,  aiMinTroops: 6000, aiFill: 0.60 },
-    normal: { k: 'normal', n: '중', sub: '보통', label: '중 (보통)', costMul: 1.0,  devGain: 1.0, diploBonus: 0,  aiTroops: 1.0,  aiGoldFood: 1.0,  aiAttack: 0,   aiNeed: 1.0,  aiMinTroops: 5000, aiFill: 0.75 },
-    hard:   { k: 'hard',   n: '상', sub: '고급', label: '상 (고급)', costMul: 1.15, devGain: 1.0, diploBonus: -8, aiTroops: 1.25, aiGoldFood: 1.25, aiAttack: 22,  aiNeed: 0.75, aiMinTroops: 3500, aiFill: 0.90 }
+    easy:   { k: 'easy',   n: '하', sub: '초급', label: '하 (초급)', costMul: 0.8,  devGain: 1.2, diploBonus: 10, aiTroops: 0.85, aiGoldFood: 1.0,  aiAttack: -18, aiNeed: 1.0,  aiMinTroops: 6000, aiFill: 0.60, aiInvadeAfter: 12, aiMaxPlayerAttacks: 1 },
+    normal: { k: 'normal', n: '중', sub: '보통', label: '중 (보통)', costMul: 1.0,  devGain: 1.0, diploBonus: 0,  aiTroops: 1.0,  aiGoldFood: 1.0,  aiAttack: 0,   aiNeed: 1.0,  aiMinTroops: 5000, aiFill: 0.75, aiInvadeAfter: 6,  aiMaxPlayerAttacks: 2 },
+    hard:   { k: 'hard',   n: '상', sub: '고급', label: '상 (고급)', costMul: 1.15, devGain: 1.0, diploBonus: -8, aiTroops: 1.25, aiGoldFood: 1.25, aiAttack: 22,  aiNeed: 0.75, aiMinTroops: 3500, aiFill: 0.90, aiInvadeAfter: 3,  aiMaxPlayerAttacks: 2 }
   };
+  /* 83차 — 첫 침공 유예가 끝났는가. st.turn 은 1부터 시작하는 이번 달 순번이다
+     (turn 1 = 게임 첫 달 · turn 12 = 12번째 달). 유예 N개월이면 turn > N 부터 침공한다. */
+  function aiInvadeAfterMonths(st) { return diffMods(st).aiInvadeAfter || 0; }
+  function aiCanInvadePlayer(st) {
+    var after = aiInvadeAfterMonths(st);
+    if (after <= 0) return true;
+    return (Number(st.turn) || 1) > after;
+  }
+  function aiMaxPlayerAttacks(st) {
+    var dm = diffMods(st);
+    return dm.aiMaxPlayerAttacks || 2;
+  }
+  /* 83차 — AI 세력의 월 행동 횟수: 성 4개마다 +1 (최소 1 · 최대 5) */
+  var AI_ACTION_CITY_STEP = 4;
+  var AI_ACTION_MAX = 5;
+  function aiActionCount(cityCount) {
+    var n = Number(cityCount) || 0;
+    if (n <= 0) return 0;
+    return Math.max(1, Math.min(AI_ACTION_MAX, 1 + Math.floor(n / AI_ACTION_CITY_STEP)));
+  }
   function difficultyOf(st) {
     var k = st && st.difficulty;
     return DIFF_MODS[k] ? k : 'normal';
@@ -4071,7 +4095,20 @@ var SG3Engine = (function () {
     });
     return out;
   }
-  function pendingHistory(st) { return st && st.pendingEvents ? st.pendingEvents.slice() : []; }
+  /* 83차 — 새 게임·달 넘김에서 밀린 역사 사건은 내 세력이 당사자인 사건을 먼저 보여 준다
+     (예: 동탁으로 시작하면 연환계 — histContext.isPlayer 우선). */
+  function pendingHistory(st) {
+    var list = (st && st.pendingEvents) ? st.pendingEvents.slice() : [];
+    if (st && list.length > 1) {
+      var mine = [], news = [];
+      list.forEach(function (id) {
+        var ctx = histContext(st, id);
+        (ctx && ctx.isPlayer ? mine : news).push(id);
+      });
+      return mine.concat(news);
+    }
+    return list;
+  }
 
   /* ---------- 자연재해 (홍수·병충해·가뭄) ----------
      홍수는 큰 강에 접한 성(강변)에 거의 몰려 일어나고,
@@ -4573,12 +4610,32 @@ var SG3Engine = (function () {
       if (!f.alive) return;
       try { aiFaction(st, f); } catch (e) { /* AI 오류는 게임을 멈추지 않는다 */ }
     });
+    /* 83차 — 후반 고착 해소: 압도적 세력 앞의 약소 AI 세력이 항복 권고를 받아들여 흡수된다 */
+    try { aiAbsorbWeak(st); } catch (e2) { /* 흡수 오류도 게임을 멈추지 않는다 */ }
+  }
+
+  /* 83차 — 공격 부대의 실제 병력 합계 (출진 장수 병력 합 · 없으면 성 병력의 92%)
+     방어전 경보에서 '적 병력'은 출발 성 전체 병력이 아니라 이 출진 부대 병력이어야 한다. */
+  function attackForceTroops(st, fromName, officerNames) {
+    var from = st && st.cities ? st.cities[fromName] : null;
+    if (!from) return 0;
+    var names = (officerNames || []).slice(0, 5);
+    var sum = 0, cnt = 0;
+    names.forEach(function (n) {
+      if (!officerObj(st, n)) return;
+      cnt++;
+      var t = troopsOf(st, n) || 0;
+      if (t > 0) sum += t;
+    });
+    if (sum <= 0) sum = Math.max(600, Math.floor((from.troops || 0) * 0.92));
+    return Math.round(sum);
   }
 
   function aiFaction(st, f) {
     var cs = citiesOf(st, f.id);
     if (!cs.length) return;
     var ruler = rulerOf(st, f.id);
+    var dm = diffMods(st);
 
     // 0) 세율 조정 — 민심이 무너지면 낮추고, 금이 마르면 올린다
     if (typeof f.taxRate !== 'number') f.taxRate = TAX_DEFAULT;
@@ -4592,36 +4649,50 @@ var SG3Engine = (function () {
       if (want !== f.taxRate) f.taxRate = want;
     }
 
-    // 1) 내정: 개발도가 낮은 성 하나
-    var dev = cs.slice().sort(function (a, b) { return (a.land + a.comm) - (b.land + b.comm); })[0];
-    var offs = officersOf(st, dev.name).map(function (o) { return officerObj(st, o.name); }).filter(Boolean);
-    if (offs.length) {
+    /* 83차 — 월 행동 횟수 = 성 수에 비례 (성 4개당 +1 · 최대 5)
+       대세력은 내정·징병·공세를 여러 방면에서 동시에 펼칠 수 있다. */
+    var actions = aiActionCount(cs.length);
+
+    // 1) 내정: 개발도가 낮은 성부터 차례로 (행동 횟수의 절반 남짓)
+    var devN = Math.min(cs.length, Math.max(1, Math.ceil(actions / 2)));
+    var devOrder = cs.slice().sort(function (a, b) { return (a.land + a.comm) - (b.land + b.comm); });
+    for (var di = 0; di < devN; di++) {
+      var dev = devOrder[di];
+      var offs = officersOf(st, dev.name).map(function (o) { return officerObj(st, o.name); }).filter(Boolean);
+      if (!offs.length) continue;
       var best = offs.slice().sort(function (a, b) { return (b.pol + b.charm) - (a.pol + a.charm); })[0];
       var act = (dev.land < dev.comm) ? 'devLand' : 'devComm';
       if (dev.order < 50) act = 'patrol';
       develop(st, dev, best, act);
     }
-    // 2) 징병/훈련
-    if (cs.length) {
-      var rc = cs.slice().sort(function (a, b) { return b.gold - a.gold; })[0];
+    // 2) 징병/훈련 — 금이 많은 성부터 차례로 (행동 횟수만큼)
+    var rcOrder = cs.slice().sort(function (a, b) { return b.gold - a.gold; });
+    for (var ai2 = 0; ai2 < actions; ai2++) {
+      var rc = rcOrder[ai2 % rcOrder.length];
       var rcOffs = officersOf(st, rc.name).map(function (o) { return officerObj(st, o.name); }).filter(Boolean);
-      if (rcOffs.length) {
-        var bo = rcOffs[0];
-        if (rc.troops < maxTroops(rc) * diffMods(st).aiFill && rc.gold > 250 && rc.food > 4000) recruitAI(st, rc, bo);
-        else if (rc.train < 75 && rc.gold > 120) trainAI(st, rc, bo);
-      }
+      if (!rcOffs.length) continue;
+      var bo = rcOffs[0];
+      if (rc.troops < maxTroops(rc) * diffMods(st).aiFill && rc.gold > 250 && rc.food > 4000) recruitAI(st, rc, bo);
+      else if (rc.train < 75 && rc.gold > 120) trainAI(st, rc, bo);
     }
     // 2-2) 재야 인재 — 수색하고 등용한다 (플레이어처럼 매달 하지는 않는다)
     aiFreeTalent(st, f);
-    // 3) 공격 판단
-    var atk = chooseAttack(st, f);
-    if (atk) {
+    // 3) 공격 판단 — 행동 횟수만큼, 서로 다른 출발 성에서 여러 방면으로 공세를 펼친다
+    var atkCap = Math.min(actions, 4);
+    var usedFrom = {}, usedTo = {};
+    var maxPb = aiMaxPlayerAttacks(st);
+    for (var ak = 0; ak < atkCap; ak++) {
+      var atk = chooseAttack(st, f, { usedFrom: usedFrom, usedTo: usedTo });
+      if (!atk) break;
+      usedFrom[atk.from] = 1; usedTo[atk.to] = 1;
       var defender = st.cities[atk.to];
       if (defender.owner && isHumanFaction(st, defender.owner)) {
-        if (st.pendingBattles.length < 2) {
+        if (st.pendingBattles.length < maxPb) {
+          var forceT = attackForceTroops(st, atk.from, atk.officers);
           st.pendingBattles.push({
             from: atk.from, to: atk.to, attacker: f.id, defender: defender.owner,
-            officers: atk.officers, aiAttack: true
+            officers: atk.officers, aiAttack: true,
+            troops: forceT, fromTroops: Math.round(st.cities[atk.from].troops || 0)
           });
           addLog(st, '⚔ ' + f.name + '군이 ' + atk.to + '을(를) 공격해 왔다!');
         }
@@ -4754,7 +4825,11 @@ var SG3Engine = (function () {
     return 1 + eff / 260 + (city.order / 400) + (city.train / 500);
   }
 
-  function chooseAttack(st, f) {
+  /* 83차 — opts: { usedFrom: {성:1}, usedTo: {성:1} } 이면 그 성은 이번 달에 이미 출진했거나
+     공격 대상으로 삼은 것이라 건너뛴다 (대세력이 여러 방면에서 동시에 공세를 펼치게). */
+  function chooseAttack(st, f, opts) {
+    opts = opts || {};
+    var usedFrom = opts.usedFrom || null, usedTo = opts.usedTo || null;
     var cs = citiesOf(st, f.id);
     var dm = diffMods(st);                        /* 76차 — 난이도별 AI 공격 성향 */
     /* 공동 공격 약속 — 플레이어와 맺은 목표 성을 먼저 친다 */
@@ -4800,14 +4875,19 @@ var SG3Engine = (function () {
       return feud;
     }
     var best = null, bestScore = 0;
+    /* 83차 — 첫 침공 유예: 유예 기간에는 플레이어의 성을 노리지 않는다 */
+    var canInvade = aiCanInvadePlayer(st);
     cs.forEach(function (c) {
       if (c.troops < dm.aiMinTroops) return;
+      if (usedFrom && usedFrom[c.name]) return;
       var offs = officersOf(st, c.name);
       if (!offs.length) return;
       SG3.city(c.name).adj.forEach(function (n) {
         var t = st.cities[n];
         if (!t || t.owner === f.id) return;
         if (t.owner && isAlly(st, f.id, t.owner)) return;
+        if (usedTo && usedTo[n]) return;
+        if (t.owner && isHumanFaction(st, t.owner) && !canInvade) return;
         var need = t.troops * (1 + Math.min(t.def || 0, 300) / 320) * dm.aiNeed;
         var score = c.troops - need;
         if (score > 0 && score > bestScore) {
@@ -5001,6 +5081,86 @@ var SG3Engine = (function () {
     return { ok: true, city: city.name, to: dest.name, attacker: attacker, officers: movers,
       troops: troops, gold: gold, food: food, wounded: wounded,
       msg: '🏳 ' + city.name + '을(를) 버리고 ' + dest.name + '(으)로 후퇴했다 — 장수 ' + movers.length + '명 · 병력 ' + troops.toLocaleString() + '명 철수' };
+  }
+
+  /* ============================================================
+     83차 — 약소 AI 세력의 항복 권고 · 흡수 (후반 고착 해소)
+     · 조건: AI 세력이 성 1~2개만 가졌고, 국경을 맞댄 AI 세력이 성 수·병력에서 압도적
+       (성 수 6배 이상 또는 병력 9배 이상 · 이웃 세력이 성을 2개 이상 더 가짐).
+     · 한 달에 확률(1성 26% · 2성 18%)로 항복 권고가 받아들여져 그 세력의 성·장수가
+       압도적 세력에 흡수된다. 플레이어 세력은 대상도, 흡수 주체도 되지 않는다.
+     ============================================================ */
+  var AI_ABSORB_MAX_CITIES = 2;
+  var AI_ABSORB_RATIO = 6;
+  var AI_ABSORB_CHANCE = 14;
+  function absorbFaction(st, fromId, intoId) {
+    var wf = st.factions[fromId], df = st.factions[intoId];
+    if (!wf || !df || fromId === intoId) return false;
+    if (!wf.alive || !df.alive) return false;
+    var wcs = citiesOf(st, fromId);
+    if (!wcs.length) return false;
+    wcs.forEach(function (c) {
+      c.owner = intoId;
+      c.gov = df.ruler || null;
+      c.order = clamp(Math.round((c.order || 0) + 8), 0, 100);
+      dropDelegations(st, c.name);
+    });
+    Object.keys(st.officers).forEach(function (on) {
+      var o = st.officers[on];
+      if (!o) return;
+      if (o.status === 'active' && o.faction === fromId) {
+        o.faction = intoId;
+        o.loyalty = Math.max(60, Math.min(85, o.loyalty || 60));
+        o.acted = true;
+      }
+    });
+    wf.alive = false;
+    if (st.allies) Object.keys(st.allies).forEach(function (k) { if (k.indexOf(fromId) >= 0) delete st.allies[k]; });
+    if (st.relations) Object.keys(st.relations).forEach(function (k) { if (k.indexOf(fromId) >= 0) delete st.relations[k]; });
+    if (st.instigated) Object.keys(st.instigated).forEach(function (k) { if (k.indexOf(fromId) >= 0) delete st.instigated[k]; });
+    autoGovernors(st);
+    ensureRuler(st, intoId);
+    addLog(st, '🏳 ' + wf.name + '군이 ' + df.name + '군의 압도적 기세에 항복 권고를 받아들여 흡수되었다 — 성 ' + wcs.length + '개 · 장수 합류');
+    return true;
+  }
+  function aiAbsorbWeak(st) {
+    var out = [];
+    var cands = aliveFactions(st).filter(function (f) { return !isHumanFaction(st, f.id); });
+    cands.forEach(function (wf) {
+      if (!wf || !wf.alive) return;
+      if (isHumanFaction(st, wf.id)) return;
+      var wcs = citiesOf(st, wf.id);
+      if (!wcs.length || wcs.length > AI_ABSORB_MAX_CITIES) return;
+      var wTroops = 0;
+      wcs.forEach(function (c) { wTroops += Math.max(0, c.troops || 0); });
+      var nbr = {};
+      wcs.forEach(function (c) {
+        (SG3.city(c.name).adj || []).forEach(function (n) {
+          var t = st.cities[n];
+          if (t && t.owner && t.owner !== wf.id) nbr[t.owner] = 1;
+        });
+      });
+      var best = null, bestCities = 0;
+      Object.keys(nbr).forEach(function (nid) {
+        var nf = st.factions[nid];
+        if (!nf || !nf.alive || nid === wf.id) return;
+        if (isHumanFaction(st, nid)) return;
+        var ncs = citiesOf(st, nid);
+        if (ncs.length < wcs.length + 2) return;
+        var nTroops = 0;
+        ncs.forEach(function (c) { nTroops += Math.max(0, c.troops || 0); });
+        var cRatio = ncs.length / Math.max(1, wcs.length);
+        var tRatio = nTroops / Math.max(1, wTroops);
+        if (cRatio >= AI_ABSORB_RATIO || tRatio >= AI_ABSORB_RATIO * 1.5) {
+          if (ncs.length > bestCities) { bestCities = ncs.length; best = nid; }
+        }
+      });
+      if (!best) return;
+      var chance = AI_ABSORB_CHANCE + (wcs.length <= 1 ? 12 : 4);
+      if (!roll(chance)) return;
+      if (absorbFaction(st, wf.id, best)) out.push({ from: wf.id, into: best, cities: wcs.length });
+    });
+    return out;
   }
 
   function handlePrisoner(st, name, choice) {
@@ -6438,6 +6598,19 @@ var SG3Engine = (function () {
     takeSortieSupply: takeSortieSupply,
     applyBattleResult: applyBattleResult,
     endTurn: endTurn,
+    /* 83차 — 침공 유예 · AI 행동·흡수 · 방어전 공격 부대 병력 (검증용 공개) */
+    aiInvadeAfterMonths: aiInvadeAfterMonths,
+    aiCanInvadePlayer: aiCanInvadePlayer,
+    aiMaxPlayerAttacks: aiMaxPlayerAttacks,
+    aiActionCount: aiActionCount,
+    AI_ACTION_CITY_STEP: AI_ACTION_CITY_STEP,
+    AI_ACTION_MAX: AI_ACTION_MAX,
+    AI_ABSORB_MAX_CITIES: AI_ABSORB_MAX_CITIES,
+    AI_ABSORB_RATIO: AI_ABSORB_RATIO,
+    attackForceTroops: attackForceTroops,
+    chooseAttack: chooseAttack,
+    absorbFaction: absorbFaction,
+    aiAbsorbWeak: aiAbsorbWeak,
     resumeAfterBattles: resumeAfterBattles,
     retreatFromCity: retreatFromCity,
     recoverPhase: recoverPhase,

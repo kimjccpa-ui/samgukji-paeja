@@ -274,12 +274,23 @@ var SG3BGM = (function () {
   }
 
   /* ---------- 준비 ---------- */
+  /* 83차 L4 — 첫 사용자 제스처 전에는 AudioContext 를 만들지 않는다.
+     예전에는 첫 화면 그리기만 해도 isSupported() → ensure() 가 AudioContext 를 만들어
+     브라우저가 "user gesture 가 있어야 AudioContext 를 시작할 수 있다" 경고를 반복해 냈다.
+     이제 생성자는 첫 사용자 제스처(SG3BGM.unlock) 때 한 번만 초기화한다. */
+  var userGestured = false;
+  var audioCtor = null;
+  function getAudioCtor() {
+    if (audioCtor !== null) return audioCtor || null;
+    try {
+      audioCtor = (typeof window !== 'undefined' && window) ? (window.AudioContext || window.webkitAudioContext || null) : null;
+    } catch (e) { audioCtor = null; }
+    return audioCtor || null;
+  }
   function ensure() {
     if (ctx) return ctx;
-    var AC = null;
-    try {
-      if (typeof window !== 'undefined' && window) AC = window.AudioContext || window.webkitAudioContext;
-    } catch (e) { AC = null; }
+    if (!userGestured) return null;      /* 83차 L4 — 제스처 전 생성 금지 */
+    var AC = getAudioCtor();
     if (!AC) return null;
     try {
       ctx = new AC();
@@ -289,7 +300,9 @@ var SG3BGM = (function () {
     } catch (e) { ctx = null; master = null; }
     return ctx;
   }
-  function isSupported() { return !!ensure() || audioSupported(); }
+  /* 83차 L4 — 지원 여부는 생성자 존재로만 판단한다 (AudioContext 를 만들지 않는다) */
+  function isSupported() { return !!getAudioCtor() || audioSupported(); }
+  function hasAudioContext() { return !!ctx; }
 
   /* 안드로이드 웹뷰는 사용자 제스처 전까지 AudioContext 를 suspended 로 잡아 둔다.
      그래서 '잠금 해제'는 한 번이 아니라 제스처마다 불러 줘야 한다 (ui.js 가 붙인다). */
@@ -304,6 +317,8 @@ var SG3BGM = (function () {
     } catch (e) { return false; }
   }
   function unlock() {
+    /* 83차 L4 — 첫 사용자 제스처: 이 순간에만 AudioContext 를 초기화한다 (ensure 는 ctx 가 있으면 그대로 돌려준다) */
+    userGestured = true;
     if (!on) return false;
     var ac = ensure();
     if (ac) resumeCtx();
@@ -984,6 +999,8 @@ var SG3BGM = (function () {
   /* 효과음 하나 — on 이 꾼지면 즉시 무음, 모르는 이름도 조용히 무시 */
   function sfx(kind, n) {
     if (!on) return false;
+    /* 83차 L4 — 첫 제스처 전에는 소리를 만들지 않는다 (AudioContext 생성 경고 방지) */
+    if (!userGestured) return false;
     if (!ensure()) return false;
     resumeCtx();
     var fn = SFX[kind];
@@ -1104,6 +1121,8 @@ var SG3BGM = (function () {
     trackVol: function () { return trackVolFor(theme); },
     audioPlaying: function () { return !!audioPlaying; },
     audioSupported: audioSupported,
+    audioContextCreated: hasAudioContext,
+    gestured: function () { return !!userGestured; },
     themes: themes,
     setSeason: setSeason,
     seasonOf: seasonOf,

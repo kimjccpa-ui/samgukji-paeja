@@ -328,35 +328,224 @@ var SG3MP = (function () {
     }
     return (out.s.length || out.c.length || out.d.length) ? out : null;
   }
+  /* 83차 M8 — __proto__ · constructor · prototype 키 접근을 원천 차단한다 */
+  var DANGER_KEYS = ['__proto__', 'constructor', 'prototype'];
+  function badKey(k) {
+    if (typeof k === 'number') return false;
+    if (typeof k !== 'string') return true;
+    return DANGER_KEYS.indexOf(k) >= 0;
+  }
+  /* 값 안에 숨은 위험 키도 제거하고 순수 JSON 값으로 복사한다 */
+  function safeValue(v, depth) {
+    if (v === null || typeof v !== 'object') return v;
+    if ((depth || 0) > 40) return null;
+    if (Array.isArray(v)) {
+      var arr = [];
+      for (var i = 0; i < v.length; i++) arr.push(safeValue(v[i], (depth || 0) + 1));
+      return arr;
+    }
+    var out = {};
+    for (var k in v) {
+      if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+      if (badKey(k)) continue;
+      out[k] = safeValue(v[k], (depth || 0) + 1);
+    }
+    return out;
+  }
+  function hasDangerKey(v, depth) {
+    if (v === null || typeof v !== 'object') return false;
+    if ((depth || 0) > 40) return true;
+    for (var k in v) {
+      if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+      if (badKey(k)) return true;
+      if (hasDangerKey(v[k], (depth || 0) + 1)) return true;
+    }
+    return false;
+  }
   function parentOf(root, path, create) {
     var cur = root;
     for (var i = 0; i < path.length - 1; i++) {
       var k = path[i];
-      if (cur[k] === undefined || cur[k] === null || typeof cur[k] !== 'object') {
+      if (badKey(k)) return null;
+      var own = Object.prototype.hasOwnProperty.call(cur, k);
+      if (!own || cur[k] === undefined || cur[k] === null || typeof cur[k] !== 'object') {
         if (!create) return null;
         cur[k] = typeof path[i + 1] === 'number' ? [] : {};
       }
       cur = cur[k];
+      if (cur === null || typeof cur !== 'object') return null;
     }
     return cur;
+  }
+  function safePath(path) {
+    if (!Array.isArray(path) || !path.length) return false;
+    for (var i = 0; i < path.length; i++) if (badKey(path[i])) return false;
+    return true;
   }
   function applyPatch(obj, p) {
     var i;
     if (!p) return obj;
     if (p.d) for (i = 0; i < p.d.length; i++) {
-      var dp = p.d[i]; var dpPar = parentOf(obj, dp, false); if (dpPar) delete dpPar[dp[dp.length - 1]];
+      var dp = p.d[i]; if (!safePath(dp)) continue;
+      var dpPar = parentOf(obj, dp, false); if (dpPar) delete dpPar[dp[dp.length - 1]];
     }
     if (p.c) for (i = 0; i < p.c.length; i++) {
-      var cp = p.c[i]; var cpPar = parentOf(obj, cp[0], false);
+      var cp = p.c[i]; if (!cp || !safePath(cp[0])) continue;
+      var cpPar = parentOf(obj, cp[0], false);
       if (cpPar) { var ck = cp[0][cp[0].length - 1]; if (ck === undefined) { if (Array.isArray(cpPar)) cpPar.length = cp[1]; } else cpPar[ck].length = cp[1]; }
     }
     if (p.s) for (i = 0; i < p.s.length; i++) {
       var sp = p.s[i], path = sp[0], val = sp[1];
-      if (!path.length) { obj = val; continue; }
+      if (!safePath(path)) continue;
+      if (!path.length) { obj = safeValue(val); continue; }
       var par = parentOf(obj, path, true); if (!par) continue;
-      par[path[path.length - 1]] = val;
+      var lastK = path[path.length - 1];
+      if (badKey(lastK)) continue;
+      par[lastK] = safeValue(val);
     }
     return obj;
+  }
+
+  /* ============================================================
+     83차 M8 — 게스트(손님) 패치 검증
+     · 게스트가 보낸 패치는 자기 세력과 관련된 경로만 수정할 수 있다.
+       · cities[성]: 지금 자기 성이거나, 자기가 잡은 전투 잠금의 목표 성
+       · officers[장수]: 자기 세력 장수 · 자기(또는 잠금 목표) 성에 있는 장수 · 그 성의 포로
+       · factions[세력]: 자기 세력 (또는 잠금 목표 성의 옛 주인 — 함락으로 alive=false)
+       · relations/allies/instigated: 키에 자기 세력 id 가 들어간 쌍만
+       · offices[세력]: 자기 세력만 · treasures: 자기 보물/자기 장수가 지닌 것만
+       · ambushes[성]: 자기 세력의 첩자만
+       · turn·year·month·phase·pendingBattles·mp·playerFaction·notices·commandLeft·saveFoodScale 등은 거부
+     · 경로·값 안에 __proto__ · constructor · prototype 이 있으면 통째로 거부한다.
+     ============================================================ */
+  var GUEST_ROOTS = ['cities', 'officers', 'factions', 'relations', 'allies', 'spies', 'instigated', 'ambushes',
+    'treasures', 'offices', 'log', 'stats', 'pendingEvents', 'eventsDone', 'chronicle',
+    'emperorCity', 'emperorFaction', 'pendingTitle', 'pendingEmperor', 'stratBonus', 'commandLeft', 'liveBattle'];
+  var GUEST_SCALARS = ['emperorCity', 'emperorFaction', 'pendingTitle', 'pendingEmperor', 'stratBonus', 'commandLeft', 'liveBattle'];
+  var GUEST_TOP_ARRAYS = ['log', 'chronicle', 'pendingEvents'];
+  var GUEST_MAX_ENTRIES = 20000;
+  function guestPatchError(st, patch, fid, pid, lockOverride) {
+    if (!patch || typeof patch !== 'object') return 'empty';
+    if (!fid) return 'fid';
+    var lock = lockOverride || ((st.mp && st.mp.lock && st.mp.lock.by === pid) ? st.mp.lock : null);
+    var lockedTo = (lock && lock.kind === 'battle' && lock.by === pid && lock.to && st.cities && st.cities[lock.to]) ? lock.to : null;
+    function cityAllowed(cn) {
+      if (typeof cn !== 'string' || !st.cities || !st.cities[cn]) return false;
+      if (st.cities[cn].owner === fid) return true;
+      if (lockedTo && cn === lockedTo) return true;
+      return false;
+    }
+    function officerAllowed(on) {
+      if (typeof on !== 'string' || !st.officers || !st.officers[on]) return false;
+      var o = st.officers[on];
+      if (o.faction === fid) return true;
+      if (o.city && cityAllowed(o.city)) return true;
+      if (o.prisonCity && cityAllowed(o.prisonCity)) return true;
+      return false;
+    }
+    function treasureAllowed(tid, val, isSet) {
+      var ex = st.treasures ? st.treasures[tid] : null;
+      if (ex) {
+        var exOk = ex.vault === fid || (ex.holder && officerAllowed(ex.holder));
+        if (!exOk) return false;
+      }
+      if (isSet && val && typeof val === 'object') {
+        if (val.vault && val.vault !== fid) return false;
+        if (val.holder && !officerAllowed(val.holder)) return false;
+      }
+      return true;
+    }
+    function valueAllowed(root, path, val, isSet) {
+      if (isSet && hasDangerKey(val)) return false;
+      if (root === 'spies') {
+        if (path.length !== 2) return false;
+        return !!(st.cities && st.cities[path[1]]);
+      }
+      if (root === 'ambushes') {
+        if (!(st.cities && st.cities[path[1]])) return false;
+        var exA = st.ambushes && st.ambushes[path[1]];
+        if (exA && exA.faction !== fid) return false;
+        if (isSet && path.length === 2 && val && typeof val === 'object' && val.faction !== fid) return false;
+        return true;
+      }
+      if (root === 'treasures') return treasureAllowed(path[1], isSet ? val : null, isSet);
+      if (root === 'stats') return typeof val === 'number' || typeof val === 'boolean' || val === null || typeof val === 'string';
+      if (root === 'offices') return path.length >= 2 && path[1] === fid;
+      return true;
+    }
+    function pathAllowed(path, val, isSet, isCut) {
+      if (!safePath(path)) return false;
+      var root = path[0];
+      if (GUEST_ROOTS.indexOf(root) < 0) return false;
+      if (path.length === 1) {
+        /* 최상위 스칼라(작위·헌제 대기·commandLeft 등)나 기록 배열의 길이 조정(cut)만 허용 */
+        if (isCut) return GUEST_TOP_ARRAYS.indexOf(root) >= 0;
+        if (isSet) return GUEST_SCALARS.indexOf(root) >= 0;
+        return false;
+      }
+      switch (root) {
+        case 'cities': if (!cityAllowed(path[1])) return false; break;
+        case 'officers': if (!officerAllowed(path[1])) return false; break;
+        case 'factions':
+          if (path[1] !== fid) {
+            if (!(lockedTo && st.cities[lockedTo] && st.cities[lockedTo].owner === path[1])) return false;
+          }
+          break;
+        case 'relations':
+        case 'allies':
+        case 'instigated':
+          if (String(path[1] || '').indexOf(fid) < 0) return false;
+          break;
+        case 'offices':
+          if (path[1] !== fid) return false;
+          break;
+        default: break;
+      }
+      if (!valueAllowed(root, path, val, isSet)) return false;
+      /* 배열은 끝 부분만 · 객체는 통째 교체 금지(최상위·2단계 객체 통째 쓰기는 거부) */
+      if (root === 'cities' || root === 'officers' || root === 'factions' || root === 'offices'
+        || root === 'relations' || root === 'allies' || root === 'instigated' || root === 'treasures' || root === 'ambushes' || root === 'spies') {
+        if (path.length < 3 && root !== 'relations' && root !== 'allies' && root !== 'instigated' && root !== 'spies') return false;
+      }
+      return true;
+    }
+    var n = 0;
+    var i, keep;
+    if (patch.d) {
+      for (i = 0; i < patch.d.length; i++) {
+        if (!Array.isArray(patch.d[i])) return 'd'; 
+        if (!pathAllowed(patch.d[i], null, false)) return 'd:' + patch.d[i].join('.');
+        if (++n > GUEST_MAX_ENTRIES) return 'size';
+      }
+    }
+    if (patch.c) {
+      for (i = 0; i < patch.c.length; i++) {
+        var cp = patch.c[i];
+        if (!cp || !Array.isArray(cp[0])) return 'c';
+        if (!pathAllowed(cp[0], cp[1], false, true)) return 'c:' + cp[0].join('.');
+        if (++n > GUEST_MAX_ENTRIES) return 'size';
+      }
+    }
+    if (patch.s) {
+      for (i = 0; i < patch.s.length; i++) {
+        var sp = patch.s[i];
+        if (!sp || !Array.isArray(sp[0])) return 's';
+        if (!pathAllowed(sp[0], sp[1], true)) return 's:' + sp[0].join('.');
+        if (++n > GUEST_MAX_ENTRIES) return 'size';
+      }
+    }
+    return null;
+  }
+  /* 잠금 메시지의 lock 객체도 정해진 필드만 · 길이 제한해 받아들인다 */
+  function cleanLock(m, pid) {
+    var l = (m && m.lock && typeof m.lock === 'object') ? m.lock : {};
+    var out = { by: pid, kind: l.kind === 'battle' ? 'battle' : (l.kind === 'month' ? 'month' : 'battle'),
+      fid: typeof l.fid === 'string' ? l.fid.slice(0, 16) : null,
+      officer: typeof l.officer === 'string' ? l.officer.slice(0, 24) : '',
+      text: typeof l.text === 'string' ? l.text.slice(0, 80) : '⚔️ 전투 진행 중...' };
+    if (typeof l.from === 'string') out.from = l.from.slice(0, 16);
+    if (typeof l.to === 'string') out.to = l.to.slice(0, 16);
+    return out;
   }
 
   /* ============================================================
@@ -661,6 +850,9 @@ var SG3MP = (function () {
     if (m.seq !== st.mp.seq) { nack(m.pid, 'seq'); return; }
     if (st.mp.lock && st.mp.lock.by !== m.pid) { nack(m.pid, 'lock'); return; }
     var p = st.mp.players[m.pid]; if (!p) return;
+    /* 83차 M8 — 게스트 패치는 자기 세력 관련 경로만 */
+    var bad = guestPatchError(st, m.patch, p.fid, m.pid);
+    if (bad) { nack(m.pid, 'patch'); return; }
     S.applyingRemote = true;
     try { applyPatch(st, m.patch); } catch (e) { S.applyingRemote = false; nack(m.pid, 'seq'); return; }
     S.applyingRemote = false;
@@ -675,10 +867,17 @@ var SG3MP = (function () {
     if (st.mp.advancing) return;
     if (m.seq !== st.mp.seq) { nack(m.pid, 'seq'); return; }
     if (st.mp.lock && st.mp.lock.by !== m.pid) { nack(m.pid, 'lock'); return; }
+    var pl = st.mp.players[m.pid]; if (!pl || !pl.fid) return;
+    var lk = cleanLock(m, m.pid);
+    lk.fid = pl.fid;                              /* 잠금 세력은 게스트 자기 세력으로 고정 */
+    if (!lk.from || !lk.to || !st.cities[lk.to]) { nack(m.pid, 'patch'); return; }
+    if (st.cities[lk.from] && st.cities[lk.from].owner !== pl.fid) { nack(m.pid, 'patch'); return; }
+    var badL = guestPatchError(st, m.patch, pl.fid, m.pid, lk);
+    if (badL) { nack(m.pid, 'patch'); return; }
     S.applyingRemote = true;
     try { applyPatch(st, m.patch); } catch (e) { S.applyingRemote = false; nack(m.pid, 'seq'); return; }
     S.applyingRemote = false;
-    st.mp.lock = m.lock || { by: m.pid, kind: 'battle', text: '⚔️ 전투 진행 중...' };
+    st.mp.lock = lk;
     st.mp.lock.by = m.pid;
     updateBlocked(st);
     ui.renderAll();
@@ -690,6 +889,10 @@ var SG3MP = (function () {
     if (!inGameState(st)) return;
     if (st.mp.advancing) return;
     if (m.seq !== st.mp.seq) { nack(m.pid, 'seq'); return; }
+    var pl2 = st.mp.players[m.pid]; if (!pl2) return;
+    /* 83차 M8 — 전투 중 잠금 대상 성과 자기 세력 경로만 */
+    var badU = guestPatchError(st, m.patch, pl2.fid, m.pid);
+    if (badU) { nack(m.pid, 'patch'); return; }
     S.applyingRemote = true;
     try { applyPatch(st, m.patch); } catch (e) { S.applyingRemote = false; nack(m.pid, 'seq'); return; }
     S.applyingRemote = false;
@@ -1365,7 +1568,7 @@ var SG3MP = (function () {
     var fid = attackerFid || st.playerFaction;
     var fname = st.factions[fid] ? st.factions[fid].name : '';
     var officer = (officers && officers[0]) || '';
-    var lock = { by: S.pid, kind: 'battle', fid: fid, officer: officer,
+    var lock = { by: S.pid, kind: 'battle', fid: fid, officer: officer, from: from, to: to,
       text: '⚔️ ' + fname + '군' + (officer ? ' ' + officer : '') + ' — ' + from + ' → ' + to + ' 전투 진행 중...' };
     if (S.role === 'host') {
       st.mp.lock = lock;
@@ -1573,6 +1776,8 @@ var SG3MP = (function () {
   var API = {
     /* 내부 */
     diffPatch: diffPatch, applyPatch: applyPatch, clone: clone, packState: packState, unpackState: unpackState,
+    /* 83차 M8 — 패치 검증 (테스트·디버깅용) */
+    guestPatchError: guestPatchError, cleanLock: cleanLock, badKey: badKey,
     renderStart: renderStart, handleUrl: handleUrl,
     createRoom: createRoom, joinRoom: joinRoom, pickRuler: pickRuler, toggleReady: toggleReady,
     startGame: startGame, turnButton: turnButton, leave: leave, resumeHost: resumeHost,

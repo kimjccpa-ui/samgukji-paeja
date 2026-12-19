@@ -125,6 +125,67 @@
     $('toast').appendChild(d);
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 3400);
   }
+  /* ============================================================
+     83차 M3 — 초반 안내 문구(토스트)는 한 번에 하나만, 겹치지 않게
+     · 한 번에 하나씩 차례대로 띄우고, 앞의 안내가 사라진 뒤에 다음 것을 띄운다.
+     · 모달·방어전·내정 창이 열려 있으면 숨기고, 창이 닫히면 이어서 보여 준다.
+     · 첫 플레이에서 한 번 성을 확인(선택)하거나 달을 넘기면 다시 가리지 않는다.
+     ============================================================ */
+  var GUIDE_KEY = 'samgukji3_guide_done';
+  var guideDone = false;
+  try { guideDone = localStorage.getItem(GUIDE_KEY) === '1'; } catch (e) { guideDone = false; }
+  var guideQueue = [], guideEl = null, guideTimer = 0, guideRetry = 0;
+  var GUIDE_MS = 3200, GUIDE_GAP_MS = 420;
+  function clearGuideTimers() {
+    if (guideTimer) { try { clearTimeout(guideTimer); } catch (e) { /* 무시 */ } guideTimer = 0; }
+    if (guideRetry) { try { clearTimeout(guideRetry); } catch (e) { /* 무시 */ } guideRetry = 0; }
+  }
+  function hideGuideToast() {
+    clearGuideTimers();
+    if (guideEl && guideEl.parentNode) guideEl.parentNode.removeChild(guideEl);
+    guideEl = null;
+  }
+  function markGuideDone() {
+    if (guideDone) return;
+    guideDone = true;
+    guideQueue = [];
+    hideGuideToast();
+    try { localStorage.setItem(GUIDE_KEY, '1'); } catch (e) { /* 무시 */ }
+  }
+  function guideBlocked() {
+    if (battle && !battle.over) return true;
+    var mw = $('modalwrap');
+    if (mw && mw.classList && !mw.classList.contains('hidden')) return true;
+    return false;
+  }
+  function showGuideNext() {
+    if (guideDone || guideEl) return;
+    if (guideBlocked() || !st) return;
+    if (!guideQueue.length) return;
+    var msg = guideQueue.shift();
+    guideEl = document.createElement('div');
+    guideEl.className = 'toastmsg guide';
+    guideEl.textContent = msg;
+    $('toast').appendChild(guideEl);
+    guideTimer = setTimeout(function () {
+      guideTimer = 0;
+      if (guideEl && guideEl.parentNode) guideEl.parentNode.removeChild(guideEl);
+      guideEl = null;
+      if (guideQueue.length && !guideDone) {
+        guideRetry = setTimeout(function () { guideRetry = 0; showGuideNext(); }, GUIDE_GAP_MS);
+      }
+    }, GUIDE_MS);
+  }
+  function queueGuides(list) {
+    hideGuideToast();
+    guideQueue = (guideDone ? [] : (list || []).slice());
+    if (!guideQueue.length) return;
+    guideRetry = setTimeout(function () { guideRetry = 0; showGuideNext(); }, GUIDE_GAP_MS - 20);
+  }
+  function resumeGuideAfterModal() {
+    if (guideDone || !guideQueue.length || guideEl) return;
+    guideRetry = setTimeout(function () { guideRetry = 0; showGuideNext(); }, 300);
+  }
   var modalDismiss = null;
   /* 79차 — 전투 결과 요약 창은 [확인]을 누르기 전까지 닫히지 않는다.
      배경 클릭·X 버튼(dismissModal)을 막고, [확인] 버튼(closeModal)으로만 닫힌다. */
@@ -199,6 +260,7 @@
     modalDismiss = typeof onDismiss === 'function' ? onDismiss : null;
     $('modalwrap').classList.remove('hidden');
     $('modalwrap').classList.toggle('center', !!center);
+    hideGuideToast();                 /* 83차 M3 — 창이 열리면 안내 문구를 숨긴다 */
     syncRotScroll();
     setTimeout(syncRotScroll, 120);
   }
@@ -207,6 +269,7 @@
     $('modalwrap').classList.add('hidden');
     modalDismiss = null;
     syncRotScroll();
+    resumeGuideAfterModal();          /* 83차 M3 — 창을 닫으면 안내를 이어서 */
   }
   /* X 버튼·바깥 누르기 → 어떤 창이든 무조건 닫힌다 (잠긴 창은 예외) */
   function dismissModal() {
@@ -216,6 +279,7 @@
     $('modalwrap').classList.add('hidden');
     syncRotScroll();
     if (d) d();
+    resumeGuideAfterModal();
   }
   function isModalOpen() { return !$('modalwrap').classList.contains('hidden'); }
   function isModalLocked() { return !!modalLocked; }
@@ -482,7 +546,9 @@
       ? '<button class="stb" id="st-back">' + (typeof back === 'string' ? back : '← 이전') + '</button>'
       : (isPcDesktop()
         ? '<span class="stb pclock">🖥 가로 고정</span>'
-        : '<button class="stb" id="st-rot">🔄 ' + (rot ? '세로' : '가로') + '</button>');
+        : (isLandscapeScreen()
+          ? '<span class="stb pclock">📱 가로 화면</span>'
+          : '<button class="stb" id="st-rot">🔄 ' + (rot ? '세로' : '가로') + '</button>'));
     return '<div class="stbar">' + left + '<span class="sp"></span>' +
       '<span class="wel"><i>主</i>주공, 환영합니다.</span>' +
       '<button class="stb" id="st-bgm">' + (SG3BGM.isOn() ? '🔊' : '🔇') + '</button></div>';
@@ -1465,8 +1531,12 @@
     renderLegend();
     renderRegions();
     saveGame(true);
-    setTimeout(function () { toast('지도의 성을 눌러 명령을 내리세요.'); }, 400);
-    setTimeout(function () { toast('명령을 다 쓰면 아래 [다음 달로 ▶] 를 누릅니다.'); }, 2600);
+    /* 83차 M3 — 첫 플레이 안내는 한 번에 하나씩, 확인/진행 후에는 다시 가리지 않는다 */
+    if (!guideDone) {
+      setTimeout(function () {
+        queueGuides(['지도의 성을 눌러 명령을 내리세요.', '명령을 다 쓰면 아래 [다음 달로 ▶] 를 누릅니다.']);
+      }, 400);
+    }
   }
 
   /* ---------- 남은 행동 / 전체 장수 배지 (52차 → 74차 원작 방식) ----------
@@ -1482,7 +1552,22 @@
   }
   /* 이번 달 행동 가능 장수가 하나도 없는가 */
   function noPlayable() { return !!st && playableAll() <= 0; }
-  function monthBtnLabel() { return wide ? '[휴양 (월 진행)]' : '[다음 달로 ▶]'; }
+  /* 83차 M4 — 세로·가로·PC 모든 모드에서 월 진행 버튼 이름을 [다음 달로 ▶]로 통일 */
+  function monthBtnLabel() { return '[다음 달로 ▶]'; }
+  /* 83차 H2 — 「다음 달로 ▶」 연타 잠금(1초)과 잔여 행동 확인 창 */
+  var TURN_CONFIRM_KEY = 'samgukji3_turn_confirm';
+  var TURN_LOCK_MS = 1000;
+  var turnConfirmOn = true;
+  try { if (localStorage.getItem(TURN_CONFIRM_KEY) === '0') turnConfirmOn = false; } catch (e) { turnConfirmOn = true; }
+  var turnLockUntil = 0;
+  function turnConfirmEnabled() { return turnConfirmOn; }
+  function setTurnConfirm(on) {
+    turnConfirmOn = !!on;
+    try { localStorage.setItem(TURN_CONFIRM_KEY, turnConfirmOn ? '1' : '0'); } catch (e) { /* 무시 */ }
+    return turnConfirmOn;
+  }
+  function turnLocked() { return Date.now() < turnLockUntil; }
+  function resetTurnLock() { turnLockUntil = 0; }
   /* 74차 — 점은 최대 12개까지. 장수가 아주 많으면 남은 비율대로 켜진 점을 보여 주고 숫자는 정확히 N / M */
   function cmdDots(left, maxN) {
     var n = Math.min(maxN, 12);
@@ -1520,7 +1605,7 @@
       tw.classList.toggle('zero', zero);
       tw.classList.toggle('noact', noAct);
       tw.title = noAct
-        ? '이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료. [휴양 (월 진행)]으로 달을 넘기세요'
+        ? '이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료. [다음 달로 ▶]으로 달을 넘기세요'
         : '이번 달 남은 행동 가능 장수 ' + left + ' / 전체 ' + maxN + '명';
     }
     /* 상단바 배지 아래 한 줄 — 행동 가능 장수가 없을 때만 보인다 */
@@ -1529,7 +1614,7 @@
       tn.classList.toggle('hidden', !noAct);
       if (noAct) {
         tn.textContent = '모든 장수 행동 완료 · 달 넘기기';
-        tn.title = '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — ' + (wide ? '[휴양 (월 진행)]' : '[다음 달로 ▶]') + '으로 달을 넘기세요';
+        tn.title = '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [다음 달로 ▶]으로 달을 넘기세요';
       }
     }
     var sw = $('sb-cmdwrap');
@@ -1539,7 +1624,7 @@
       sw.classList.toggle('zero', zero);
       sw.classList.toggle('noact', noAct);
       sw.title = noAct
-        ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [휴양 (월 진행)]으로 달을 넘기세요'
+        ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [다음 달로 ▶]으로 달을 넘기세요'
         : '이번 달 남은 행동 가능 장수 ' + left + ' / 전체 ' + maxN + '명';
     }
     /* 도시 헤더 배지 — 우리 성을 보고 있을 때만 */
@@ -1554,7 +1639,7 @@
         ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료)'
         : '이번 달 남은 행동 가능 장수 ' + left + ' / 전체 ' + maxN + '명';
     }
-    /* 하단 [다음 달로 ▶] / [휴양 (월 진행) ▶] — 행동 가능 장수가 없으면 눈에 띄게 */
+    /* 하단 [다음 달로 ▶] — 행동 가능 장수가 없으면 눈에 띄게 (83차 M4: 모든 모드 이름 통일) */
     var tbtn = $('turnbtn');
     if (tbtn) {
       tbtn.classList.toggle('noact', noAct);
@@ -1682,10 +1767,16 @@
 
   /* ---------- 화면 모드 · 레이아웃 ---------- */
   var ROT_KEY = 'samgukji3_rot';
+  var lastViewportLand = null;      /* 83차 H1 — 직전 화면의 실제 가로/세로 (방향 전환 감지) */
   function viewportSize() {
     var w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 390;
     var h = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 844;
     return { w: w, h: h };
+  }
+  /* 83차 H1 — 실제 화면이 가로인가 (폰을 눕혔거나 가로 웹뷰인 화면) */
+  function isLandscapeScreen() {
+    var v = viewportSize();
+    return v.w > v.h;
   }
   /* 가로 화면(또는 640px 이상)이면 좌우 분할 — 회전 모드에서는 무조건 가로 */
   /* ---------- PC(데스크톱) 판별 (52차) ----------
@@ -1723,10 +1814,18 @@
   }
   function applyLayout() {
     var pc = isPcDesktop();
-    if (pc && rot) rot = false;            /* PC 에서는 세로 회전을 쓰지 않는다 */
-    wide = computeWide();
-    var html = document.documentElement;
     var vp = viewportSize();
+    var realLand = vp.w > vp.h;
+    /* 83차 H1 — 실제 화면이 가로면 90° 회전 설정을 무시하고 회전 상태를 푼다 */
+    if (realLand && rot) {
+      rot = false;
+      try { localStorage.setItem(ROT_KEY, '0'); } catch (e) { /* 무시 */ }
+    }
+    if (pc && rot) rot = false;            /* PC 에서는 세로 회전을 쓰지 않는다 */
+    lastViewportLand = realLand;
+    wide = computeWide();
+    var html = document.documentElement; 
+    vp = viewportSize();
     if (html && html.classList) {
       html.classList.toggle('is-wide', wide);
       html.setAttribute('data-rot', rot ? '1' : '0');
@@ -1757,15 +1856,16 @@
     }
     moveFootbar(wide);
     var tb = $('turnbtn');
-    if (tb) tb.textContent = wide ? '휴양 (월 진행) ▶' : '다음 달로 ▶';
+    if (tb && !(st && st.mp && st.mp.on && window.SG3MP)) tb.textContent = '다음 달로 ▶';
     if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.updateBar();
     updateNextCity();
+    var hideRotBtn = pc || realLand;        /* 83차 H1 — 실제 가로에서는 🔄 회전 버튼을 숨긴다 */
     var rb = $('rotbtn');
-    if (rb) { rb.textContent = rot ? '🔄 세로' : '🔄 가로'; rb.style.display = pc ? 'none' : ''; }
+    if (rb) { rb.textContent = rot ? '🔄 세로' : '🔄 가로'; rb.style.display = hideRotBtn ? 'none' : ''; }
     var qr = $('qb-rot');
     if (qr) {
       if (rot) qr.classList.add('on'); else qr.classList.remove('on');
-      qr.style.display = pc ? 'none' : '';
+      qr.style.display = hideRotBtn ? 'none' : '';
     }
     /* 회전 모드면 넘치는 상자에 ▲▼ 버튼을 붙인다 */
     syncRotScroll();
@@ -1775,6 +1875,8 @@
   function toggleRot() {
     /* PC 는 가로모드 전용 — 회전 자체를 받지 않는다 (버튼도 숨겨 두었다) */
     if (isPcDesktop()) { toast('PC 화면은 가로 모드로 고정된다.'); return; }
+    /* 83차 H1 — 실제 화면이 가로면 90° 회전은 필요 없다 */
+    if (isLandscapeScreen()) { toast('가로 화면에서는 회전 버튼을 쓸 수 없다.'); return; }
     rot = !rot;
     try { localStorage.setItem(ROT_KEY, rot ? '1' : '0'); } catch (e) { /* 무시 */ }
     applyLayout();
@@ -1784,6 +1886,7 @@
   function initRot() {
     try { rot = localStorage.getItem(ROT_KEY) === '1'; } catch (e) { rot = false; }
     if (isPcDesktop()) rot = false;        /* PC 는 저장된 회전값과 상관없이 가로 고정 */
+    if (isLandscapeScreen()) rot = false;  /* 83차 H1 — 실제 가로 화면이면 회전 설정을 무시 */
     applyLayout();
   }
   function seasonOf(m) { return m <= 3 ? '봄' : (m <= 6 ? '여름' : (m <= 9 ? '가을' : '겨울')); }
@@ -2268,6 +2371,7 @@
   function selectCity(name) {
     selCity = name;
     rememberOwnCity(name);
+    markGuideDone();        /* 83차 M3 — 첫 성을 눌러 확인하면 초반 안내는 끝 */
     tab = 'dev';
     wcat = null;
     $('panel').classList.remove('hidden');
@@ -2358,17 +2462,19 @@
     var html = '';
     if (lastRes && lastRes.city === selCity && c.owner === st.playerFaction) html += resCard(lastRes);
     var reserve = c.owner === st.playerFaction ? SG3Engine.reserveOf(st, selCity) : 0;
+    /* 83차 — 핵심 수치 6가지(병력·금·군량·행동력·훈련·민충)를 맨 앞 두 줄에 나란히 (가로 .keystrip 과 같은 순서) */
+    var actN = c.owner === st.playerFaction ? (noPlayable() ? 0 : playableAll()) + '/' + cmdMaxOf() : '—';
     html += '<div class="stats">' +
-      stat('병력', fogVal(fmt(c.troops), fog)) + stat('예비', c.owner === st.playerFaction ? fmt(reserve) : '—') +
+      stat('병력', fogVal(fmt(c.troops), fog)) + stat('금', fogVal(fmt(c.gold), fog)) +
+      stat('군량', fogVal(fmt(c.food), fog)) + stat('행동력', actN) +
+      '</div>';
+    html += '<div class="stats">' +
       stat('훈련', fogVal(c.train, fog)) + stat('민충', fogVal(c.order, fog)) +
+      stat('예비', c.owner === st.playerFaction ? fmt(reserve) : '—') + stat('방어', fogVal(c.def, fog)) +
       '</div>';
     html += '<div class="stats">' +
       stat('인구', fogVal(fmtPop(SG3Engine.cityPop(c)), fog)) +
       stat('토지', fogVal(c.land, fog)) + stat('상업', fogVal(c.comm, fog)) + stat('치수', fogVal(c.flood, fog)) +
-      '</div>';
-    html += '<div class="stats">' +
-      stat('방어', fogVal(c.def, fog)) + stat('금', fogVal(fmt(c.gold), fog)) + stat('병량', fogVal(fmt(c.food), fog)) +
-      stat('장수', fog.hidden ? '???' : SG3Engine.officersOf(st, selCity).length) +
       '</div>';
     /* 53차 — 부상병: 전투 손실의 30%가 성에 남아 매달 일부가 병력으로 회복된다
        59차 — 성마다 똑같은 '고정 규칙' 칸(부상병 비율·최소 회복)은 걷어냈다.
@@ -2487,6 +2593,22 @@
   }
   function stat(k, v) {
     return '<div class="stat" data-k="' + esc(k) + '"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+  }
+  /* 83차 — 세로·가로 모두 한눈에 보이는 핵심 수치 6칸: 병력·금·군량·행동력·훈련·민충 */
+  function keyStatsHtml(c, fog, isOwn) {
+    var q = function (v) { return fog.hidden ? '???' : v; };
+    var act = isOwn ? (noPlayable() ? 0 : playableAll()) + '/' + cmdMaxOf() : '—';
+    var items = [
+      ['병력', q(fmt(c.troops))],
+      ['금', q(fmt(c.gold))],
+      ['군량', q(fmt(c.food))],
+      ['행동력', act],
+      ['훈련', q(c.train)],
+      ['민충', q(c.order)]
+    ];
+    return '<div class="keystrip" data-act="cityDetail" title="도시 정보 크게 보기">' + items.map(function (it) {
+      return '<span class="ks" data-ks="' + it[0] + '"><i>' + it[0] + '</i><b>' + it[1] + '</b></span>';
+    }).join('') + '</div>';
   }
 
   /* ============================================================
@@ -2799,17 +2921,18 @@
       wnum('인구', q(fmtPop(SG3Engine.cityPop(c))), 'pop') +
       wnum('금', q(fmt(c.gold)), isOwn ? 'gold' : null) + wnum('쌀', q(fmt(c.food)), isOwn ? 'food' : null) +
       wnum('병력', q(fmt(c.troops)), isOwn ? 'troops' : null) + wnum('민충', q(c.order), isOwn ? 'order' : null) + '</div>';
+    h += keyStatsHtml(c, fog, isOwn);    /* 83차 — 세로·가로 공통 핵심 수치 6칸 */
     /* 52차 → 74차 — 이번 달 남은 행동 가능 장수 / 전체 현역 장수 : 굵은 배지 + 점(남은 비율, 최대 12개) */
     if (isOwn) {
       var cl = cmdLeftOf(), cmx = cmdMaxOf(), noActW = noPlayable();
       var shownW = noActW ? 0 : cl;
       h += '<div class="wcmdbar' + (noActW ? ' zero noact' : '') + '" title="' +
-        (noActW ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [휴양 (월 진행)]으로 달을 넘기세요'
+        (noActW ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료) — [다음 달로 ▶]으로 달을 넘기세요'
                 : '이번 달 남은 행동 가능 장수 ' + shownW + ' / 전체 ' + cmx + '명') + '">' +
         '<span class="lbl">⚡ 행동</span><b>' + shownW + '</b><i>/' + cmx + '</i>' +
         '<span class="dots">' + cmdDots(shownW, cmx) + '</span>' +
         (noActW
-          ? '<span class="warn wfull">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [휴양 (월 진행)]으로 달 넘기기</span>'
+          ? '<span class="warn wfull">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [다음 달로 ▶]으로 달 넘기기</span>'
           : '') + '</div>';
       /* 70차 — 이번 달 행동 가능 N/M명 (다른 성에 남은 장수도 함께) */
       h += actLineHtml(selCity, 'wactline');
@@ -2847,7 +2970,7 @@
         }
       }
       if (noPlayable()) {
-        h += '<div class="cmdzero-note" style="margin:0 9px 8px">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료. 아래 [휴양 (월 진행)]으로 달을 넘기세요.</div>';
+        h += '<div class="cmdzero-note" style="margin:0 9px 8px">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료. 아래 [다음 달로 ▶]으로 달을 넘기세요.</div>';
       } else if (playableHere(selCity) <= 0) {
         h += '<div class="wtip" style="color:#d8a06a">이 성의 장수는 모두 행동을 마쳤다 — 다른 성에 ' + playableAll() + '명 남아 있다.</div>';
       }
@@ -8054,11 +8177,18 @@
     /* 79차 — 적이 쳐들어왔을 때: 인접 아군·동맹 성에 원군 후보가 있으면 원군 선택 UI */
     var cands = preBattleCandidates(pb.from, pb.to, pb.attacker, defFid, 'def');
     var reinfPick = { pick: null };
+    /* 83차 M2 — '적 병력'은 출발 성 전체 병력이 아니라 실제 출진하는 공격 부대의 병력 합계
+       (pb.troops · 없으면 출진 장수 병력 합). 출발 성 전체 병력은 '출발 성 병력'으로 따로 보여 준다. */
+    var atkForce = (typeof pb.troops === 'number' && pb.troops > 0)
+      ? Math.round(pb.troops)
+      : (SG3Engine.attackForceTroops ? SG3Engine.attackForceTroops(st, pb.from, pb.officers) : Math.round(st.cities[pb.from].troops || 0));
+    var fromTotal = Math.round(st.cities[pb.from].troops || 0);
     var h = '<div class="artbar chargebar">' + SG3Portrait.art('charge') + '</div>' +
       '<div class="battlecall">' + battleCallLine('def', pb.attacker, defFid, pb.to) + '</div>' +
       '<div style="text-align:center;padding:0 0 8px"><div style="font-family:var(--f-title);font-size:21px;color:#ffb9a0">' + esc(atkName) + '군의 공격!</div>' +
       '<div class="sub">' + esc(pb.from) + ' → <b style="color:#f0d48a">' + esc(pb.to) + '</b> · ' + esc(defName) + '군 수비</div></div>' +
-      '<div class="stats">' + stat('적 병력', fmt(st.cities[pb.from].troops)) + stat('아군 병력', fmt(st.cities[pb.to].troops)) +
+      '<div class="stats">' + stat('적 병력', fmt(atkForce)) + stat('출발 성 병력', fmt(fromTotal)) +
+      stat('아군 병력', fmt(st.cities[pb.to].troops)) +
       stat('성 방어', st.cities[pb.to].def) + stat('민충', st.cities[pb.to].order) + '</div>' +
       reinfHtml(cands) +
       '<div class="sub" style="font-size:10.5px;color:#8d8676;margin-top:4px">' +
@@ -8326,9 +8456,9 @@
 
   /* ---------- 턴 종료 ---------- */
   if ($('nextcity')) $('nextcity').onclick = function () { if (st && !st.ended) nextCity(); };
-  $('turnbtn').onclick = function () {
+  /* 83차 H2 — 실제 달 넘김 (연타 잠금·확인 창을 통과한 뒤에만 부른다) */
+  function advanceTurnNow() {
     if (!st || st.ended) return;
-    /* 77차 — 같이하기: [턴 완료 (다음 달 대기)] · 전원 완료 시 방장이 달을 넘긴다 */
     if (st.mp && st.mp.on && window.SG3MP) { SG3MP.turnButton(); return; }
     if (st.phase !== 'player') return;
     monthBefore = factionGF();       /* 71차 — 달 넘김 수입(금·쌀) 비교 기준 */
@@ -8346,6 +8476,27 @@
       return;
     }
     afterTurn();
+  }
+  $('turnbtn').onclick = function () {
+    if (!st || st.ended) return;
+    /* 77차 — 같이하기: [턴 완료 (다음 달 대기)] · 전원 완료 시 방장이 달을 넘긴다 */
+    if (st.mp && st.mp.on && window.SG3MP) { SG3MP.turnButton(); return; }
+    if (st.phase !== 'player') return;
+    /* 83차 H2 — 1초 연타 잠금: 두 번 눌러 두 달이 넘어가지 않게 */
+    if (turnLocked()) return;
+    turnLockUntil = Date.now() + TURN_LOCK_MS;
+    markGuideDone();                 /* 83차 M3 — 달을 넘기면 첫 안내는 끝 */
+    var leftN = SG3Engine.factionPlayableCount(st);
+    if (leftN > 0 && turnConfirmOn) {
+      /* 83차 H2 — 이번 달 행동 가능한 장수가 남아 있으면 확인 창 */
+      var msg = '이번 달 행동 ' + leftN + '개가 남아 있습니다. 다음 달로 넘어갈까요?';
+      openModal('다음 달로', '<div class="sub" style="line-height:1.7">' + msg + '</div>', [
+        { label: '취소', onClick: function () { resetTurnLock(); } },
+        { label: '다음 달로 ▶', cls: 'primary', onClick: function () { advanceTurnNow(); } }
+      ], true);
+      return;
+    }
+    advanceTurnNow();
   };
 
   function afterTurn() {
@@ -8745,6 +8896,8 @@
     h += '<button class="row" style="width:100%;text-align:left" data-m="faction"><div class="grow"><div class="nm">세력 정보 — 작위 · 헌제 · 관직</div><div class="sub">' + esc(SG3Engine.factionTitle(st, st.playerFaction).n) + (SG3Engine.emperorInfo(st).isPlayer ? ' · 👑 헌제 옹립' : '') + '</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="log"><div class="grow"><div class="nm">기록</div><div class="sub">최근 사건</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="hist"><div class="grow"><div class="nm">역사 이벤트</div><div class="sub">' + esc((SG3Engine.HISTORY_EVENTS || []).map(function (e) { return e.name; }).join(' · ')) + ' — 겪은 이야기 다시 보기</div></div></button>';
+    /* 83차 H2 — 설정: 이번 달 행동이 남았을 때 「다음 달로」 확인 창 켜기/끄기 */
+    h += '<button class="row" style="width:100%;text-align:left" data-m="turnconfirm"><div class="grow"><div class="nm">다음 달 확인 창 — ' + (turnConfirmOn ? '켜짐' : '꺼짐') + '</div><div class="sub">행동 가능한 장수가 남으면 “이번 달 행동 N개가 남아 있습니다. 다음 달로 넘어갈까요?” 창을 띄운다</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="help"><div class="grow"><div class="nm">도움말 · 규칙</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="exit"><div class="grow"><div class="nm">저장하고 종료</div><div class="sub">첫 화면으로 나간다 — 이어하려면 불러오기</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="new"><div class="grow"><div class="nm" style="color:#e0a090">처음부터 (새 게임)</div></div></button>';
@@ -8759,6 +8912,7 @@
         if (m === 'faction') showFactionInfo();
         if (m === 'log') showLog();
         if (m === 'hist') openHistoryList();
+        if (m === 'turnconfirm') { setTurnConfirm(!turnConfirmOn); toast('다음 달 확인 창 — ' + (turnConfirmOn ? '켜짐' : '꺼짐')); showMenu(); return; }
         if (m === 'help') showHelp();
         if (m === 'exit') { askExit(); }
         if (m === 'new') {
@@ -9093,7 +9247,7 @@
       '<b style="color:#f0d48a">기본 진행</b><br>' +
       '· 매달 명령을 써서 내정·인사·계략을 하고 <b>다음 달</b>로 넘긴다.<br>' +
       '· 명령은 <b>내정·군사·인사·이동·외교·모략·상인·정보</b> 8개로 나뉜다. 가로 화면과 세로 화면의 메뉴가 같다. 가로 화면에서는 상태창을 누르면 도시 정보가 크게 열린다.<br>' +
-      '· 우리 세력의 <b>현역 장수는 한 명당 한 달에 한 번</b> 행동한다(원작 삼국지 3 방식 — 행정력 한도 없음). 상단 배지에는 <b>이번 달 남은 행동 가능 장수 / 전체 현역 장수</b>가 보이고(장수 5명 중 2명이 행동했으면 <b>3/5</b>), 다중 장수 명령에 N명을 투입하면 그만큼 줄어든다(점은 최대 12개까지 비율로 표시). 전원 행동하면 상단 배지·[다음 성]·[휴양]이 붉게 바뀌어 <b>행동 가능 장수 없음</b>을 알리고, 성 정보에는 <b>행동 가능 N/M명</b>이 보인다. 무료 명령(수송·편제·병력 배치·세율·관직·상인 거래 등)은 그대로 쓸 수 있고, [휴양 (월 진행)]으로 달을 넘기면 된다.<br>' +
+      '· 우리 세력의 <b>현역 장수는 한 명당 한 달에 한 번</b> 행동한다(원작 삼국지 3 방식 — 행정력 한도 없음). 상단 배지에는 <b>이번 달 남은 행동 가능 장수 / 전체 현역 장수</b>가 보이고(장수 5명 중 2명이 행동했으면 <b>3/5</b>), 다중 장수 명령에 N명을 투입하면 그만큼 줄어든다(점은 최대 12개까지 비율로 표시). 전원 행동하면 상단 배지·[다음 성]·[다음 달로 ▶]이 붉게 바뀌어 <b>행동 가능 장수 없음</b>을 알리고, 성 정보에는 <b>행동 가능 N/M명</b>이 보인다. 무료 명령(수송·편제·병력 배치·세율·관직·상인 거래 등)은 그대로 쓸 수 있고, [다음 달로 ▶]으로 달을 넘기면 된다.<br>' +
       '· <b>1월에 금</b>(세금·상업), <b>9월에 쌀</b>(군량·농지)이 들어오고 매달 소액의 금이 들어온다. 병량이 바닥나면 병사가 탈영한다.<br>' +
       '· 성을 모두 잃으면 멸망, 천하의 모든 성을 차지하면 통일이다.<br><br>' +
       '<b style="color:#f0d48a">세율</b><br>' +
@@ -9413,9 +9567,18 @@
   }
   /* 노드가 스크롤 상자(el) 안에서 차지하는 세로 위치 — offsetParent 사슬을 el 까지 더한다 */
   function nodeOffsetIn(el, node) {
-    var y = 0, n = node, guard = 0;
-    while (n && n !== el && guard++ < 40) { y += (n.offsetTop || 0); n = n.offsetParent; }
-    return n === el ? y : 0;
+    /* 83차 — getBoundingClientRect 로 스크롤 상자(el) 안의 세로 위치를 잰다.
+       offsetParent 사슬은 #p-body 가 static 이면 #panel 에서 끊겨 늘 0 이 되었다.
+       회전 모드(90° 시계방향)에서는 스테이지의 세로(y)가 화면 가로(x)로 매핑된다. */
+    try {
+      var r = el.getBoundingClientRect(), n = node.getBoundingClientRect();
+      /* 90° 회전이면 스테이지 세로(y)가 화면 가로(x)로: 위{}로 갈수록 오른쪽(x) → r.right - n.left */
+      var y = rot ? (r.right - n.left) : (n.top - r.top);
+      if (isFinite(y)) return Math.max(0, Math.round(y + (el.scrollTop || 0)));
+    } catch (e) { /* 아래 옛 방법 */ }
+    var y2 = 0, cur = node, guard = 0;
+    while (cur && cur !== el && guard++ < 40) { y2 += (cur.offsetTop || 0); cur = cur.offsetParent; }
+    return cur === el ? y2 : 0;
   }
   /* 가로 패널의 '명령 영역' 첫 머리(.wcmdh → .wcmds → .wgrid) 노드를 찾는다 */
   function rotJumpNode(key, el) {
@@ -9567,10 +9730,27 @@
     /* 지금 고른 성 — 테스트가 다음 성 순환을 확인할 때 쓴다 */
     selected: function () { return selCity; },
     /* 화면 모드 (테스트·디버깅용) */
-    layout: function () { return { wide: wide, rot: rot, wcat: wcat, pc: isPcDesktop() }; },
+    layout: function () { return { wide: wide, rot: rot, wcat: wcat, pc: isPcDesktop(), land: isLandscapeScreen() }; },
+    /* 83차 H2 — 「다음 달로 ▶」 확인 창·연타 잠금·안내 문구 (테스트·디버깅용) */
+    turnConfirm: {
+      enabled: function () { return turnConfirmEnabled(); },
+      set: function (on) { return setTurnConfirm(on); },
+      lockMs: function () { return TURN_LOCK_MS; },
+      locked: function () { return turnLocked(); },
+      reset: function () { resetTurnLock(); },
+      advance: advanceTurnNow
+    },
+    guide: {
+      active: function () { return guideEl ? guideEl.textContent : null; },
+      queued: function () { return guideQueue.slice(); },
+      done: function () { return guideDone; },
+      key: GUIDE_KEY,
+      next: showGuideNext,
+      hide: hideGuideToast
+    },
     fmtPop: function (n) { return fmtPop(n); },
     help: function () { showHelp(); },
-    setRot: function (on) { rot = isPcDesktop() ? false : !!on; applyLayout(); if (st) renderPanel(); },
+    setRot: function (on) { rot = (isPcDesktop() || isLandscapeScreen()) ? false : !!on; applyLayout(); if (st) renderPanel(); },
     toggleRot: toggleRot,
     cat: function (k) { wcat = k; renderPanel(); },
     wideAct: function (a) { wideAct(a); },
@@ -9812,16 +9992,25 @@
   document.addEventListener('DOMContentLoaded', boot);
   if (document.readyState !== 'loading') { boot(); }
 
-  window.addEventListener('resize', function () {
+  /* 83차 H1 — 화면 크기·기기 방향이 바뀔 때:
+     실제 가로↔세로 전환이면 90° 회전 상태를 자동 해제하고, 시작 화면의 🔄 버튼도 다시 그린다. */
+  function onViewportChange() {
+    var v = viewportSize();
+    var land = v.w > v.h;
+    var flipped = (lastViewportLand !== null && land !== lastViewportLand);
+    if (flipped && rot) {
+      rot = false;
+      try { localStorage.setItem(ROT_KEY, '0'); } catch (e) { /* 무시 */ }
+    }
     var was = wide;
     applyLayout();
     if (st) { applyView(); if (was !== wide) renderPanel(); }
     if (battle) fitBattleLater();
-  });
-  window.addEventListener('orientationchange', function () {
-    var was = wide;
-    applyLayout();
-    if (st) { applyView(); if (was !== wide) renderPanel(); }
-    if (battle) fitBattleLater();
-  });
+    var sEl = $('start');
+    if (flipped && sEl && !sEl.classList.contains('hidden')) {
+      try { renderStart(); } catch (e) { /* 무시 */ }
+    }
+  }
+  window.addEventListener('resize', onViewportChange);
+  window.addEventListener('orientationchange', onViewportChange);
 })();
