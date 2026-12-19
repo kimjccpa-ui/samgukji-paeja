@@ -252,6 +252,8 @@
   }
   function saveResume() {
     if (!st) return false;
+    /* 77차 — 같이하기(멀티플레이)에서는 솔로 이탈 복구 기록을 쓰지 않는다(방 채널이 이어하기를 맡는다) */
+    if (st.mp && st.mp.on) return false;
     var ls = storage();
     if (!ls) return false;
     try {
@@ -384,6 +386,7 @@
      custom  : 신무장 생성 */
   var startScreen = 'menu';
   var newGameStep = 1;      /* 56차 — 새로하기 2단계 흐름: 1 = 시나리오 선택, 2 = 군주 선택 */
+  var mpEndedShown = null;  /* 77차 — 같이하기: 게임 종료(통일·멸망) 안내를 한 번만 */
   var gal = { tab: 'por', grp: '전체' };
   var cdraft = null;
   var CSTAT = [
@@ -422,6 +425,8 @@
   function wireStartTop() {
     var b = $('st-back');
     if (b) b.onclick = function () {
+      /* 77차 — 같이하기 화면의 ← 이전은 방을 나가고 첫 화면으로 */
+      if (startScreen === 'multi') { if (window.SG3MP) SG3MP.leave(); startScreen = 'menu'; renderStart(); return; }
       /* 56차 — 새로하기 2단계(군주 선택)의 ← 이전은 시나리오 선택으로 돌아간다 */
       if (startScreen === 'newgame' && newGameStep === 2) { newGameStep = 1; renderStart(); return; }
       startScreen = 'menu'; renderStart();
@@ -597,6 +602,7 @@
       if (newGameStep === 2) renderStartRuler();
       else renderStartNewGame();
     }
+    else if (startScreen === 'multi' && window.SG3MP) { SG3MP.renderStart(el, UI.mp); }
     else if (startScreen === 'custom') renderStartCustom();
     else if (startScreen === 'slots') renderStartSlots();
     else renderStartMenu();
@@ -619,6 +625,7 @@
       '<div class="sub">90년대 고전 턴제 전략 · 46성 600명 천하통일</div></div>';
     h += '<div class="menu">';
     h += '<button class="mbtn" id="sm-new">새로하기</button>';
+    h += '<button class="mpbtn" id="sm-multi"><span>🤝 같이하기 <em>2~4인 · 방 코드</em></span></button>';
     h += '<button class="mbtn' + (n ? '' : ' off') + '" id="sm-load">불러오기</button>';
     h += '<button class="mbtn" id="sm-gal">역사 갤러리</button>';
     h += '<button class="mbtn" id="sm-glory">명예의 전당</button>';
@@ -635,6 +642,8 @@
     el.innerHTML = h;
     wireStartTop();
     $('sm-new').onclick = function () { startScreen = 'newgame'; newGameStep = 1; renderStart(); };
+    var smm = $('sm-multi');
+    if (smm) smm.onclick = function () { startScreen = 'multi'; renderStart(); };
     $('sm-load').onclick = function () {
       if (!n) { toast('저장된 진행이 없습니다. 새로하기로 시작하세요.'); return; }
       startScreen = 'slots';
@@ -1344,6 +1353,7 @@
   }
 
   function beginGame() {
+    mpEndedShown = null;
     $('start').classList.add('hidden');
     $('topbar').classList.remove('hidden');
     $('panel').classList.remove('hidden');
@@ -1657,6 +1667,7 @@
     moveFootbar(wide);
     var tb = $('turnbtn');
     if (tb) tb.textContent = wide ? '휴양 (월 진행) ▶' : '다음 달로 ▶';
+    if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.updateBar();
     updateNextCity();
     var rb = $('rotbtn');
     if (rb) { rb.textContent = rot ? '🔄 세로' : '🔄 가로'; rb.style.display = pc ? 'none' : ''; }
@@ -6079,6 +6090,8 @@
   function startBattle(from, to, officers, playerSide, attackerFid, isAI, supply) {
     /* 51차 — 출진할 때 정한 군자금·군량을 전장으로 가져간다.
        고르지 않은 전투(AI 출진·방어전)에는 엔젠이 비례 추천량을 잡는다. */
+    /* 77차 — 같이하기: 내 턴 완료·다른 군주 전투 중이면 출진을 잠근다 */
+    if (st && st.mp && st.mp.on && st.mpLocal && st.mpLocal.blocked && !isAI) { toast(st.mpLocal.why || '지금은 출진할 수 없다.'); return; }
     var sup = supply;
     if (!sup) sup = SG3Engine.sortieSuggest(st, from, officers);
     var b = SG3Battle.create(st, {
@@ -6087,6 +6100,8 @@
       gold: Math.max(0, Math.floor(Number(sup.gold) || 0)),
       food: Math.max(0, Math.floor(Number(sup.food) || 0))
     });
+    /* 77차 — 같이하기: 전투 시작 잠금 — 다른 기기에는 "⚔️ {군주} 전투 진행 중..." 배너 */
+    if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.onBattleStart(from, to, officers, playerSide, attackerFid);
     fromAIQueue = !!isAI;
     var go = function () {
       openBattleScreen(b);
@@ -7378,6 +7393,8 @@
     var wasAI = fromAIQueue;
     fromAIQueue = false;
     renderAll();
+    /* 77차 — 같이하기: 전투 결과를 방에 반영하고 잠금을 푼다 */
+    if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.onBattleEnd();
     saveGame(true);
     closingBattle = false;
     if (wasAI) continueQueue();
@@ -7602,6 +7619,8 @@
   if ($('nextcity')) $('nextcity').onclick = function () { if (st && !st.ended) nextCity(); };
   $('turnbtn').onclick = function () {
     if (!st || st.ended) return;
+    /* 77차 — 같이하기: [턴 완료 (다음 달 대기)] · 전원 완료 시 방장이 달을 넘긴다 */
+    if (st.mp && st.mp.on && window.SG3MP) { SG3MP.turnButton(); return; }
     if (st.phase !== 'player') return;
     monthBefore = factionGF();       /* 71차 — 달 넘김 수입(금·쌀) 비교 기준 */
     var r = SG3Engine.endTurn(st);
@@ -7740,7 +7759,8 @@
     renderMap();
     renderPanel();
     updateNextCity();          /* 성을 얻거나 잃으면 [다음 성] 버튼도 함께 갱신 */
-    syncSeason();              /* 달이 바뀌면 지도 BGM 도 그 계절 선율로 */
+    syncSeason();              /* 달이 바뀌으면 지도 BGM 도 그 계절 선율로 */
+    if (st.mp && st.mp.on && window.SG3MP) SG3MP.updateBar();
   }
   /* 달 → 계절 (3~5 봄 · 6~8 여름 · 9~11 가을 · 12~2 겨울) */
   function syncSeason() {
@@ -7750,6 +7770,8 @@
 
   function saveGame(silent) {
     if (!st) return;
+    /* 77차 — 같이하기(멀티플레이): 로컬 슬롯 대신 방 동기화(mp.js) — 방장은 방 저장+전체 동기화, 게스트는 차이를 방장에게 */
+    if (st.mp && st.mp.on && window.SG3MP) { if (SG3MP.onSaveGame) SG3MP.onSaveGame(); return; }
     var slot = activeSlot || 1;
     var ok = SG3Engine.save(st, slot);
     saveResume();
@@ -7772,6 +7794,7 @@
 
   /* 저장하고 첫 화면으로 — 이때만 samgukji3_resume 를 지운다 */
   function exitToStart() {
+    if (window.SG3MP && st && st.mp && st.mp.on) { try { SG3MP.leave(); } catch (e) { /* 무시 */ } }
     if (st) saveGame(true);
     dropResume();
     autoStop(true);                    /* 56차 — 자동전투 타이머 정리 */
@@ -8755,6 +8778,48 @@
       line: function () { return cutinState ? cutinState.line : ''; },
       ms: function () { return CUTIN_MS; },
       show: startCutin
+    },
+    /* 77차 — 같이하기(mp.js)가 ui.js 내부 함숩를 쓰는 통로 */
+    mp: {
+      state: function () { return st; },
+      setState: function (obj) { st = obj; },
+      startScreen: function () { return startScreen; },
+      renderStart: renderStart,
+      startTop: startTop,
+      wireStartTop: wireStartTop,
+      begin: function (obj) { st = obj; activeSlot = 0; beginGame(); },
+      commit: function () { renderAll(); saveGame(true); },
+      renderAll: renderAll,
+      applyRemote: function () { renderAll(); },
+      toast: toast,
+      esc: esc,
+      por: por,
+      fmt: fmt,
+      setMonthBefore: function () { monthBefore = factionGF(); },
+      monthChanged: function (y, m) { toast('📅 ' + y + '년 ' + m + '월 — 새 달이 시작되었다.'); },
+      afterMonth: function (prevY, prevM, evs) {
+        renderAll();
+        renderLegend();
+        if (evs && evs.length) evs.forEach(function (t, i) { setTimeout(function () { toast(t); }, i * 420); });
+        monthFeedback();
+        var tail = function () { afterTurnTail(); };
+        if (showPending68(function () { if (!showPendingEvents(tail)) tail(); })) return;
+        if (!showPendingEvents(tail)) tail();
+      },
+      ended: function (obj) {
+        if (!obj || !obj.ended || mpEndedShown === obj.ended) return;
+        mpEndedShown = obj.ended;
+        if (obj.ended === 'win') {
+          var alive = SG3Engine.aliveFactions(obj);
+          var winF = alive.length === 1 ? obj.factions[alive[0].id] : null;
+          if (winF && winF.id === obj.playerFaction) { showEnding(); return; }
+          openModal('천하통일', '<div class="sub" style="padding:12px 0;text-align:center">★★★ ' + esc(winF ? winF.name : '') +
+            '군이 천하를 평정했다 ★★★</div>', [{ label: '확인' }], true);
+        } else {
+          openModal('멸망', '<div class="sub" style="padding:12px 0;text-align:center">세력이 멸망했다… 다른 군주의 활약을 지켜보자.</div>',
+            [{ label: '확인' }], true);
+        }
+      }
     }
   };
   window.UI = UI;
@@ -8802,6 +8867,13 @@
     /* 1시간 안에 나갔던 판이 있으면 첫 화면을 건너뛰고 그 자리로 돌아간다 */
     var r = autoResume();
     if (r === 'map' || r === 'battle') return;
+    /* 77차 — 같이하기 공유 링크(?room=XXXX)로 들어오면 바로 그 방에 참가한다 */
+    if (window.SG3MP && typeof location !== 'undefined' && /[?&]room=[A-Za-z0-9]{4,8}/.test(location.search || '')) {
+      startScreen = 'multi';
+      renderStart();
+      try { SG3MP.handleUrl(); } catch (e) { /* 무시 */ }
+      return;
+    }
     renderStart();
   }
 

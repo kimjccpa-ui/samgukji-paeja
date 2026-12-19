@@ -1205,42 +1205,45 @@ var SG3Engine = (function () {
       sent: { gold: 0, food: 0, troops: 0 }
     };
     if (!st || st.ended || !st.cities || !st.factions[st.playerFaction]) return rep;
-    var fid = st.playerFaction;
-    citiesOf(st, fid).forEach(function (c) {
-      var mode = delegOf(c);
-      if (mode === 'direct') {
-        if (c.delegate !== 'direct' || c.delegateTarget) resetDelegation(c);
-        return;
-      }
-      if (mode === 'supply') {
-        var oldT = c.delegateTarget;
-        var t = oldT ? st.cities[oldT] : null;
-        if (!t || t.owner !== fid || t.name === c.name) {
-          resetDelegation(c);
-          rep.cleared.push({ city: c.name, target: oldT || null });
-          addLog(st, '📋 ' + c.name + ' 위임 해제 — 목표 성 ' + (oldT || '—') + '이(가) 우리 손을 떠나 직할로 돌아갔다.');
-          notice(st, c.name + ' 위임 해제 — ' + (oldT || '목표 성') + '을(를) 잃었다');
+    /* 77차 — 멀티플레이: 사람이 맡은 모든 세력의 위임을 실행한다 (솔로는 playerFaction 하나) */
+    humanFactions(st).forEach(function (fid) {
+      if (!st.factions[fid] || !st.factions[fid].alive) return;
+      citiesOf(st, fid).forEach(function (c) {
+        var mode = delegOf(c);
+        if (mode === 'direct') {
+          if (c.delegate !== 'direct' || c.delegateTarget) resetDelegation(c);
           return;
         }
-      }
-      var off = delegOfficer(st, c, mode);
-      if (!off) return;                        // 태수도 행동할 장수도 없으면 아무 일도 못 한다
-      var acts = mode === 'civil' ? delegCivil(st, c, off)
-        : (mode === 'military' ? delegMilitary(st, c, off) : delegSupply(st, c));
-      if (!acts.length) return;
-      normalizeCity(st, c);                    // 병력을 보냈으면 장수 몫도 맞춘다
-      rep.entries.push({
-        city: c.name, mode: mode, officer: off.name,
-        target: c.delegateTarget || null, acts: acts
-      });
-      rep.counts[mode] = (rep.counts[mode] || 0) + 1;
-      if (mode === 'supply') {
-        acts.forEach(function (a) {
-          rep.sent.gold += a.gold || 0;
-          rep.sent.food += a.food || 0;
-          rep.sent.troops += a.troops || 0;
+        if (mode === 'supply') {
+          var oldT = c.delegateTarget;
+          var t = oldT ? st.cities[oldT] : null;
+          if (!t || t.owner !== fid || t.name === c.name) {
+            resetDelegation(c);
+            rep.cleared.push({ city: c.name, target: oldT || null });
+            addLog(st, '📋 ' + c.name + ' 위임 해제 — 목표 성 ' + (oldT || '—') + '이(가) 우리 손을 떠나 직할로 돌아갔다.');
+            notice(st, c.name + ' 위임 해제 — ' + (oldT || '목표 성') + '을(를) 잃었다');
+            return;
+          }
+        }
+        var off = delegOfficer(st, c, mode);
+        if (!off) return;                        // 태수도 행동할 장수도 없으면 아무 일도 못 한다
+        var acts = mode === 'civil' ? delegCivil(st, c, off)
+          : (mode === 'military' ? delegMilitary(st, c, off) : delegSupply(st, c));
+        if (!acts.length) return;
+        normalizeCity(st, c);                    // 병력을 보냈으면 장수 몫도 맞춘다
+        rep.entries.push({
+          city: c.name, mode: mode, officer: off.name,
+          target: c.delegateTarget || null, acts: acts
         });
-      }
+        rep.counts[mode] = (rep.counts[mode] || 0) + 1;
+        if (mode === 'supply') {
+          acts.forEach(function (a) {
+            rep.sent.gold += a.gold || 0;
+            rep.sent.food += a.food || 0;
+            rep.sent.troops += a.troops || 0;
+          });
+        }
+      });
     });
     if (rep.entries.length) addLog(st, delegSummary(rep));
     st.delegationReport = rep;
@@ -1295,6 +1298,25 @@ var SG3Engine = (function () {
       if (st.factions[k].alive) out.push(st.factions[k]);
     });
     return out;
+  }
+  /* 77차 — 멀티플레이(같이하기): 사람이 직접 조종하는 세력 목록.
+     솔로(또는 옛 세이브)는 언제나 [playerFaction] 하나뿐이라 예전 동작과 똑같다.
+     각 기기는 자기 st.playerFaction 을 자기 세력으로 두고 엔진을 쓰고,
+     방장(Host)만 AI 턴·월말 처리를 한다 — 그때 '사람 세력'을 AI 에서 빼야 한다. */
+  function humanFactions(st) {
+    if (st && st.mp && st.mp.on && st.mp.players) {
+      var out = [], seen = {};
+      var pids = (st.mp.order && st.mp.order.length) ? st.mp.order : Object.keys(st.mp.players);
+      pids.forEach(function (pid) {
+        var p = st.mp.players[pid];
+        if (p && p.fid && !seen[p.fid]) { seen[p.fid] = 1; out.push(p.fid); }
+      });
+      if (out.length) return out;
+    }
+    return (st && st.playerFaction) ? [st.playerFaction] : [];
+  }
+  function isHumanFaction(st, fid) {
+    return !!fid && humanFactions(st).indexOf(fid) >= 0;
   }
   function power(st, fid) {
     var t = 0;
@@ -1726,6 +1748,8 @@ var SG3Engine = (function () {
     p = p || {};
     if (st.ended) return fail('이미 천하가 평정되었다.');
     if (st.phase !== 'player') return fail('전투나 민란 대응이 진행 중이다.');
+    /* 77차 — 멀티플레이: 내 턴을 마쳤거나 다른 군주가 전투 중이면 명령을 잠근다 */
+    if (st.mpLocal && st.mpLocal.blocked) return fail(st.mpLocal.why || '지금은 명령을 낼 수 없다 — 잠시 기다려 주세요.');
     var city = p.city ? st.cities[p.city] : null;
     if (city && city.owner !== st.playerFaction) return fail('우리 성이 아니다.');
     var crew = crewNames(p);
@@ -3078,7 +3102,20 @@ var SG3Engine = (function () {
     }
     // 천하 통일 판정
     var alive = aliveFactions(st);
-    if (alive.length === 1 && alive[0].id === st.playerFaction) {
+    if (st.mp && st.mp.on) {
+      /* 77차 — 멀티플레이: 사람 세력 누군가가 천하를 통일하면 승리,
+         사람 세력이 모두 멸망했을 때만 패배(한 사람이 망해도 다른 사람은 계속한다) */
+      var hfs = humanFactions(st);
+      var hAlive = hfs.filter(function (fid) { return citiesOf(st, fid).length > 0; });
+      if (alive.length === 1 && isHumanFaction(st, alive[0].id)) {
+        st.ended = 'win';
+        addLog(st, '★★★ 천하통일! ' + alive[0].name + '이(가) 천하를 평정하셨다. ★★★');
+        recordGlory(st);
+      } else if (!hAlive.length) {
+        st.ended = 'lose';
+        addLog(st, '☠ 우리 세력이 멸망했다...');
+      }
+    } else if (alive.length === 1 && alive[0].id === st.playerFaction) {
       st.ended = 'win';
       addLog(st, '★★★ 천하통일! ' + alive[0].name + '이(가) 천하를 평정하셨다. ★★★');
       recordGlory(st);      // 명예의 전당에 남긴다 (같은 판은 한 번만)
@@ -4305,7 +4342,8 @@ var SG3Engine = (function () {
 
   /* ---------- AI ---------- */
   function aiPhase(st) {
-    var order = aliveFactions(st).filter(function (f) { return f.id !== st.playerFaction; });
+    /* 77차 — 멀티플레이에서는 사람이 맡은 세력 전부를 AI 차례에서 뺀다 */
+    var order = aliveFactions(st).filter(function (f) { return !isHumanFaction(st, f.id); });
     order.forEach(function (f) {
       if (!f.alive) return;
       try { aiFaction(st, f); } catch (e) { /* AI 오류는 게임을 멈추지 않는다 */ }
@@ -4354,10 +4392,10 @@ var SG3Engine = (function () {
     var atk = chooseAttack(st, f);
     if (atk) {
       var defender = st.cities[atk.to];
-      if (defender.owner === st.playerFaction) {
+      if (defender.owner && isHumanFaction(st, defender.owner)) {
         if (st.pendingBattles.length < 2) {
           st.pendingBattles.push({
-            from: atk.from, to: atk.to, attacker: f.id, defender: st.playerFaction,
+            from: atk.from, to: atk.to, attacker: f.id, defender: defender.owner,
             officers: atk.officers, aiAttack: true
           });
           addLog(st, '⚔ ' + f.name + '군이 ' + atk.to + '을(를) 공격해 왔다!');
@@ -6037,6 +6075,8 @@ var SG3Engine = (function () {
     rulerOf: rulerOf,
     commandPoints: commandPoints,
     aliveFactions: aliveFactions,
+    humanFactions: humanFactions,
+    isHumanFaction: isHumanFaction,
     power: power,
     isAlly: isAlly,
     setAlly: setAlly,
