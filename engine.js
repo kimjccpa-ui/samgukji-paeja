@@ -42,8 +42,53 @@ var SG3Engine = (function () {
     SPY_MONTHS: 6,           // 밀정 시야 유지 개월
     JOINT_MONTHS: 6,         // 공동 공격 약속 유지 개월
     GOLD_INSTIGATE: 250,     // 53차 — 이간전(구호탄랑) — 두 타국 군주를 이간질해 전쟁을 붙인다 (500 → 250)
-    INSTIGATE_MONTHS: 3      // 이간전으로 붙은 두 세력이 서로를 우선 공격하는 기간 (턴)
+    INSTIGATE_MONTHS: 3,     // 이간전으로 붙은 두 세력이 서로를 우선 공격하는 기간 (턴)
+    GOLD_AMBUSH: 100,        // 76차 — 매복의 독 · 내응: 장수 1명이 적 성에 거짓 항복해 잠입한다
+    AMBUSH_MONTHS: 6         // 내응 첩자가 성 안에서 기다릴 수 있는 기간 (턴) — 지나면 스스로 돌아온다
   };
+  /* ============================================================
+     76차 — 난이도 (하·초급 / 중·보통 / 상·고급)
+     · st.difficulty = 'easy' | 'normal' | 'hard' (옛 세이브는 'normal' 폴백)
+     · 하: 플레이어 내정·징병 금·군량 0.8배 · 내정 성장 +20% · 등용/외교 +10%
+           AI 초기 병력 0.85배 · 공격 확률 완화
+     · 중: 기존 기본 밸런스 1.0배
+     · 상: 플레이어 비용 1.15배 · 등용/외교 −8% · AI 초기 병력·금·군량 1.25배 · 적극 출진
+     ============================================================ */
+  var DIFFICULTIES = [
+    { k: 'easy', n: '하', sub: '초급', label: '하 (초급)',
+      desc: '내정·징병 금·군량 0.8배 · 내정 성장 +20% · 등용·외교 +10% · 적군 병력 0.85배에 소극적' },
+    { k: 'normal', n: '중', sub: '보통', label: '중 (보통)',
+      desc: '기본 밸런스 1.0배 — 표준 삼국지 난이도' },
+    { k: 'hard', n: '상', sub: '고급', label: '상 (고급)',
+      desc: '내정·징병 비용 1.15배 · 등용·외교 −8% · 적군 병력·금·군량 1.25배에 적극 출진' }
+  ];
+  var DIFF_MODS = {
+    easy:   { k: 'easy',   n: '하', sub: '초급', label: '하 (초급)', costMul: 0.8,  devGain: 1.2, diploBonus: 10, aiTroops: 0.85, aiGoldFood: 1.0,  aiAttack: -18, aiNeed: 1.0,  aiMinTroops: 6000, aiFill: 0.60 },
+    normal: { k: 'normal', n: '중', sub: '보통', label: '중 (보통)', costMul: 1.0,  devGain: 1.0, diploBonus: 0,  aiTroops: 1.0,  aiGoldFood: 1.0,  aiAttack: 0,   aiNeed: 1.0,  aiMinTroops: 5000, aiFill: 0.75 },
+    hard:   { k: 'hard',   n: '상', sub: '고급', label: '상 (고급)', costMul: 1.15, devGain: 1.0, diploBonus: -8, aiTroops: 1.25, aiGoldFood: 1.25, aiAttack: 22,  aiNeed: 0.75, aiMinTroops: 3500, aiFill: 0.90 }
+  };
+  function difficultyOf(st) {
+    var k = st && st.difficulty;
+    return DIFF_MODS[k] ? k : 'normal';
+  }
+  function diffMods(st) { return DIFF_MODS[difficultyOf(st)]; }
+  function difficultyLabel(st) { return diffMods(st).label; }
+  /* 76차 — 플레이어 비용·성장 난이도 보정 (내정·징병에만 건다) */
+  function playerCost(st, gold) {
+    var g = Number(gold) || 0;
+    if (g <= 0) return 0;
+    return Math.max(1, Math.round(g * diffMods(st).costMul));
+  }
+  function playerFoodCost(st, food) {
+    var f = Number(food) || 0;
+    if (f <= 0) return 0;
+    return Math.max(1, Math.round(f * diffMods(st).costMul));
+  }
+  function playerDevGain(st, gain) {
+    var g = Number(gain) || 0;
+    if (g <= 0) return 0;
+    return Math.max(1, Math.round(g * diffMods(st).devGain));
+  }
   /* 63차 — 내정 금 투입 3단계 (개간·상업·치수·순찰·보수)
      고른 금액에 **비례해** 그 내정의 상승폭이 커진다 (소 0.5배 · 보통 1배 · 집중 2배).
      · p.level = 'small' | 'normal' | 'big'
@@ -437,7 +482,7 @@ var SG3Engine = (function () {
   function cityFood(c) { return Math.round(c.land * 4.2); }
 
   /* ---------- 게임 생성 ---------- */
-  function newGame(scenarioId, factionId) {
+  function newGame(scenarioId, factionId, difficulty) {
     var sc = SG3.scenario(scenarioId);
     var st = {
       v: 1,
@@ -457,6 +502,8 @@ var SG3Engine = (function () {
       relations: {},        // 세력쌍별 호감도(+)/적대심(−) — -100 ~ +100
       spies: {},            // 밀정 시야 — 성 이름 → 시야가 끝나는 턴
       instigated: {},       // 53차 — 이간전으로 불을 붙인 세력쌍 → 기한 턴
+      ambushes: {},         // 76차 — 매복의 독 · 내응: 적 성 이름 → { officer, faction, home, until, since }
+      difficulty: (DIFF_MODS[difficulty] ? difficulty : 'normal'),   // 76차 — easy | normal | hard
       pendingBattles: [],
       pendingRevolts: [],
       pendingEnd: false,
@@ -559,6 +606,21 @@ var SG3Engine = (function () {
     var addedCustom = applyCustoms(st);
     if (addedCustom > 0) {
       addLog(st, '✦ 신무장 ' + addedCustom + '명이 천하에 나섰다(만든 장수).');
+    }
+
+    /* 76차 — 난이도 보정: AI 세력의 초기 병력·금·군량 (장수 병력 배분 전에 성 병력만 조정)
+       하 = 0.85배 · 중 = 1.0배 · 상 = 1.25배, 금·군량은 상 난이도에서만 1.25배 */
+    var dm0 = DIFF_MODS[st.difficulty] || DIFF_MODS.normal;
+    if (dm0.aiTroops !== 1 || dm0.aiGoldFood !== 1) {
+      Object.keys(st.cities).forEach(function (cn) {
+        var cc = st.cities[cn];
+        if (!cc.owner || cc.owner === factionId) return;
+        if (dm0.aiTroops !== 1) cc.troops = Math.max(0, Math.round(cc.troops * dm0.aiTroops));
+        if (dm0.aiGoldFood !== 1) {
+          cc.gold = Math.round(cc.gold * dm0.aiGoldFood);
+          cc.food = Math.round(cc.food * dm0.aiGoldFood);
+        }
+      });
     }
 
     // 태수 임명 — 모든 성에 태수를 두고, 플레이어는 뒤에 '임명'으로 바꿀 수 있다
@@ -727,7 +789,7 @@ var SG3Engine = (function () {
     Object.keys(st.officers).forEach(function (on) {
       var o = st.officers[on];
       if (!o || !o.city || !st.cities[o.city]) return;
-      if (o.status === 'dead' || o.status === 'prisoner' || o.status === 'executed') return;
+      if (o.status === 'dead' || o.status === 'prisoner' || o.status === 'executed' || o.status === 'ambush') return;
       if (!byCity[o.city]) byCity[o.city] = [];
       byCity[o.city].push(on);
     });
@@ -746,7 +808,8 @@ var SG3Engine = (function () {
     });
     Object.keys(st.officers).forEach(function (on) {
       var o = st.officers[on];
-      if (o && o.status !== 'active' && o.troops > 0) { o.troops = 0; fixed++; }
+      /* 76차 — 잠입(ambush) 장수는 자기 부대를 지니고 성 안에서 기다리므로 병력을 치우지 않는다 */
+      if (o && o.status !== 'active' && o.status !== 'ambush' && o.troops > 0) { o.troops = 0; fixed++; }
     });
     return fixed;
   }
@@ -1389,6 +1452,70 @@ var SG3Engine = (function () {
       (off.trait === '신속' ? 5 : 0) + Math.floor((off.strat || 0) / 2) - Math.floor(gov / 6);
     return clamp(ch, 10, 95);
   }
+  /* ---------- 76차 — 매복의 독 · 내응 (모략) ----------
+     우리 장수 1명이 자기 부대를 이끌고 적 성에 거짓 항복해 잠입한다(st.officers[name].status = 'ambush').
+     · 성공하면 st.ambushes[적 성] 에 등록된다. 6개월(AMBUSH_MONTHS) 안에 우리가 그 성을 공격하면
+       전투 시작 때 "성 안의 {장수}이(가) 내응하여 성문을 열었다!" — 성문 내구 -40%, 적 사기 -20,
+       잠입 장수가 공격군 부대로 전장에 합류한다 (전투 후 승리하면 함락 성에, 패하면 본래 성으로 복귀).
+     · 그 성이 다른 세력에 넘어가거나 기한이 지나면 첩자는 본래 성으로 돌아온다. */
+  function ambushState(st) {
+    if (!st.ambushes || typeof st.ambushes !== 'object') st.ambushes = {};
+    return st.ambushes;
+  }
+  function ambushOf(st, cityName) {
+    var a = st && st.ambushes ? st.ambushes[cityName] : null;
+    return (a && typeof a === 'object') ? a : null;
+  }
+  /* 내응 성공률 (%) — 지력·매력·모략 특기, 대상 성 태수의 지력이 높을수록 들통나기 쉽다 */
+  function ambushChance(st, officerName, targetCity) {
+    var off = officerObj(st, officerName);
+    var tc = st.cities ? st.cities[targetCity] : null;
+    if (!off || !tc || !tc.owner || tc.owner === st.playerFaction) return 0;
+    var gov = tc.gov ? effStat(st, tc.gov, 'intel') : 50;
+    var ch = 35 + Math.floor(off.intel / 3) + Math.floor(off.charm / 5) + (off.trait === '모략' ? 20 : 0) +
+      (st.stratBonus || 0) - Math.floor(gov / 6);
+    return clamp(ch, 10, 95);
+  }
+  /* 잠입 장수를 풀어 본래 성(없으면 우리의 첫 성)으로 돌려보낸다 — 첩자 부대는 그대로 데리고 온다 */
+  function releaseAmbush(st, cityName, why) {
+    var A = ambushState(st);
+    var ab = A[cityName];
+    if (!ab) return null;
+    delete A[cityName];
+    var o = st.officers ? st.officers[ab.officer] : null;
+    if (o && o.status === 'ambush') {
+      var home = ab.home && st.cities[ab.home] && st.cities[ab.home].owner === ab.faction ? st.cities[ab.home] : null;
+      if (!home) {
+        var cs = citiesOf(st, ab.faction);
+        home = cs.length ? cs[0] : null;
+      }
+      if (home) {
+        o.status = 'active';
+        o.city = home.name;
+        o.troops = Math.max(0, Math.round(o.troops || 0));
+        home.troops = Math.max(0, Math.round(home.troops || 0)) + o.troops;
+        if (home.officers.indexOf(o.name) < 0) home.officers.push(o.name);
+        addLog(st, '🕸 매복의 독 — ' + o.name + '이(가) ' + home.name + '(으)로 돌아왔다' + (why ? ' (' + why + ')' : ''));
+        if (ab.faction === st.playerFaction) notice(st, '🕸 매복의 독 — ' + o.name + '이(가) ' + home.name + '(으)로 돌아왔다' + (why ? ' — ' + why : ''));
+      } else {
+        o.status = 'free'; o.faction = null; o.found = true; o.loyalty = 40; o.troops = 0;
+      }
+    }
+    return ab;
+  }
+  /* 매달 정산 — 기한이 지났거나 성의 주인이 바뀐 내응 첩자를 풀어 준다 */
+  function tickAmbushes(st) {
+    var A = ambushState(st);
+    Object.keys(A).forEach(function (cn) {
+      var ab = A[cn], c = st.cities ? st.cities[cn] : null;
+      if (!ab || !c) { delete A[cn]; return; }
+      var o = st.officers ? st.officers[ab.officer] : null;
+      if (!o || o.status !== 'ambush' || o.faction !== ab.faction) { delete A[cn]; return; }
+      if (ab.until && st.turn > ab.until) { releaseAmbush(st, cn, '기한 ' + C.AMBUSH_MONTHS + '개월이 지나'); return; }
+      if (!c.owner || c.owner === ab.faction) { releaseAmbush(st, cn, '그 성이 이미 우리 땅이 되어'); return; }
+      if (ab.ownerAt && c.owner !== ab.ownerAt) { releaseAmbush(st, cn, '그 성이 다른 세력에 넘어가'); return; }
+    });
+  }
   function addLog(st, text) {
     st.log.push({ y: st.year, m: st.month, t: text });
     if (st.log.length > 200) st.log.shift();
@@ -1458,7 +1585,8 @@ var SG3Engine = (function () {
     if (!names.length) return 0;
     var base = crewGain(st, names, fn);
     var lv = devLevelByKey(levelKey === undefined || levelKey === null ? 'normal' : levelKey);
-    return Math.max(1, Math.round(base * lv.f));
+    /* 76차 — 난이도 '하'는 내정 성장치 +20% (diffMods.devGain) */
+    return Math.max(1, Math.round(base * lv.f * diffMods(st).devGain));
   }
   /* 화면(pickCrew)이 쓰는 한 묶음 — 금·쌀·오를 수치·막힌 이유 */
   function devPlan(st, cityName, action, crew, levelKey) {
@@ -1469,12 +1597,12 @@ var SG3Engine = (function () {
       (action === 'devFlood' ? 'flood' : (action === 'fortify' ? 'def' : 'order')));
     var plan = {
       level: lv.k, label: lv.n, mult: lv.f, tip: lv.tip,
-      gold: devGoldCost(action, n, lv.k),
+      gold: playerCost(st, devGoldCost(action, n, lv.k)),
       baseGold: devBaseCost(action, n),
       gain: devGainAt(st, crew, action, lv.k),
       stat: statKey,
       def: (action === 'devFlood' || action === 'patrol') ? 1 : 0,
-      food: action === 'patrol' ? patrolFood(c) : 0
+      food: action === 'patrol' ? playerFoodCost(st, patrolFood(c)) : 0
     };
     if (action === 'fortify' && (c.def || 0) >= C.DEF_MAX) plan.blocked = '성벽이 이미 견고하다 (방어 ' + c.def + ' / 최대 ' + C.DEF_MAX + ')';
     return plan;
@@ -1637,6 +1765,7 @@ var SG3Engine = (function () {
     switch (action) {
       case 'devLand':
         cost = devGoldCost('devLand', crew.length, lv.k);
+        cost = playerCost(st, cost);           /* 76차 — 난이도 보정 (하 0.8배 · 상 1.15배) */
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         r = devGainAt(st, crew, 'devLand', lv.k);
         city.land = clamp(city.land + r, 0, 1000);
@@ -1645,6 +1774,7 @@ var SG3Engine = (function () {
         break;
       case 'devComm':
         cost = devGoldCost('devComm', crew.length, lv.k);
+        cost = playerCost(st, cost);
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         r = devGainAt(st, crew, 'devComm', lv.k);
         city.comm = clamp(city.comm + r, 0, 1000);
@@ -1653,6 +1783,7 @@ var SG3Engine = (function () {
         break;
       case 'devFlood':
         cost = devGoldCost('devFlood', crew.length, lv.k);
+        cost = playerCost(st, cost);
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         r = devGainAt(st, crew, 'devFlood', lv.k);
         city.flood = clamp(city.flood + r, 0, 1000);
@@ -1664,6 +1795,7 @@ var SG3Engine = (function () {
         /* 보수 — 성벽을 쌓아 방어(c.def)를 올리는 토목 내정. 치수와 짝을 이룬다 */
         if (city.def >= C.DEF_MAX) return fail('성벽이 이미 견고하다 (방어 ' + city.def + ' / 최대 ' + C.DEF_MAX + ').');
         cost = devGoldCost('fortify', crew.length, lv.k);
+        cost = playerCost(st, cost);
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         r = devGainAt(st, crew, 'fortify', lv.k);
         var defBefore = city.def;
@@ -1675,7 +1807,8 @@ var SG3Engine = (function () {
       }
       case 'patrol': {
         cost = devGoldCost('patrol', crew.length, lv.k);
-        var pFood = patrolFood(city);          // 인구가 많을수록 백성에게 나눠 줄 쌀이 더 든다 (금 단계와 별개)
+        cost = playerCost(st, cost);
+        var pFood = playerFoodCost(st, patrolFood(city));          // 인구가 많을수록 백성에게 나눠 줄 쌀이 더 든다 (금 단계와 별개 · 76차 난이도 보정)
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         r = devGainAt(st, crew, 'patrol', lv.k);
         var ratio = 1, spent = pFood;
@@ -1701,7 +1834,7 @@ var SG3Engine = (function () {
         break;
       }
       case 'recruit': {
-        cost = C.GOLD_RECRUIT;
+        cost = playerCost(st, C.GOLD_RECRUIT);   /* 76차 — 난이도 보정 (하 0.8배 · 상 1.15배) */
         var cap = maxTroops(city);
         var ppl = cityPop(city);
         if (ppl < POP_DRAFT_MIN) return fail('백성이 너무 적어(인구 ' + ppl.toLocaleString() + ') 징병할 수 없다.');
@@ -1709,7 +1842,7 @@ var SG3Engine = (function () {
         /* 52차 — 결과 창에 보여 줄 '전 → 후' 를 미리 잡아 둔다 (금·군량은 내기 전 값) */
         var rcB = { troops: city.troops, reserve: reserveOf(st, city.name), train: city.train,
           order: city.order, pop: cityPop(city), gold: city.gold, food: city.food };
-        if (!pay(st, cost, C.FOOD_RECRUIT)) return fail('금이나 병량이 부족하다.');
+        if (!pay(st, cost, playerFoodCost(st, C.FOOD_RECRUIT))) return fail('금이나 병량이 부족하다.');
         var popR = clamp(ppl / POP_DRAFT_REF, 0.55, 1.5);      // 인구가 많은 성은 한 번에 더 많이 모인다
         r = Math.floor((900 + off.pol * 16 + off.charm * 8) * (city.order / 100) * (0.8 + Math.random() * 0.5) * popR);
         r = Math.min(r, cap - city.troops, Math.max(0, ppl - 15000));   // 백성 1.5만은 남긴다
@@ -2149,6 +2282,7 @@ var SG3Engine = (function () {
         if (!pay(st, cost, 0)) return fail('금이 부족하다.');
         var myPow = power(st, st.playerFaction), thPow = power(st, fid);
         var ach = 45 + Math.floor(off.charm / 3) + (off.trait === '설전' ? 20 : 0) - Math.floor(thPow / (myPow + 1) * 15);
+        ach += diffMods(st).diploBonus;            /* 76차 — 난이도 등용·외교 보정 */
         ach = clamp(ach, 10, 92);
         /* 68차 — 설전 3합 승리 보정 */
         var adbt = debateFromParam('ally', p.debate);
@@ -2331,6 +2465,57 @@ var SG3Engine = (function () {
         }
         break;
       }
+      /* ---------- 76차 — 매복의 독 · 내응: 장수 1명이 적 성에 거짓 항복해 잠입한다 ---------- */
+      case 'ambush': {
+        cost = C.GOLD_AMBUSH;
+        var ac = p.targetCity ? st.cities[p.targetCity] : null;
+        if (!ac || !ac.owner || ac.owner === st.playerFaction) return fail('적 성을 골라라.');
+        if (isAlly(st, st.playerFaction, ac.owner)) return fail('동맹국의 성에는 첩자를 들일 수 없다. 먼저 동맹을 파기하라.');
+        if (!off || !city) return fail('잠입시킬 장수를 골라라.');
+        if (off.name === st.factions[st.playerFaction].ruler) return fail('군주는 첩자로 잠입시킬 수 없다.');
+        if (off.faction !== st.playerFaction || off.status !== 'active' || off.city !== city.name) return fail('이 성에 있는 우리 장수를 골라라.');
+        if (ambushOf(st, ac.name)) return fail(ac.name + '에는 이미 내응 첩자 ' + ambushOf(st, ac.name).officer + '이(가) 숨어 있다.');
+        if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
+        var ach = ambushChance(st, off.name, ac.name);
+        if (roll(ach)) {
+          var abTroops = Math.max(0, Math.round(troopsOf(st, off.name)));
+          city.officers = city.officers.filter(function (x) { return x !== off.name; });
+          city.troops = Math.max(0, Math.round(city.troops) - abTroops);
+          st.officers[off.name].status = 'ambush';
+          st.officers[off.name].city = ac.name;
+          st.officers[off.name].ambushFrom = city.name;
+          st.officers[off.name].troops = abTroops;
+          ambushState(st)[ac.name] = {
+            officer: off.name, faction: st.playerFaction, city: ac.name, home: city.name, ownerAt: ac.owner,
+            since: st.turn, until: st.turn + C.AMBUSH_MONTHS, placed: st.year + '년 ' + st.month + '월'
+          };
+          msg = '매복의 독 · 내응 성공 — ' + off.name + '이(가) 부하 ' + abTroops.toLocaleString() + '명과 ' + ac.name +
+            '에 거짓 항복해 잠입했다. ' + C.AMBUSH_MONTHS + '개월 안에 그 성을 공격하면 성문을 열고 내응한다. (성공률 ' + ach + '%)';
+          notice(st, '🕸 매복의 독 — ' + off.name + '이(가) ' + ac.name + ' 성 안에서 내응을 기다린다 (' + abTroops.toLocaleString() + '명)');
+        } else {
+          if (roll(40)) {
+            /* 발각되어 붙잡힘 — 적의 처분(항복/석방)을 받는다 */
+            var abT2 = Math.max(0, Math.round(troopsOf(st, off.name)));
+            city.officers = city.officers.filter(function (x) { return x !== off.name; });
+            city.troops = Math.max(0, Math.round(city.troops) - abT2);
+            var abo = st.officers[off.name];
+            abo.status = 'prisoner'; abo.faction = null; abo.troops = 0;
+            abo.prisonCity = ac.name; abo.hireTried = false;
+            aiPrisoner(st, off.name, ac.owner);
+            var abAfter = st.officers[off.name];
+            if (abAfter && abAfter.faction === ac.owner) {
+              msg = '매복의 독 실패 — ' + off.name + '이(가) ' + ac.name + '에서 붙잡혀 적에게 항복했다... (성공률 ' + ach + '%)';
+              notice(st, '🕸 매복의 독 실패 — ' + off.name + '이(가) ' + ac.name + '에서 붙잡혀 적에게 항복했다.');
+            } else {
+              msg = '매복의 독 실패 — ' + off.name + '이(가) ' + ac.name + '에서 붙잡혔다가 풀려나 그곳 재야가 되었다. (성공률 ' + ach + '%)';
+              notice(st, '🕸 매복의 독 실패 — ' + off.name + '이(가) 붙잡혀 ' + ac.name + '의 재야가 되었다.');
+            }
+          } else {
+            msg = '매복의 독 실패 — ' + off.name + '의 거짓 항복이 ' + ac.name + '의 경비에 들통나 달아났다. 간신히 우리 성으로 돌아왔다. (성공률 ' + ach + '%)';
+          }
+        }
+        break;
+      }
       /* ---------- 외교 — 금·군량 선물 (호감도 상승) ---------- */
       case 'gift': {
         var gf = p.faction ? st.factions[p.faction] : null;
@@ -2370,6 +2555,7 @@ var SG3Engine = (function () {
           Math.floor((off.diplo || 0) / 4) + (off.trait === '설전' ? 15 : 0) +
           (isAlly(st, st.playerFaction, p.faction) ? 25 : 0) -
           Math.round(aamt / (akind === 'gold' ? 150 : 500));
+        ach2 += diffMods(st).diploBonus;           /* 76차 — 난이도 등용·외교 보정 */
         ach2 = clamp(ach2, 5, 92);
         if (roll(ach2)) {
           var given = 0;
@@ -2408,6 +2594,7 @@ var SG3Engine = (function () {
         var jch = 2 + Math.round(jrel * 0.5) + Math.floor(off.charm / 4) +
           Math.floor((off.diplo || 0) / 4) + (off.trait === '설전' ? 12 : 0) +
           (isAlly(st, st.playerFaction, p.faction) ? 30 : 0);
+        jch += diffMods(st).diploBonus;            /* 76차 — 난이도 등용·외교 보정 */
         jch = clamp(jch, 3, 92);
         if (roll(jch)) {
           jf.jointTarget = {
@@ -2450,7 +2637,7 @@ var SG3Engine = (function () {
     }
     /* 장수가 성을 떠났거나 새로 임명했으면 태수 자리를 다시 잡아 둔다 (인사 → 임명으로 언제든 교체)
        63차 — 영토 1개 세력의 '태수 = 군주' 규칙도 여기서 함께 맞춘다 */
-    if (action === 'move' || action === 'appoint' || action === 'appointAdvisor') autoGovernors(st);
+    if (action === 'move' || action === 'appoint' || action === 'appointAdvisor' || action === 'ambush') autoGovernors(st);
     /* 71차 — 명령 전후 수치 변화(성 주요 수치 + 인사 명령의 대상 충성) */
     var chg = cityChgDiff(chgBefore, st, city);
     if (chgLoy !== null && chgTgt && CHG_LOYALTY_ACTS.indexOf(action) >= 0 &&
@@ -2497,6 +2684,7 @@ var SG3Engine = (function () {
     }
     /* 68차 — 작위·헌제 명분 보너스 */
     chance += (factionBuff(st, st.playerFaction).hire || 0);
+    chance += diffMods(st).diploBonus;            // 76차 — 난이도: 하 +10 · 상 −8
     return clamp(chance, 5, 95);
   }
   /* 등용 후보 — 이 성의 재야 인재 + 도로로 이어진 타국 성의 현역 장수(군주 제외) */
@@ -2882,6 +3070,12 @@ var SG3Engine = (function () {
         if (c && c.officers.indexOf(on) < 0) c.officers.push(on);
       }
     });
+    /* 76차 — 멸망한 세력이 심어 둔 내응 첩자 정리 */
+    if (st.ambushes) {
+      Object.keys(st.ambushes).forEach(function (cn) {
+        if (st.ambushes[cn] && st.ambushes[cn].faction === fid) delete st.ambushes[cn];
+      });
+    }
     // 천하 통일 판정
     var alive = aliveFactions(st);
     if (alive.length === 1 && alive[0].id === st.playerFaction) {
@@ -3973,6 +4167,7 @@ var SG3Engine = (function () {
     Object.keys(st.spies || {}).forEach(function (cn) {
       if (!st.spies[cn] || st.spies[cn] <= st.turn) delete st.spies[cn];
     });
+    tickAmbushes(st);          /* 76차 — 기한이 지나거나 성 주인이 바뀐 내응 첩자 복귀 */
     Object.keys(st.factions || {}).forEach(function (fid) {
       var f = st.factions[fid];
       if (f && f.jointTarget && f.jointTarget.until <= st.turn) f.jointTarget = null;
@@ -4149,7 +4344,7 @@ var SG3Engine = (function () {
       var rcOffs = officersOf(st, rc.name).map(function (o) { return officerObj(st, o.name); }).filter(Boolean);
       if (rcOffs.length) {
         var bo = rcOffs[0];
-        if (rc.troops < maxTroops(rc) * 0.75 && rc.gold > 250 && rc.food > 400) recruitAI(st, rc, bo);
+        if (rc.troops < maxTroops(rc) * diffMods(st).aiFill && rc.gold > 250 && rc.food > 400) recruitAI(st, rc, bo);
         else if (rc.train < 75 && rc.gold > 120) trainAI(st, rc, bo);
       }
     }
@@ -4298,6 +4493,7 @@ var SG3Engine = (function () {
 
   function chooseAttack(st, f) {
     var cs = citiesOf(st, f.id);
+    var dm = diffMods(st);                        /* 76차 — 난이도별 AI 공격 성향 */
     /* 공동 공격 약속 — 플레이어와 맺은 목표 성을 먼저 친다 */
     var jt = f.jointTarget;
     if (jt && jt.city) {
@@ -4342,14 +4538,14 @@ var SG3Engine = (function () {
     }
     var best = null, bestScore = 0;
     cs.forEach(function (c) {
-      if (c.troops < 5000) return;
+      if (c.troops < dm.aiMinTroops) return;
       var offs = officersOf(st, c.name);
       if (!offs.length) return;
       SG3.city(c.name).adj.forEach(function (n) {
         var t = st.cities[n];
         if (!t || t.owner === f.id) return;
         if (t.owner && isAlly(st, f.id, t.owner)) return;
-        var need = t.troops * (1 + Math.min(t.def || 0, 300) / 320);
+        var need = t.troops * (1 + Math.min(t.def || 0, 300) / 320) * dm.aiNeed;
         var score = c.troops - need;
         if (score > 0 && score > bestScore) {
           bestScore = score;
@@ -4358,7 +4554,8 @@ var SG3Engine = (function () {
       });
     });
     if (!best) return null;
-    var chance = 42 + Math.min(40, Math.floor(bestScore / 3500));
+    /* 76차 — 난이도: 하 −18 · 상 +22 (상은 적극 출진) */
+    var chance = clamp(42 + Math.min(40, Math.floor(bestScore / 3500)) + dm.aiAttack, 5, 96);
     return roll(chance) ? best : null;
   }
 
@@ -4385,6 +4582,10 @@ var SG3Engine = (function () {
     var prisoners = [];              // 65차 — 이번 전투에서 잡은 포로 (applyBattleResult 와 같게 뒤에서 처리한다)
     if (win) {
       to.owner = f.id;
+      /* 76차 — 매복의 독: 우리 첩자가 숨어 있던 성이 다른 세력에 넘어가면 정체가 드러나 돌아온다 */
+      if (st.ambushes && st.ambushes[to.name] && st.ambushes[to.name].faction !== f.id) {
+        releaseAmbush(st, to.name, '그 성이 ' + f.name + '군에 넘어가');
+      }
       dropDelegations(st, to.name);      // 성 주인이 바뀌면 위임은 직할로 돌아간다
       to.order = clamp(to.order - 12, 0, 100);
       to.land = Math.max(50, Math.round(to.land * 0.93));
@@ -5077,6 +5278,9 @@ var SG3Engine = (function () {
     if (!st.relations || typeof st.relations !== 'object') st.relations = {};
     if (!st.spies || typeof st.spies !== 'object') st.spies = {};
     if (!st.instigated || typeof st.instigated !== 'object') st.instigated = {};
+    /* 76차 — 매복의 독(내응) · 난이도: 옛 세이브는 내응 없음 · 난이도 보통 */
+    if (!st.ambushes || typeof st.ambushes !== 'object') st.ambushes = {};
+    if (!DIFF_MODS[st.difficulty]) st.difficulty = 'normal';
     var os = st.officers || {};
     var hadAssign = {};
     Object.keys(os).forEach(function (on) {
@@ -5796,6 +6000,20 @@ var SG3Engine = (function () {
     devGoldCost: devGoldCost,
     devGainAt: devGainAt,
     devPlan: devPlan,
+    /* 76차 — 난이도(하·중·상) · 매복의 독(내응) */
+    DIFFICULTIES: DIFFICULTIES,
+    DIFF_MODS: DIFF_MODS,
+    difficultyOf: difficultyOf,
+    diffMods: diffMods,
+    difficultyLabel: difficultyLabel,
+    playerCost: playerCost,
+    playerFoodCost: playerFoodCost,
+    playerDevGain: playerDevGain,
+    ambushState: ambushState,
+    ambushOf: ambushOf,
+    ambushChance: ambushChance,
+    releaseAmbush: releaseAmbush,
+    tickAmbushes: tickAmbushes,
     DEF_MAX: C.DEF_MAX,
     newGame: newGame,
     citiesOf: citiesOf,

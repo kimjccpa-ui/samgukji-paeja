@@ -467,6 +467,51 @@ var SG3Battle = (function () {
     return g;
   }
 
+  /* ---------- 76차 — 매복의 독 · 내응 ----------
+     공격 세력이 적 성에 심어 둔 첩자가 있으면, 전투가 시작될 때 성문을 열고 아군 부대로 합류한다.
+     · "성 안의 {장수}이(가) 내응하여 성문을 열었다!" 로그
+     · 성문 내구 -40% · 수비군 사기 -20 · 잠입 장수 부대가 공격군으로 합류(보병) */
+  var AMBUSH_GATE_CUT = 0.40;
+  var AMBUSH_MORALE_CUT = 20;
+  function buildAmbushUnit(o, id, troops, x, y, morale) {
+    var train = clamp(Math.round(typeof o.train === 'number' ? o.train : 50), 0, 100);
+    return {
+      id: id, side: 'atk', officer: o.name, name: o.name,
+      troops: troops, startTroops: troops, maxTroops: troops,
+      morale: morale, type: '보병', want: '보병', shots: 0, shotsMax: 0,
+      train: train, x: x, y: y, moved: false, acted: false, alive: true, confused: 0,
+      force: o.force, intel: o.intel, charm: o.charm, land: o.land, water: o.water, trait: o.trait,
+      treasures: (o.treasures || []).slice(),
+      duel: o.duel || 0, strat: o.strat || 0, moveBonus: o.move || 0, retreat: o.retreat || 0,
+      ambush: true
+    };
+  }
+  function applyAmbush(b, st, to, ab, atkFid, atkMoralBuff) {
+    var ao = SG3Engine.officerObj ? SG3Engine.officerObj(st, ab.officer) : null;
+    var os = st.officers ? st.officers[ab.officer] : null;
+    if (!ao || !os) return false;
+    var troops = Math.round(SG3Engine.troopsOf ? SG3Engine.troopsOf(st, ab.officer) : (os.troops || 0));
+    if (troops < 600) troops = 600;               /* 부대 없이 잠입한 첩자에게도 내응 병사 600명은 있다 */
+    /* 성문 내구 -40% (남는 내구는 최소 1) */
+    (b.grid || []).forEach(function (c) {
+      if (c && c.t === 'g' && c.gateHp > 0) {
+        c.gateHp = Math.max(1, c.gateHp - Math.round(c.gateHp * AMBUSH_GATE_CUT));
+      }
+    });
+    /* 수비군 사기 -20 */
+    b.units.forEach(function (u) {
+      if (u && u.side === 'def' && u.alive) u.morale = clamp((u.morale || 0) - AMBUSH_MORALE_CUT, 15, 999);
+    });
+    /* 잠입 장수가 공격군 부대로 합류 — 성벽 안쪽(7,1)에서 시작 */
+    var u2 = buildAmbushUnit(ao, 'AAB', troops, 7, 1, 112 + (atkMoralBuff || 0));
+    b.units.push(u2);
+    b.ambush = { officer: ab.officer, city: to.name, faction: atkFid, unitId: u2.id,
+      troops: troops, gateCutPct: Math.round(AMBUSH_GATE_CUT * 100), moraleCut: AMBUSH_MORALE_CUT };
+    log(b, '🕸 성 안의 ' + ab.officer + '이(가) 내응하여 성문을 열었다! 성문 내구 -' + Math.round(AMBUSH_GATE_CUT * 100) +
+      '% · 수비군 사기 -' + AMBUSH_MORALE_CUT + ' · ' + ab.officer + ' 부대 ' + num(troops) + '명이 공격군에 합류');
+    return true;
+  }
+
   function create(st, opts) {
     var from = st.cities[opts.from], to = st.cities[opts.to];
     var atkFid = opts.attacker, defFid = to.owner;
@@ -607,6 +652,7 @@ var SG3Battle = (function () {
     b.startMainAtk = b.startAtkTroops;
     b.startMainDef = b.startDefTroops;
 
+
     // 장비 부족으로 병과가 내려간 부대 알림
     b.units.forEach(function (u) {
       if (u.want && u.want !== u.type) {
@@ -625,6 +671,16 @@ var SG3Battle = (function () {
       log(b, '🎒 지참 — 군자금 ' + num(sup.atkGold) + ' · 군량 ' + num(sup.atkFood) +
         ' (10합 = 1개월마다 병력에 비례해 군량이 준다)');
       log(b, '🏰 수비군 군량 ' + num(sup.defFood) + ' · 군자금 ' + num(sup.defGold) + ' — 성의 비축분');
+    }
+    /* 76차 — 매복의 독 · 내응: 공격 세력이 이 성에 심어 둔 첩자가 있으면 성문을 열고 아군 부대로 합류한다.
+       (잠입 장수는 본대(atkPlan)와 따로 세어 startMainAtk·atkUnits 에는 들어가지 않는다.
+        전장 안내 로그 다음에 온다) */
+    var ab76 = (st.ambushes && st.ambushes[to.name]) ? st.ambushes[to.name] : null;
+    if (ab76 && ab76.faction === atkFid) {
+      var ao76 = st.officers ? st.officers[ab76.officer] : null;
+      if (ao76 && ao76.status === 'ambush' && ao76.faction === atkFid) {
+        applyAmbush(b, st, to, ab76, atkFid, atkMoralBuff);
+      }
     }
     /* 68차 — 시작 배치에서 이미 맞닿은 인연 부대가 있으면 발동 */
     b.units.forEach(function (u) { if (u.alive) activateSynergies(b, u); });
@@ -2570,6 +2626,52 @@ var SG3Battle = (function () {
     return info;
   }
 
+  /* ---------- 76차 — 매복의 독 · 내응 전투 후 정산 ----------
+     잠입 장수 부대는 본대 정산(mainAtk)에서 빠져 있으므로 여기서 따로 처리한다.
+     · 이기면: 함락한 성에 남아 정규 장수로 복귀(잔존 병력·부상병을 그 성에 넣는다)
+     · 지면: 본래 성(home, 없으면 우리 첫 성)으로 돌아간다
+     · 어느 쪽이든 st.ambushes[성] 는 지운다 */
+  function settleAmbush(st, b, out) {
+    var A = st.ambushes;
+    if (!A || !A[b.to]) return null;
+    var ab = A[b.to];
+    if (ab.faction !== b.attacker) return null;
+    delete A[b.to];
+    var u = null;
+    (b.units || []).forEach(function (x) { if (!u && x.ambush && x.officer) u = x; });
+    var o = st.officers ? st.officers[(u && u.officer) || ab.officer] : null;
+    if (!o) return null;
+    var remain = u ? (u.alive ? Math.max(0, Math.round(u.troops || 0)) : 0) : Math.max(0, Math.round(o.troops || 0));
+    var lost = u ? Math.max(0, Math.round((u.startTroops || 0) - remain)) : 0;
+    var w = Math.round(lost * (SG3Engine.WOUNDED_RATE || 0.3));
+    var win = !!(out && out.attackerWins);
+    var target = null;
+    if (win) target = st.cities[b.to];
+    else {
+      target = (ab.home && st.cities[ab.home] && st.cities[ab.home].owner === ab.faction) ? st.cities[ab.home] : null;
+      if (!target) { var cs = SG3Engine.citiesOf(st, ab.faction); target = cs.length ? cs[0] : null; }
+    }
+    o.status = 'active';
+    o.troops = remain;
+    if (target) {
+      o.city = target.name;
+      if (target.officers.indexOf(o.name) < 0) target.officers.push(o.name);
+      target.troops = Math.max(0, Math.round(target.troops || 0)) + remain;
+      if (w > 0) target.wounded = Math.max(0, Math.round(target.wounded || 0)) + w;
+    } else {
+      o.faction = null; o.status = 'free'; o.found = true; o.loyalty = 40; o.troops = 0;
+    }
+    var info = { officer: o.name, city: b.to, home: ab.home, win: win, remain: remain, lost: lost, wounded: w };
+    if (win && target) {
+      SG3Engine.addLog(st, '🕸 내응 — ' + o.name + '이(가) ' + b.to + ' 성 안에서 정규 부대로 복귀했다' +
+        (lost ? ' (손실 ' + lost.toLocaleString() + '명)' : ''));
+    } else if (target) {
+      SG3Engine.addLog(st, '🕸 내응 — ' + o.name + '이(가) ' + target.name + '(으)로 돌아왔다' +
+        (lost ? ' (손실 ' + lost.toLocaleString() + '명)' : ''));
+    }
+    return info;
+  }
+
   /* ---------- 결과 → 엔진 반영 ---------- */
   function troopsLeftOf(list) {
     var t = 0;
@@ -2596,7 +2698,7 @@ var SG3Battle = (function () {
     /* 67차 — 원군 부대는 본대 정산(applyBattleResult)에서 빼고 따로 정산한다.
        본대의 손실·잔존 병력·장수 이동만 출발 성(from)/지키던 성(to)에 반영되고,
        원군은 제 성(homeCity)으로 돌아가 손실과 부상병을 그 성에 남긴다. */
-    var mainAtk = b.units.filter(function (u) { return u.side === 'atk' && !u.reinforce; });
+    var mainAtk = b.units.filter(function (u) { return u.side === 'atk' && !u.reinforce && !u.ambush; });
     var mainDef = b.units.filter(function (u) { return u.side === 'def' && !u.reinforce; });
     var atkStartMain = (typeof b.startMainAtk === 'number') ? b.startMainAtk : b.startAtkTroops;
     var defStartMain = (typeof b.startMainDef === 'number') ? b.startMainDef : b.startDefTroops;
@@ -2643,6 +2745,9 @@ var SG3Battle = (function () {
         }
       });
     }
+    /* 76차 — 매복의 독 · 내응: 잠입 장수 부대의 전후 정산 */
+    var ainfo = settleAmbush(st, b, out);
+    if (ainfo) out.ambush = ainfo;
     return out;
   }
 

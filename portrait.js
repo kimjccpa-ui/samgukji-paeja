@@ -2219,7 +2219,7 @@ var SG3Portrait = (function () {
     devLand: 'land', devComm: 'comm', devFlood: 'flood', fortify: 'flood', patrol: 'patrol',
     recruit: 'recruit', train: 'train', reward: 'reward', search: 'search',
     hire: 'hire', appoint: 'appoint', ally: 'ally', break: 'ally', declare: 'sortie',
-    plot: 'plot', rumor: 'rumor', instigate: 'plot', move: 'move', transport: 'transport', equip: 'equip',
+    plot: 'plot', rumor: 'rumor', instigate: 'plot', ambush: 'plot', move: 'move', transport: 'transport', equip: 'equip',
     sortie: 'sortie', win: 'win', lose: 'lose', duel: 'duel', turn: 'turn',
     revolt: 'revolt', pest: 'pest', tax: 'turn',
     buyFood: 'trade', sellFood: 'trade', buyHorse: 'trade', buyCrossbow: 'trade', buyHeavy: 'trade',
