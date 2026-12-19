@@ -36,7 +36,7 @@ var SG3BGM = (function () {
   'use strict';
 
   var KEY = 'samgukji3_bgm';
-  var VOL = 0.34;                        // 기본 음량
+  var VOL = 0.20;                        // 기본 음량 (75차 — MP3·효과음에 뭍히지 않게 0.34 → 0.20)
   var STEP = { title: 0.60, map: 0.46, battle: 0.155, duel: 0.135, victory: 0.30, crisis: 0.34 };
   /* 계절 — map 테마의 선율·음색·빠르기를 바꾼다 (0 봄 · 1 여름 · 2 가을 · 3 겨울) */
   var SEASON_NAME = ['봄', '여름', '가을', '겨울'];
@@ -118,8 +118,14 @@ var SG3BGM = (function () {
      내정·지도 = 보유 성 수 <=3 small / >=4 grand · 전투 = battle (58차).
      일기토(duel)는 전투 트랙(battle)을 그대로 이어 두고 음량만 낮춘다 — 곡이 끊기지 않는다. */
   var TRACK = { small: 'bgm_small.mp3', grand: 'bgm_grand.mp3', battle: 'bgm_battle.mp3' };
-  var TRACK_VOL = 0.55;
-  var TRACK_VOL_DUCK = 0.20;             /* 일기토 동안 전투 트랙을 낮추는 음량 */
+  var TRACK_VOL = 0.20;                  /* 75차 — BGM 기본 음량 0.55 → 0.20 (효과음이 묻히지 않게 약 1/3 수준) */
+  var TRACK_VOL_DUCK = 0.09;             /* 일기토 동안 전투 트랙을 낮추는 음량 */
+  /* 75차 — 효과음 오디오 더킹: 효과음이 날 때 BGM 을 DUCK_RATIO 까지 낮춤 뒤 DUCK_HOLD_MS + DUCK_FADE_MS 에 걸쳐 부드럽게 되돌린다 */
+  var DUCK_RATIO = 0.35;
+  var DUCK_HOLD_MS = 820;
+  var DUCK_FADE_MS = 300;
+  var DUCK_STEP_MS = 60;
+  var duckActive = false, duckElapsed = 0, duckTimer = null;
   var TRACK_THEMES = { map: 1, battle: 1, duel: 1 };   /* mp3 트랙을 쓰는 테마 */
   var cities = 0;
   var audio = null, audioKind = '', audioBroken = false, audioPlaying = false;
@@ -146,9 +152,57 @@ var SG3BGM = (function () {
   }
   /* 일기토 동안은 낮게 — 전투로 돌아오면 제 음량으로 */
   function trackVolFor(t) { return t === 'duel' ? TRACK_VOL_DUCK : TRACK_VOL; }
+  /* 더킹 중에는 현재 시간(duckElapsed)에 맞는 음량 — 아니면 테마 기본 음량 */
+  function duckVolumeAt(el) {
+    var base = trackVolFor(theme);
+    if (el < DUCK_HOLD_MS) return base * DUCK_RATIO;
+    if (el < DUCK_HOLD_MS + DUCK_FADE_MS) {
+      return base * (DUCK_RATIO + (1 - DUCK_RATIO) * ((el - DUCK_HOLD_MS) / DUCK_FADE_MS));
+    }
+    return base;
+  }
   function applyTrackVol() {
     if (!audio) return;
-    try { audio.volume = trackVolFor(theme); } catch (e) { /* 무시 */ }
+    try { audio.volume = duckActive ? duckVolumeAt(duckElapsed) : trackVolFor(theme); } catch (e) { /* 무시 */ }
+  }
+  function stopDuck() {
+    duckActive = false; duckElapsed = 0;
+    if (duckTimer) { try { if (typeof clearTimeout === 'function') clearTimeout(duckTimer); } catch (e) { /* 무시 */ } duckTimer = null; }
+  }
+  /* <audio> 트랙 더킹 — 60ms 씪을 잟아 부드럽게 낮쳤다가 되돌린다 (가짜 시계 테스트에서도 그대로 동작) */
+  function duckStep() {
+    duckTimer = null;
+    if (!duckActive) return;
+    duckElapsed += DUCK_STEP_MS;
+    if (audio) { try { audio.volume = Math.max(0, Math.min(1, duckVolumeAt(duckElapsed))); } catch (e) { /* 무시 */ } }
+    if (duckElapsed >= DUCK_HOLD_MS + DUCK_FADE_MS) { duckActive = false; applyTrackVol(); return; }
+    try {
+      if (typeof setTimeout === 'function') duckTimer = setTimeout(duckStep, DUCK_STEP_MS);
+      else { duckActive = false; applyTrackVol(); }
+    } catch (e) { duckActive = false; applyTrackVol(); }
+  }
+  /* 신디사이저 BGM 더킹 — master.gain 을 잠시 낮췄다가 되돌리는 스케줄 (트랙을 쓰는 테마에서는 소용없다) */
+  function duckSynth() {
+    if (!ctx || !master) return;
+    try {
+      var g = master.gain, t = now();
+      var cur = (typeof g.value === 'number' && g.value > 0.001) ? g.value : VOL;
+      if (g.cancelScheduledValues) g.cancelScheduledValues(t);
+      if (g.setValueAtTime) g.setValueAtTime(cur, t);
+      if (g.linearRampToValueAtTime) {
+        g.linearRampToValueAtTime(Math.max(0.03, VOL * DUCK_RATIO), t + 0.04);
+        g.linearRampToValueAtTime(VOL, t + (DUCK_HOLD_MS + DUCK_FADE_MS) / 1000);
+      }
+    } catch (e) { /* 무시 */ }
+  }
+  /* 효과음 하나가 날 때마다 BGM 을 잠시 낮춘다 (오디오 트랙 + 신디 양쪽) */
+  function duckBgm() {
+    duckActive = true; duckElapsed = 0;
+    if (audio && audioPlaying) { try { audio.volume = Math.max(0, Math.min(1, duckVolumeAt(0))); } catch (e) { /* 무시 */ } }
+    if (!duckTimer) {
+      try { if (typeof setTimeout === 'function') duckTimer = setTimeout(duckStep, DUCK_STEP_MS); } catch (e) { /* 무시 */ }
+    }
+    duckSynth();
   }
   function trackSrc(kind) {
     var a = audioEl();
@@ -188,6 +242,7 @@ var SG3BGM = (function () {
   }
   function stopTrack() {
     audioPlaying = false;
+    stopDuck();
     if (!audio) return;
     try { audio.pause(); } catch (e) { /* 무시 */ }
   }
@@ -686,24 +741,27 @@ var SG3BGM = (function () {
        work(내정·도장/목재) · coin(금전 짤랑) · drum(징병/훈련 북·기합) · fanfare(등용/성공 팡파르) ·
        harvest(쌀 수확) · turn(월 진행 종) · click(가벼운 UI 클릭) + 기존 전투 효과음 그대로.
      🔇 로 끄면(on=false) 효과음도 함께 조용해진다. */
-  var sfxBus = null, SFX_VOL = 0.95;
+  var sfxBus = null, SFX_VOL = 1.15, SFX_MAKEUP = 1.08;
   function ensureSfx() {
     if (!ensure()) return null;
     if (sfxBus) return sfxBus;
     try {
       sfxBus = ctx.createGain();
       sfxBus.gain.value = SFX_VOL;
-      /* 겹쳐 울릴 때 귀가 아프지 않게 가벼운 컴프레서를 거친다 (없는 기기면 바로 연결) */
+      /* 75차 — 겹쳐 울릴 때 귀가 아프지 않게 컴프레서를 거치고, 만회 게인(+8%)으로 더 또렸하게 */
       var comp = null;
       try { if (ctx.createDynamicsCompressor) comp = ctx.createDynamicsCompressor(); } catch (e1) { comp = null; }
       if (comp) {
         try {
-          if (comp.threshold) comp.threshold.value = -10;
-          if (comp.knee) comp.knee.value = 18;
-          if (comp.ratio) comp.ratio.value = 6;
-          if (comp.attack) comp.attack.value = 0.003;
-          if (comp.release) comp.release.value = 0.16;
-          sfxBus.connect(comp); comp.connect(ctx.destination);
+          if (comp.threshold) comp.threshold.value = -14;
+          if (comp.knee) comp.knee.value = 20;
+          if (comp.ratio) comp.ratio.value = 8;
+          if (comp.attack) comp.attack.value = 0.002;
+          if (comp.release) comp.release.value = 0.18;
+          var mk = null;
+          try { mk = ctx.createGain(); mk.gain.value = SFX_MAKEUP; } catch (e4) { mk = null; }
+          sfxBus.connect(comp);
+          if (mk) { comp.connect(mk); mk.connect(ctx.destination); } else comp.connect(ctx.destination);
         } catch (e2) {
           try { sfxBus.disconnect(); } catch (e3) { /* 무시 */ }
           comp = null;
@@ -930,6 +988,8 @@ var SG3BGM = (function () {
     resumeCtx();
     var fn = SFX[kind];
     if (!fn) return false;
+    /* 75차 — 효과음이 날 때 BGM 을 잠시 낮춘다 (짧은 UI 클릭 click 은 제외해 음악이 울렁이지 않게) */
+    if (kind !== 'click') duckBgm();
     try { fn(now() + 0.004, n); } catch (e) { return false; }
     return true;
   }
@@ -1058,6 +1118,9 @@ var SG3BGM = (function () {
     sfx: sfx,
     sfxKinds: sfxKinds,
     sfxVol: function () { return SFX_VOL; },
+    duckRatio: function () { return DUCK_RATIO; },
+    ducking: function () { return !!duckActive; },
+    duckMs: function () { return DUCK_HOLD_MS + DUCK_FADE_MS; },
     unlock: unlock,
     resume: resumeCtx,
     isOn: function () { return on; },

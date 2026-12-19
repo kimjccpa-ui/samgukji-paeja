@@ -1530,6 +1530,51 @@ var SG3Engine = (function () {
       candidates: list
     };
   }
+  /* ---------- 75차 — 임명 실행자: 시킨 장수를 따로 고르지 않고 그 성의 군주(우선) 또는 태수가 직접 임명한다 ----------
+     71차 포상(rewardExecutor)과 같은 원칙. · 돌려주는 값은 rewardExecutor 와 같은 모양이다. */
+  function appointExecutor(st, cityName) {
+    var ex = rewardExecutor(st, cityName);
+    return ex;
+  }
+  /* 임명을 실제로 내릴 수 있는 장수인지 확인한다 — 이 성에 있는 **군주 또는 태수**만.
+     · p.officer 가 있으면 그 장수가 정말 이 성의 군주·태수인지 검증한다 (일반 장수는 거부).
+     · p.officer 가 없으면 포상처럼 군주 → 태수 순으로 아직 행동하지 않은 사람을 자동으로 고른다.
+     · 대상자 본인이 군주/태수인 경우(예: 군주가 직접 다스리기, 태수가 다른 장수를 임명)도 그대로 허용한다. */
+  function appointActorCheck(st, city, p) {
+    if (!city) return { ok: false, msg: '성을 골라라.' };
+    var fac = st.factions ? st.factions[st.playerFaction] : null;
+    var given = crewNames(p)[0] || null;
+    var list = [];
+    var add = function (name, role) {
+      if (!name) return;
+      if (list.some(function (x) { return x.name === name; })) return;
+      var o = st.officers[name];
+      if (!o || o.status !== 'active' || o.faction !== st.playerFaction || o.city !== city.name) return;
+      list.push({ name: name, role: role, acted: !!o.acted });
+    };
+    add(fac ? fac.ruler : null, '군주');
+    add(city.gov, '태수');
+    if (given) {
+      var hit = null;
+      list.forEach(function (x) { if (x.name === given) hit = x; });
+      if (!hit) {
+        var g = st.officers[given];
+        if (!g || g.status !== 'active' || g.faction !== st.playerFaction || g.city !== city.name) {
+          return { ok: false, msg: '이 성의 장수 중 군주나 태수만 임명을 내릴 수 있다.' };
+        }
+        return { ok: false, msg: given + '은(는) 군주도 태수도 아니다 — 임명은 그 성의 군주나 태수만 할 수 있다.' };
+      }
+      if (hit.acted) return { ok: false, msg: hit.name + '은(는) 이번 달 이미 일했다. 임명은 군주나 태수만 할 수 있다.' };
+      return { ok: true, name: hit.name, role: hit.role };
+    }
+    var pick = null;
+    for (var i = 0; i < list.length; i++) { if (!list[i].acted) { pick = list[i]; break; } }
+    if (!pick) {
+      if (list.length) return { ok: false, msg: list[0].name + '은(는) 이번 달 이미 일했다. 임명은 군주나 태수만 할 수 있다.' };
+      return { ok: false, msg: '이 성에는 임명을 내릴 군주나 태수가 없다.' };
+    }
+    return { ok: true, name: pick.name, role: pick.role };
+  }
   function cityChgSnap(st, city) {
     if (!city) return null;
     return { land: city.land, comm: city.comm, flood: city.flood, def: city.def, order: city.order,
@@ -1920,6 +1965,10 @@ var SG3Engine = (function () {
         var apF = st.factions[st.playerFaction];
         var apRule = govRule(st, city.name);
         if (apRule.locked) return fail(apRule.note);
+        /* 75차 — 임명은 그 성의 군주 또는 태수만 내린다 (사자 선택 없음) */
+        var apAct = appointActorCheck(st, city, p);
+        if (!apAct.ok) return fail(apAct.msg);
+        if (crew.indexOf(apAct.name) < 0) crew.push(apAct.name);
         if (!ap || st.officers[ap] === undefined || st.officers[ap].city !== city.name) return fail('이 성의 장수를 골라라.');
         if (st.officers[ap].faction !== st.playerFaction) return fail('우리 장수가 아니다.');
         cost = C.GOLD_APPOINT;
@@ -1927,19 +1976,22 @@ var SG3Engine = (function () {
         if (apF && apF.ruler === ap) {
           city.gov = ap;
           city.order = clamp(city.order + 4, 0, 100);
-          msg = '임명 — 군주 ' + ap + '이(가) ' + city.name + '을(를) 직접 다스린다(치소). 민충 +4 (무료)';
+          msg = '임명 — ' + apAct.role + ' ' + apAct.name + '이(가) 군주 ' + ap + '을(를) ' + city.name + '의 치소로 삼아 직접 다스린다. 민충 +4 (무료)';
           break;
         }
         city.gov = ap;
         city.order = clamp(city.order + 4, 0, 100);
         st.officers[ap].loyalty = clamp(st.officers[ap].loyalty + 8, 0, 100);
-        msg = '임명 — ' + ap + '을(를) ' + city.name + '의 태수로 삼았다. 민충 +4, 충성 +8 (무료)';
+        msg = '임명 — ' + apAct.role + ' ' + apAct.name + '이(가) ' + ap + '을(를) ' + city.name + '의 태수로 삼았다. 민충 +4, 충성 +8 (무료)';
         break;
       }
       /* 63차 — 참모 임명: 이 성의 우리 장수(군주 제외) 중 지력 75 이상을 참모로 앉힌다 */
       case 'appointAdvisor': {
         var ad = p.target;
         var adF = st.factions[st.playerFaction];
+        var adAct = appointActorCheck(st, city, p);
+        if (!adAct.ok) return fail(adAct.msg);
+        if (crew.indexOf(adAct.name) < 0) crew.push(adAct.name);
         if (!ad || st.officers[ad] === undefined || st.officers[ad].city !== city.name) return fail('이 성의 장수를 골라라.');
         if (st.officers[ad].faction !== st.playerFaction) return fail('우리 장수가 아니다.');
         if (adF && adF.ruler === ad) return fail('군주는 참모가 될 수 없다.');
@@ -1950,14 +2002,15 @@ var SG3Engine = (function () {
         cost = 0;
         city.advisor = ad;
         st.officers[ad].loyalty = clamp((st.officers[ad].loyalty || 50) + 5, 0, 100);
-        msg = '임명 — ' + ad + '을(를) ' + city.name + '의 참모로 삼았다. 충성 +5 (지력 ' + adIntel + ' · 최대 병력 상한 ' + fmtNum(officerCap(st, ad)) + ' · 무료)';
+        msg = '임명 — ' + adAct.role + ' ' + adAct.name + '이(가) ' + ad + '을(를) ' + city.name + '의 참모로 삼았다. 충성 +5 (지력 ' + adIntel + ' · 최대 병력 상한 ' + fmtNum(officerCap(st, ad)) + ' · 무료)';
         break;
       }
       /* 72차 — 장군 임명: 무력 80 이상 또는 무력+지력 155 이상(군주 제외), 여러 명 임명 가능 */
       case 'appointGeneral': {
         var gT = p.target, gf = st.factions[st.playerFaction];
-        var gAct = p.officer ? st.officers[p.officer] : null;
-        if (!gAct || gAct.city !== city.name || gAct.faction !== st.playerFaction || gAct.status !== 'active') return fail('이 성의 장수를 골라라.');
+        var gAct = appointActorCheck(st, city, p);
+        if (!gAct.ok) return fail(gAct.msg);
+        if (crew.indexOf(gAct.name) < 0) crew.push(gAct.name);
         var go = gT ? st.officers[gT] : null;
         if (!go || go.status !== 'active' || go.faction !== st.playerFaction) return fail('우리 세력의 현역 장수를 골라라.');
         if (gf && gf.ruler === gT) return fail('군주는 장군이 될 수 없다.');
@@ -1970,15 +2023,16 @@ var SG3Engine = (function () {
         gf.generals.push(gT);
         var gloy0 = go.loyalty;
         go.loyalty = clamp((go.loyalty || 50) + 5, 0, 100);
-        msg = '🎖 장군 임명 — ' + gT + '을(를) 장군으로 삼았다. 최대 병력 상한 ' + fmtNum(officerCap(st, gT)) +
+        msg = '🎖 장군 임명 — ' + gAct.role + ' ' + gAct.name + '이(가) ' + gT + '을(를) 장군으로 삼았다. 최대 병력 상한 ' + fmtNum(officerCap(st, gT)) +
           ' (무력 ' + effStat(st, gT, 'force') + ' · 지력 ' + effStat(st, gT, 'intel') + ') · 충성 +' + (go.loyalty - gloy0) + ' (현재 ' + go.loyalty + ')';
         break;
       }
       /* 72차 — 군사 임명: 세력당 1명(기존 군사는 교체), 지력 85 이상 & 정치 70 이상(군주 제외) */
       case 'appointStrategist': {
         var sT = p.target, sf = st.factions[st.playerFaction];
-        var sAct = p.officer ? st.officers[p.officer] : null;
-        if (!sAct || sAct.city !== city.name || sAct.faction !== st.playerFaction || sAct.status !== 'active') return fail('이 성의 장수를 골라라.');
+        var sAct = appointActorCheck(st, city, p);
+        if (!sAct.ok) return fail(sAct.msg);
+        if (crew.indexOf(sAct.name) < 0) crew.push(sAct.name);
         var so = sT ? st.officers[sT] : null;
         if (!so || so.status !== 'active' || so.faction !== st.playerFaction) return fail('우리 세력의 현역 장수를 골라라.');
         if (sf && sf.ruler === sT) return fail('군주는 군사가 될 수 없다.');
@@ -1992,7 +2046,7 @@ var SG3Engine = (function () {
         sf.strategist = sT;
         var sloy0 = so.loyalty;
         so.loyalty = clamp((so.loyalty || 50) + 5, 0, 100);
-        msg = '🎖 군사 임명 — ' + sT + '을(를) 우리 나라의 군사(軍師)로 삼았다. 최대 병력 상한 ' + fmtNum(officerCap(st, sT)) +
+        msg = '🎖 군사 임명 — ' + sAct.role + ' ' + sAct.name + '이(가) ' + sT + '을(를) 우리 나라의 군사(軍師)로 삼았다. 최대 병력 상한 ' + fmtNum(officerCap(st, sT)) +
           ' (지력 ' + sIntel + ' · 정치 ' + sPol + ') · 충성 +' + (so.loyalty - sloy0) + ' (현재 ' + so.loyalty + ')' +
           (prevS && prevS !== sT ? ' · 이전 군사 ' + prevS + ' 교체' : '');
         break;
@@ -5772,6 +5826,8 @@ var SG3Engine = (function () {
     addLog: addLog,
     perform: perform,
     rewardExecutor: rewardExecutor,
+    appointExecutor: appointExecutor,
+    appointActorCheck: appointActorCheck,
     hireChance: hireChance,
     battlePlan: battlePlan,
     /* 출진 지참 물자 (51차) */

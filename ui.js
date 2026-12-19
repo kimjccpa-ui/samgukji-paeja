@@ -3516,8 +3516,11 @@
     var sName = SG3Engine.strategistNameOf(st, st.playerFaction);
     var nStrCand = SG3Engine.strategistCandidates(st, st.playerFaction).length;
     var PC = SG3Engine.POST_CAP;
+    var ax = appointExecInfo();          /* 75차 — 임명 실행자(군주 우선 · 태수) 자동 결정 */
     var h = artBar('appoint');
     h += '<div class="aplead">' + esc(c.name) + ' — 누구에게 무슨 자리를 맡길까. <b>명령 1</b>을 쓴다.</div>';
+    h += '<div class="aprule' + (ax.ok ? '' : ' lock') + '" id="ap-exec">' +
+      (ax.ok ? '🖋 이 성의 임명은 (' + esc(ax.label) + ') — 대상을 고르면 곧바로 임명한다.' : '⚑ ' + esc(ax.why)) + '</div>';
     h += '<div class="apgrid">' +
       '<button class="apbtn" id="ap-advisor">' +
         '<span class="apem">📜</span><b>참모 임명</b>' +
@@ -3567,23 +3570,36 @@
         showAppointBlocked('태수 임명', rule.note, '영토를 넓히면 다른 성에 태수를 앉힐 수 있습니다.');
         return;
       }
-      /* 57차 — 태수는 성의 정치를 맡는다: 정치력만 본다. 명령을 내릴 장수는 능력치와 무관하다 */
+      /* 57차 — 태수는 성의 정치를 맡는다: 정치력만 본다. 75차 — 사자를 따로 고르지 않고 그 성의 군주·태수가 직접 임명한다 */
       pickOfficer('태수로 삼을 장수', function (o) { return o.faction === st.playerFaction; }, function (target) {
-        pickOfficer('명령을 내릴 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-          var r = SG3Engine.perform(st, 'appoint', { city: selCity, officer: name, target: target });
-          toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
-        }, 'appoint', null, null, '');
-      }, null, '태수의 정치력은 성의 부상병 회복과 위임 내정에 쓰인다(병력 상한 ' + fmt(PC.gov) + '). 군주를 골라 군주가 직접 다스리게 할 수도 있다.', null, 'appointTgt');
+        pickPostActor(target, 'appoint', '태수 임명');
+      }, null, '태수의 정치력은 성의 부상병 회복과 위임 내정에 쓰인다(병력 상한 ' + fmt(PC.gov) + '). 군주를 골라 군주가 직접 다스리게 할 수도 있다.' +
+        (ax.ok ? ' · 이번 임명은 (' + ax.label + ')' : ' · ⚑ ' + ax.why), null, 'appointTgt');
     };
     if ($('ap-general')) $('ap-general').onclick = function () { pickGeneralTarget(); };
     if ($('ap-strategist')) $('ap-strategist').onclick = function () { pickStrategistTarget(); };
   }
-  /* 72차 — 임명은 대상 장수가 어느 성에 있든 되고, 명령은 이 성의 아직 행동하지 않은 장수가 낸다 */
+  /* 75차 — 임명 실행자: 사자를 따로 고르지 않는다. 그 성의 군주(우선) 또는 태수가 직접 임명한다 (71차 포상과 같은 원칙) */
+  function appointExecInfo() {
+    var ex = SG3Engine.appointExecutor(st, selCity);
+    var why = '', label = '';
+    if (!ex || !ex.name) why = '이 성에는 임명을 내릴 군주나 태수가 없다.';
+    else {
+      label = (ex.role === '군주') ? ('군주 ' + ex.name + ' 직접 임명') : ('태수 ' + ex.name + ' 임명');
+      if (ex.blocked) why = ex.role + ' ' + ex.name + '은(는) 이번 달 이미 일했다 — 임명은 군주나 태수만 할 수 있다.';
+    }
+    return { ex: ex || null, ok: !why, label: label, why: why, name: (ex && ex.name) || null, role: (ex && ex.role) || null };
+  }
+  /* 72차 — 임명은 대상 장수가 어느 성에 있든 되고, 75차 — 명령을 내릴 장수는 그 성의 군주 또는 태수가 자동으로 맡는다 */
   function pickPostActor(target, act, title) {
-    pickOfficer('명령을 내릴 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-      var r = SG3Engine.perform(st, act, { city: selCity, officer: name, target: target });
-      toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
-    }, 'appoint', null, null, '');
+    var ax = appointExecInfo();
+    if (!ax.ok) {
+      toast(ax.why, 'warn');
+      showAppointBlocked(title || '임명', ax.why, '임명은 그 성에 주둔한 군주나 태수가 이번 달에 한다. 둘 다 이미 행동했으면 다음 달에 다시 시도하라.');
+      return;
+    }
+    var r = SG3Engine.perform(st, act, { city: selCity, officer: ax.name, target: target });
+    toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
   }
   /* 72차 — 장군 임명: 나라의 현역 장수(군주 제외) 중 무력 80↑ 또는 무력+지력 155↑ */
   function pickGeneralTarget() {
@@ -3613,8 +3629,10 @@
       openModal('⚔ 장군 임명', h, [{ label: '닫기' }]);
       return;
     }
+    var ax = appointExecInfo();
     var hb = '<div class="sub" style="margin:2px 0 7px;line-height:1.55;color:#d8c9a4">장군 조건 — ' + cond + ' (군주 제외). <b>여러 명</b> 임명할 수 있고, 병력 상한이 <b>' +
-      fmt(SG3Engine.POST_CAP.general) + '</b>이 된다. 지금 장군 ' + gens.length + '명.</div>';
+      fmt(SG3Engine.POST_CAP.general) + '</b>이 된다. 지금 장군 ' + gens.length + '명.' +
+      (ax.ok ? ' 이번 임명은 <b>(' + esc(ax.label) + ')</b>.' : ' <b style="color:#e0a070">⚑ ' + esc(ax.why) + '</b>') + '</div>';
     hb += cands.map(function (cd) {
       return '<button class="row pick" style="width:100%;text-align:left" data-pt="general" data-p="' + esc(cd.name) + '">' + por(cd.name, 'md') +
         '<div class="grow"><div class="nm">' + esc(cd.name) +
@@ -3650,9 +3668,11 @@
       openModal('🎖 군사 임명', h, [{ label: '닫기' }]);
       return;
     }
+    var ax = appointExecInfo();
     var hb = '<div class="sub" style="margin:2px 0 7px;line-height:1.55;color:#d8c9a4">군사 조건 — ' + cond + ' (군주 제외). 나라 전체에 <b>1명</b>이고 병력 상한이 <b>' +
       fmt(SG3Engine.POST_CAP.strategist) + '</b>이 된다. ' +
-      (cur ? '다른 장수를 고르면 지금 군사 <b>' + esc(cur) + '</b>을(를) 교체한다.' : '아직 군사가 없다.') + '</div>';
+      (cur ? '다른 장수를 고르면 지금 군사 <b>' + esc(cur) + '</b>을(를) 교체한다.' : '아직 군사가 없다.') +
+      (ax.ok ? ' 이번 임명은 <b>(' + esc(ax.label) + ')</b>.' : ' <b style="color:#e0a070">⚑ ' + esc(ax.why) + '</b>') + '</div>';
     hb += cands.map(function (cd) {
       return '<button class="row pick" style="width:100%;text-align:left" data-pt="strategist" data-p="' + esc(cd.name) + '">' + por(cd.name, 'md') +
         '<div class="grow"><div class="nm">' + esc(cd.name) +
@@ -3681,12 +3701,13 @@
       openModal('📜 참모 임명', h, [{ label: '닫기' }]);
       return;
     }
+    var ax = appointExecInfo();
     pickOfficer('참모로 삼을 장수', function (o) {
       return o.faction === st.playerFaction && !(mf && mf.ruler === o.name) && o.intel >= SG3Engine.ADVISOR_INTEL;
     }, function (name) {
-      var r = SG3Engine.perform(st, 'appointAdvisor', { city: selCity, officer: name, target: name });
-      toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
-    }, 'appoint', '참모는 이 성의 우리 장수 중 <b>지력 ' + SG3Engine.ADVISOR_INTEL + ' 이상</b>에서 고른다. 참모가 되면 충성 +5, 참모 조언을 맡고 병력 상한이 <b>' + fmt(SG3Engine.POST_CAP.advisor) + '</b>이 된다 (무료 · 명령 1).', null, 'advTgt');
+      pickPostActor(name, 'appointAdvisor', '참모 임명');
+    }, 'appoint', '참모는 이 성의 우리 장수 중 <b>지력 ' + SG3Engine.ADVISOR_INTEL + ' 이상</b>에서 고른다. 참모가 되면 충성 +5, 참모 조언을 맡고 병력 상한이 <b>' + fmt(SG3Engine.POST_CAP.advisor) + '</b>이 된다 (무료 · 명령 1).' +
+      (ax.ok ? ' 이번 임명은 <b>(' + esc(ax.label) + ')</b>.' : ' <b style="color:#e0a070">⚑ ' + esc(ax.why) + '</b>'), null, 'advTgt');
   }
 
   /* ---------- 명령 ---------- */
@@ -4849,91 +4870,165 @@
     draw();
   }
 
-  /* ---------- 병력 배치 (74차 — 게이지 max = 직위별 상한 officerCap · 예비 한도까지 클램프) ---------- */
+  /* ---------- 병력 배치 (75차 — 고전 금테 창 · 장수 카드 목록 → 장수별 자릿수 편성 창) ----------
+     1단계(showAssign): 성 장수 카드 목록 — 초상·이름·직위·병과·현재/상한 게이지(74차 3구간 유지).
+     2단계(showAssignOfficer): 장수 한 명의 병력을 일·십·백·천·만 자릿수 단위로 조절한다. */
   function showAssign() {
     var c = st.cities[selCity];
     var offs = SG3Engine.officersOf(st, selCity).filter(function (o) { return o.faction === st.playerFaction; });
     if (!offs.length) { toast('이 성에는 병력을 맡길 장수가 없다.'); return; }
     var total = Math.round(c.troops), reserve = SG3Engine.reserveOf(st, selCity);
-    var h = artBar('equip');
-    h += '<div class="asghead"><div class="grow"><div class="nm">' + esc(selCity) + ' 병력</div>' +
-      '<div class="sub">총 <b style="color:#f0d48a">' + fmt(total) + '</b> · 예비 <b style="color:#8fd6a0">' + fmt(reserve) + '</b></div></div>' +
+    var h = '<div class="asghead"><div class="grow"><div class="nm">' + esc(selCity) + ' 병력</div>' +
+      '<div class="sub">총 <b>' + fmt(total) + '</b> · 남은 예비 <b>' + fmt(reserve) + '</b></div></div>' +
       '<div class="asgb"><button class="btn" data-a="even">균등 배분</button>' +
       '<button class="btn" data-a="withdraw">전원 회수</button></div></div>';
-    h += '<div class="sub" style="margin:0 0 8px;font-size:10.5px;color:#9a917d">장수마다 병력을 맡긴다. 예비병력은 성에 남아 방어·수송에 쓰인다. 게이지는 <b style="color:#c9a24b">현재 병력</b> · <b style="color:#8fd6a0">배정 가능</b> · <b style="color:#7d8496">예비 없음</b> 구간을 직위별 상한 기준으로 보여 준다. 행동은 쓰지 않는다.</div>';
-    var info = {};
+    h += '<div class="asgnote">장수 카드를 누르면 그 장수의 병력을 자릿수(<b>일·십·백·천·만</b>) 단위로 맡길 수 있다. 게이지는 <b style="color:#c9a24b">현재 병력</b> · <b style="color:#8fd6a0">배정 가능</b> · <b style="color:#7d8496">예비 없음</b> 구간을 직위별 상한 기준으로 보여 준다. 행동은 쓰지 않는다.</div>';
     offs.forEach(function (o) {
       var t = SG3Engine.troopsOf(st, o.name);
       var cap = SG3Engine.officerCap(st, o.name);          /* 74차 — 직위별 실제 최대 병력 상한 */
       var gmax = Math.max(cap, t);                        /* 게이지 끝 — 옛 세이브로 상한을 넘겨 맡고 있으면 그 값까지 */
       var availMax = Math.min(gmax, t + reserve);         /* 실제 배치 가능한 상한 (상한·예비 중 작은 쪽) */
-      info[o.name] = { cap: cap, gmax: gmax, availMax: availMax, t: t };
       var pCur = gmax > 0 ? Math.round(t / gmax * 1000) / 10 : 0;
       var pCan = gmax > 0 ? Math.round(Math.max(0, availMax - t) / gmax * 1000) / 10 : 0;
-      h += '<div class="asgrow">' + por(o.name, 'xs') +
+      var post = SG3Engine.postLabels(st, o.name).join('·');
+      h += '<button class="asgrow asgcard" data-edit="' + esc(o.name) + '">' + por(o.name, 'sm') +
         '<div class="grow"><div class="nm">' + esc(o.name) +
         ' <span class="tag">' + (o.weapon || '보병') + '</span>' +
+        ' <span class="tag post">' + esc(post) + '</span>' +
         (o.acted ? ' <span class="tag">행동완료</span>' : '') + '</div>' +
-        '<input type="range" class="asgr" data-s="' + esc(o.name) + '" min="0" max="' + gmax + '" step="100" value="' + t + '"' +
-        ' style="background:linear-gradient(to right,#c9a24b 0%,#c9a24b ' + pCur + '%,rgba(143,214,160,.55) ' + pCur + '%,rgba(143,214,160,.55) ' + (pCur + pCan) + '%,rgba(120,128,148,.28) ' + (pCur + pCan) + '%,rgba(120,128,148,.28) 100%)">' +
-        '<div class="asgmeter" aria-hidden="true"><i class="mcur" data-b="' + esc(o.name) + '" style="width:' + pCur + '%"></i>' +
+        '<div class="asgmeter" aria-hidden="true"><i class="mcur" style="width:' + pCur + '%"></i>' +
         '<i class="mcan" style="width:' + pCan + '%"></i></div>' +
-        '<div class="sub">병력 <b class="asgnum" data-n="' + esc(o.name) + '">' + fmt(t) + '</b> / 상한 ' + fmt(cap) +
-        (availMax > t ? ' · 배정 가능 +' + fmt(availMax - t) : '') +
+        '<div class="sub">병력 <b class="asgnum">' + fmt(t) + '</b> / 상한 <b>' + fmt(cap) + '</b>' +
+        (availMax > t ? ' · 배정 가능 <b class="ascan">+' + fmt(availMax - t) + '</b>' : '') +
         (t > cap ? ' <span style="color:#e0a070">(상한 초과 보유)</span>' : '') + '</div></div>' +
-        '<div class="asgpm"><button class="btn" data-m="' + esc(o.name) + '">−1,000</button>' +
-        '<button class="btn" data-p="' + esc(o.name) + '"' + (t >= availMax ? ' disabled' : '') + '>+1,000</button></div></div>';
+        '<span class="asgmore">편성 ▶</span></button>';
     });
     openModal('병력 배치 — ' + selCity, h, [{ label: '닫기' }]);
     function apply(params) {
       var r = SG3Engine.perform(st, 'assign', params);
       if (r.ok) {
         renderTop(); renderMap(); renderPanel(); saveGame(true);
-      } else toast(r.msg);
+        toast(r.msg);
+      } else toast(r.msg, 'warn');
       showAssign();
     }
-    function paintSlider(sl, inf, val) {
-      var lab = $('m-body').querySelector('.asgnum[data-n="' + sl.getAttribute('data-s') + '"]');
-      if (lab) lab.textContent = fmt(val);
-      var p1 = inf.gmax > 0 ? Math.round(val / inf.gmax * 1000) / 10 : 0;
-      var p2 = inf.gmax > 0 ? Math.round(Math.max(0, inf.availMax - val) / inf.gmax * 1000) / 10 : 0;
-      sl.style.background = 'linear-gradient(to right,#c9a24b 0%,#c9a24b ' + p1 + '%,rgba(143,214,160,.55) ' + p1 + '%,rgba(143,214,160,.55) ' + (p1 + p2) + '%,rgba(120,128,148,.28) ' + (p1 + p2) + '%,rgba(120,128,148,.28) 100%)';
-      var bar = $('m-body').querySelector('.asgmeter [data-b="' + sl.getAttribute('data-s') + '"]');
-      if (bar) bar.style.width = p1 + '%';
-      var can = bar && bar.parentNode ? bar.parentNode.querySelector('.mcan') : null;
-      if (can) can.style.width = p2 + '%';
-    }
-    Array.prototype.forEach.call($('m-body').querySelectorAll('.asgr'), function (sl) {
-      var n = sl.getAttribute('data-s');
-      var inf = info[n];
-      function clamped() {
-        var v = parseInt(sl.value, 10) || 0;
-        if (v < 0) v = 0;
-        if (inf && v > inf.availMax) { v = inf.availMax; sl.value = String(v); }   /* 74차 — 예비·상한 너머로 못 올라간다 */
-        return v;
-      }
-      sl.oninput = function () {
-        var v = clamped();
-        if (inf) paintSlider(sl, inf, v);
-      };
-      sl.onchange = function () {
-        var v = clamped();
-        apply({ city: selCity, mode: 'set', officer: n, value: v });
-      };
-    });
-    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-m]'), function (b) {
-      b.onclick = function () { apply({ city: selCity, mode: 'add', officer: b.getAttribute('data-m'), value: -1000 }); };
-    });
-    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-p]'), function (b) {
-      b.onclick = function () {
-        var n = b.getAttribute('data-p'), inf = info[n];
-        if (inf && inf.t >= inf.availMax) { toast('이미 배치할 수 있는 한도까지 찼다(예비 부족 또는 상한).'); return; }
-        apply({ city: selCity, mode: 'add', officer: n, value: 1000 });
-      };
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-edit]'), function (b) {
+      b.onclick = function () { showAssignOfficer(b.getAttribute('data-edit')); };
     });
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-a]'), function (b) {
       b.onclick = function () { apply({ city: selCity, mode: b.getAttribute('data-a') }); };
     });
+  }
+  /* 75차 — 2단계: 장수 한 명의 병력 편성 창 (자릿수 단위 일·십·백·천·만 조절 · 절반/최대 · 슬라이더 연동) */
+  function showAssignOfficer(name) {
+    var c = st.cities[selCity];
+    if (!c) return;
+    var o = SG3Engine.officerObj(st, name);
+    if (!o || o.city !== selCity || o.faction !== st.playerFaction || o.status !== 'active') {
+      toast('이 성의 장수가 아니다.'); showAssign(); return;
+    }
+    var t = SG3Engine.troopsOf(st, name);
+    var cap = SG3Engine.officerCap(st, name);
+    var gmax = Math.max(cap, t);
+    var reserve = SG3Engine.reserveOf(st, selCity);
+    var availMax = Math.min(gmax, t + reserve);
+    var val = Math.min(t, availMax);
+    var unit = 100;                                   /* 기본 단위 — 백 */
+    var UNITS = [[1, '일'], [10, '십'], [100, '백'], [1000, '천'], [10000, '만']];
+    var post = SG3Engine.postLabels(st, name).join('·');
+    function pct(a) { return gmax > 0 ? Math.round(a / gmax * 1000) / 10 : 0; }
+    var h = '<div class="asg2" data-officer="' + esc(name) + '">' +
+      '<div class="asg2-who">' + por(name, 'md') +
+        '<div class="grow"><div class="nm">' + esc(name) + ' <span class="tag">' + (o.weapon || '보병') + '</span>' +
+        ' <span class="tag post">' + esc(post) + '</span></div>' +
+        '<div class="sub">' + esc(selCity) + ' · 병력 <b class="asgnum asg2-troops">' + fmt(t) + '</b> / 상한 <b>' + fmt(cap) + '</b></div></div></div>' +
+      '<div class="asg2-q">\'' + esc(name) + '\'의 병사를 몇 명으로 하겠습니까? ' +
+        '<span class="asg2-rsv">(남은 예비 병력: <b class="asg2-rsvn">' + fmt(reserve) + '</b>)</span></div>' +
+      '<div class="asg2-line"><div class="asg2-lbl">병사 <span class="asg2-meta">(현재 <b class="asg2-t">' + fmt(t) + '</b> / 상한 <b class="asg2-cap">' + fmt(cap) + '</b>' +
+        ' · 배정 가능 최대 <b class="asg2-avmax">' + fmt(availMax) + '</b>)</span></div>' +
+        '<div class="asg2-quick"><button class="abtn green" data-q="half">절반</button>' +
+        '<button class="abtn blue" data-q="max">최대</button></div></div>' +
+      '<div class="asg2-unitrow">' + UNITS.map(function (u) {
+        return '<button class="abtn unit' + (u[0] === unit ? ' on' : '') + '" data-unit="' + u[0] + '">' + u[1] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="asg2-steprow"><button class="abtn minus" data-dir="-1" aria-label="줄이기">−</button>' +
+        '<div class="asg2-valbox"><span class="asg2-val" id="asg2-val">' + fmt(val) + '</span>' +
+        '<span class="asg2-unitnow">단위 <b>' + fmt(unit) + '</b></span></div>' +
+        '<button class="abtn plus" data-dir="1" aria-label="늘리기">+</button></div>' +
+      '<input type="range" class="asg2-range" data-s="' + esc(name) + '" min="0" max="' + gmax + '" step="1" value="' + val + '"' +
+        ' style="background:linear-gradient(to right,#c9a24b 0%,#c9a24b ' + pct(val) + '%,rgba(143,214,160,.55) ' + pct(val) + '%,rgba(143,214,160,.55) ' + pct(availMax) + '%,rgba(120,128,148,.28) ' + pct(availMax) + '%,rgba(120,128,148,.28) 100%)">' +
+      '<div class="asgmeter asg2-meter" aria-hidden="true"><i class="mcur" style="width:' + pct(val) + '%"></i>' +
+        '<i class="mcan" style="width:' + pct(Math.max(0, availMax - val)) + '%"></i></div>' +
+      '<div class="asg2-foot">' + (availMax <= t ? '예비 병력이 없거나 상한까지 찼다 — 줄이면 병력이 예비로 돌아간다.'
+        : '올릴 수 있는 최대 ' + fmt(availMax) + '명 (예비 ' + fmt(reserve) + '명 · 상한 ' + fmt(cap) + ')') + '</div>' +
+      '</div>';
+    openModal('병력 편성 — ' + name, h, [
+      { label: '취소', close: false, onClick: function () { showAssign(); } },
+      { label: '확인', cls: 'primary', close: false, onClick: function () {
+          var r = SG3Engine.perform(st, 'assign', { city: selCity, mode: 'set', officer: name, value: val });
+          if (r.ok) {
+            renderTop(); renderMap(); renderPanel(); saveGame(true);
+            toast('병력 편성 — ' + name + ' ' + fmt(val) + '명 · 예비 ' + fmt(SG3Engine.reserveOf(st, selCity)) + '명');
+          } else toast(r.msg, 'warn');
+          showAssign();
+        } }
+    ], true);
+    var body = $('m-body');
+    function setVal(v) {
+      v = Math.round(Number(v) || 0);
+      if (v < 0) v = 0;
+      if (v > availMax) v = availMax;          /* 74차 — 예비·상한 너머로 못 올라간다 */
+      val = v;
+      var vb = body.querySelector('.asg2-val');
+      if (vb) vb.textContent = fmt(val);
+      var sl = body.querySelector('.asg2-range');
+      if (sl) {
+        if (String(sl.value) !== String(val)) sl.value = String(val);
+        var p1 = pct(val), p2 = pct(Math.max(0, availMax - val));
+        var pe = Math.min(100, p1 + p2);
+        sl.style.background = 'linear-gradient(to right,#c9a24b 0%,#c9a24b ' + p1 + '%,rgba(143,214,160,.55) ' + p1 + '%,rgba(143,214,160,.55) ' + pe + '%,rgba(120,128,148,.28) ' + pe + '%,rgba(120,128,148,.28) 100%)';
+      }
+      var bar = body.querySelector('.asg2-meter .mcur');
+      if (bar) bar.style.width = pct(val) + '%';
+      var can = body.querySelector('.asg2-meter .mcan');
+      if (can) can.style.width = pct(Math.max(0, availMax - val)) + '%';
+      var plus = body.querySelector('.asg2-steprow .plus');
+      if (plus) plus.setAttribute('data-full', val >= availMax ? '1' : '0');
+      var minus = body.querySelector('.asg2-steprow .minus');
+      if (minus) minus.setAttribute('data-full', val <= 0 ? '1' : '0');
+    }
+    var sl = body.querySelector('.asg2-range');
+    if (sl) {
+      sl.oninput = function () {
+        var v = parseInt(sl.value, 10) || 0;
+        if (v > availMax) { v = availMax; sl.value = String(v); }
+        setVal(v);
+      };
+      sl.onchange = function () { setVal(parseInt(sl.value, 10) || 0); };
+    }
+    var unitBtns = body.querySelectorAll('.asg2-unitrow [data-unit]');
+    Array.prototype.forEach.call(unitBtns, function (b) {
+      b.onclick = function () {
+        unit = parseInt(b.getAttribute('data-unit'), 10) || 1;
+        Array.prototype.forEach.call(unitBtns, function (x) { x.classList.toggle('on', x === b); });
+        var un = body.querySelector('.asg2-unitnow b');
+        if (un) un.textContent = fmt(unit);
+      };
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('.asg2-steprow [data-dir]'), function (b) {
+      b.onclick = function () {
+        var dir = parseInt(b.getAttribute('data-dir'), 10) || 0;
+        setVal(val + dir * unit);
+      };
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('[data-q]'), function (b) {
+      b.onclick = function () {
+        var q = b.getAttribute('data-q');
+        if (q === 'half') setVal(Math.floor(availMax / 2));
+        else if (q === 'max') setVal(availMax);
+      };
+    });
+    setVal(val);
   }
 
   /* ---------- 병과 편제 ---------- */

@@ -265,6 +265,66 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
 .asgpm .btn[disabled]{opacity:.38;cursor:default}
 .asgpm{display:flex;flex-direction:column;gap:3px;flex:0 0 auto}
 .asgpm .btn{padding:4px 6px;font-size:10.5px;white-space:nowrap}
+/* 75차 — 병력 배치 1단계: 장수 카드 목록 (탭하여 2단계 편성 창) */
+.asgnote{font-size:10.5px;color:#9a917d;line-height:1.5;margin:0 0 8px;padding:6px 8px;border:1px solid rgba(201,162,75,.18);border-radius:8px;background:rgba(8,16,32,.45)}
+.asgnote b{color:#c9a24b;font-weight:600}
+.asgrow.asgcard{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:8px;margin:0 0 6px;
+  border:1px solid rgba(201,162,75,.24);border-radius:10px;
+  background:linear-gradient(180deg,rgba(36,58,98,.42),rgba(10,20,38,.5))}
+.asgrow.asgcard:active{background:rgba(201,162,75,.16);border-color:rgba(240,212,138,.7)}
+.asgcard .grow{flex:1;min-width:0}
+.asgcard .nm{font-family:var(--f-title);font-size:13.5px;color:#f2e3bd;letter-spacing:.2px}
+.asgcard .nm .tag{font-family:var(--f-body);font-size:10px;letter-spacing:0}
+.asgcard .nm .tag.post{color:#cfdcf5;border-color:rgba(130,160,215,.5);background:rgba(70,100,160,.18)}
+.asgcard .asgmeter{height:6px;margin:5px 0 4px;border:1px solid rgba(201,162,75,.25);border-radius:4px;background:rgba(60,80,120,.3)}
+.asgcard .sub{font-size:11px;color:#b9ad92;line-height:1.35}
+.asgmore{flex:0 0 auto;font-family:var(--f-title);font-size:11.5px;color:#f6dc92;padding:5px 8px;border-radius:7px;
+  border:1px solid rgba(201,162,75,.6);background:linear-gradient(180deg,rgba(201,162,75,.22),rgba(201,162,75,.06));white-space:nowrap}
+/* 75차 — 2단계: 장수별 병력 편성 창 (자릿수 단위 일·십·백·천·만) */
+.asg2{padding:0 1px}
+.asg2-who{display:flex;align-items:center;gap:9px;margin:0 0 8px}
+.asg2-who .grow{flex:1;min-width:0}
+.asg2-who .nm{font-family:var(--f-title);font-size:15px;color:#f3d98d}
+.asg2-who .sub{font-size:11px;color:#b9ad92;line-height:1.4}
+.asg2-who .tag{font-family:var(--f-body)}
+.asg2-q{font-family:var(--f-title);font-size:14.5px;line-height:1.45;color:#ffe08a;margin:0 0 8px;
+  text-shadow:0 1px 0 #000,0 0 8px rgba(240,212,138,.22)}
+.asg2-q .asg2-rsv{color:#cfd9ee;font-size:12px}
+.asg2-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.asg2-lbl{flex:1 1 140px;min-width:0;font-family:var(--f-title);font-size:13px;color:#f6ecd3;line-height:1.4}
+.asg2-meta{font-size:11.5px;color:#b9ad92;font-family:var(--f-body)}
+.asg2-meta b{font-family:var(--f-num);font-variant-numeric:tabular-nums;color:#ffe6a6;font-weight:400}
+.asg2-quick{display:flex;gap:5px;flex:0 0 auto}
+.abtn{font-family:var(--f-title);font-size:12.5px;line-height:1;padding:8px 10px;border-radius:7px;
+  border:1px solid #c9a24d;color:#fff3cf;background:linear-gradient(180deg,#3a4f86,#1b2a4f);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 2px 0 rgba(0,0,0,.45);white-space:nowrap}
+.abtn:active{filter:brightness(1.25)}
+.abtn.green{background:linear-gradient(180deg,#3d8a55,#1d4b2f);border-color:#d9b45e}
+.abtn.blue{background:linear-gradient(180deg,#2f62a8,#173565);border-color:#d9b45e}
+.abtn.minus{background:linear-gradient(180deg,#a83a2a,#5e1a12);border-color:#d9b45e;font-family:var(--f-num);font-size:22px;padding:8px 13px}
+.abtn.plus{background:linear-gradient(180deg,#2f62a8,#173565);border-color:#d9b45e;font-family:var(--f-num);font-size:22px;padding:8px 13px}
+.asg2-unitrow{display:flex;gap:5px;margin:0 0 7px}
+.asg2-unitrow .abtn{flex:1 1 0;min-width:0;padding:8px 0;font-size:13px;text-align:center}
+.abtn.unit{background:linear-gradient(180deg,#2b4470,#132340);border-color:rgba(201,162,75,.75);color:#d8cfb6}
+.abtn.unit.on{background:linear-gradient(180deg,#3f6fb8,#1e3d74);border-color:#ffe6a6;color:#fff8dc;
+  box-shadow:0 0 0 1px rgba(240,212,138,.75),0 0 10px rgba(240,212,138,.35),inset 0 1px 0 rgba(255,255,255,.2)}
+.asg2-steprow{display:flex;align-items:stretch;gap:7px;margin:0 0 6px}
+.asg2-valbox{flex:1 1 auto;min-width:0;display:flex;align-items:baseline;justify-content:flex-end;gap:6px;
+  padding:6px 12px;border:1px solid #c9a24d;border-radius:7px;background:#050b17;
+  box-shadow:inset 0 0 0 1px rgba(139,105,20,.75),inset 0 2px 6px rgba(0,0,0,.7)}
+.asg2-val{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-size:27px;line-height:1.1;color:#fff8dc;letter-spacing:.5px;
+  text-shadow:0 0 10px rgba(240,212,138,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.asg2-unitnow{flex:0 0 auto;font-size:10px;color:#9a917d;white-space:nowrap}
+.asg2-unitnow b{font-family:var(--f-num);color:#e8cf90}
+.asg2-range{width:100%;height:26px;margin:2px 0 0;accent-color:#c9a24b;background:transparent}
+.asg2-meter{height:6px;margin:2px 0 6px;border:1px solid rgba(201,162,75,.25);border-radius:4px;background:rgba(60,80,120,.3)}
+.asg2-foot{font-size:10.5px;color:#9a917d;line-height:1.45}
+/* 75차 — 모달 수치에도 고전 도트 숫자 폰트(--f-num) 통일 (숫자 글리프만 도트 폰트, 한글은 다음 폰트로) */
+#modal .sub,#modal .osub,#modal .sub b,#modal .stateline,#modal .dbside .sub,#modal .dbresult .sub,#modal .dbresult .bonus,
+#modal .sc-v,#modal .promoart .sub,#modal .trnote,
+#modal .stat .v,#modal .statnum,
+.asghead .sub,.asgrow .sub b,.asgnum,.asg2-rsvn,.asg2-t,.asg2-cap,.asg2-avmax,.asg2-unitnow b{
+  font-family:var(--f-num);font-variant-numeric:tabular-nums}
 .officer.acted{opacity:.45}
 #turnbtn{
   flex:0 0 auto;padding:11px 14px;border-radius:10px;font-family:var(--f-title);font-size:15px;
@@ -286,23 +346,49 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
    전투 중 '퇴각' 확인 창도 #battle 뒤에 숨었다. */
 #modalwrap{position:fixed;inset:0;z-index:85;display:flex;align-items:flex-end;justify-content:center;background:rgba(3,5,9,.72);backdrop-filter:blur(3px);padding:0}
 #modalwrap.center{align-items:center}
+/* ── 75차 : 고전 전통 금테 창 ── 이중 금빛 테두리 · 회문(雷紋) 네 모서리 장식 · 남청 바탕 운문 패턴 ── */
 #modal{
   position:relative;
   width:100%;max-width:560px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;
-  background:linear-gradient(180deg,#182130,#0c121b);
-  border:1px solid var(--gold-dim);border-bottom:none;
-  border-radius:16px 16px 0 0;box-shadow:var(--shadow);
+  --sgcnr-tl:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cg%3E%3Cg fill=%27%230c1a30%27 stroke=%27%23c9a24d%27 stroke-width=%271.15%27%3E%3Crect x=%271%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%278.5%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%2716%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%271%27 y=%278.5%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%278.5%27 y=%278.5%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%271%27 y=%2716%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3C/g%3E%3Cg fill=%27%23f0d48a%27%3E%3Crect x=%273.15%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2710.65%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2718.15%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%273.15%27 y=%2710.65%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2710.65%27 y=%2710.65%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%273.15%27 y=%2718.15%27 width=%272.2%27 height=%272.2%27/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  --sgcnr-tr:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cg transform=%27rotate(90 12 12)%27%3E%3Cg fill=%27%230c1a30%27 stroke=%27%23c9a24d%27 stroke-width=%271.15%27%3E%3Crect x=%271%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%278.5%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%2716%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%271%27 y=%278.5%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%278.5%27 y=%278.5%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%271%27 y=%2716%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3C/g%3E%3Cg fill=%27%23f0d48a%27%3E%3Crect x=%273.15%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2710.65%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2718.15%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%273.15%27 y=%2710.65%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2710.65%27 y=%2710.65%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%273.15%27 y=%2718.15%27 width=%272.2%27 height=%272.2%27/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  --sgcnr-bl:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cg transform=%27rotate(270 12 12)%27%3E%3Cg fill=%27%230c1a30%27 stroke=%27%23c9a24d%27 stroke-width=%271.15%27%3E%3Crect x=%271%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%278.5%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%2716%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%271%27 y=%278.5%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%278.5%27 y=%278.5%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%271%27 y=%2716%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3C/g%3E%3Cg fill=%27%23f0d48a%27%3E%3Crect x=%273.15%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2710.65%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2718.15%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%273.15%27 y=%2710.65%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2710.65%27 y=%2710.65%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%273.15%27 y=%2718.15%27 width=%272.2%27 height=%272.2%27/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  --sgcnr-br:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cg transform=%27rotate(180 12 12)%27%3E%3Cg fill=%27%230c1a30%27 stroke=%27%23c9a24d%27 stroke-width=%271.15%27%3E%3Crect x=%271%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%278.5%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%2716%27 y=%271%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%271%27 y=%278.5%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%278.5%27 y=%278.5%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3Crect x=%271%27 y=%2716%27 width=%276.5%27 height=%276.5%27 rx=%27.8%27/%3E%3C/g%3E%3Cg fill=%27%23f0d48a%27%3E%3Crect x=%273.15%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2710.65%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2718.15%27 y=%273.15%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%273.15%27 y=%2710.65%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%2710.65%27 y=%2710.65%27 width=%272.2%27 height=%272.2%27/%3E%3Crect x=%273.15%27 y=%2718.15%27 width=%272.2%27 height=%272.2%27/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  --sgcloud:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2744%27 height=%2744%27 viewBox=%270 0 44 44%27%3E%3Cg fill=%27none%27 stroke=%27%236f9ad8%27 stroke-opacity=%27.075%27 stroke-width=%27.9%27%3E%3Cpath d=%27M22 3c7 0 12 5.5 12 11.5S29 26 22 26 10 20.5 10 14.5 15 3 22 3z%27/%3E%3Cpath d=%27M22 9.5c3.6 0 6.2 2.3 6.2 5S25.6 20 22 20s-6.2-2.8-6.2-5.5S18.4 9.5 22 9.5z%27/%3E%3Cpath d=%27M0 25c6 0 10 4 10 9.5S14 41 22 41s12-2 12-6.5 4-9.5 10-9.5%27/%3E%3Cpath d=%27M22 31l5 5-5 5-5-5z%27/%3E%3Ccircle cx=%270%27 cy=%270%27 r=%272%27/%3E%3Ccircle cx=%2744%27 cy=%270%27 r=%272%27/%3E%3Ccircle cx=%270%27 cy=%2744%27 r=%272%27/%3E%3Ccircle cx=%2744%27 cy=%2744%27 r=%272%27/%3E%3C/g%3E%3C/svg%3E");
+  background-color:#081426;
+  background-image:
+    var(--sgcnr-tl),var(--sgcnr-tr),var(--sgcnr-bl),var(--sgcnr-br),
+    var(--sgcloud),
+    linear-gradient(180deg,#152a50 0%,#0c1c38 46%,#081426 100%);
+  background-repeat:no-repeat,no-repeat,no-repeat,no-repeat,repeat,no-repeat;
+  background-position:6px 6px,calc(100% - 6px) 6px,6px calc(100% - 6px),calc(100% - 6px) calc(100% - 6px),0 0,0 0;
+  background-size:24px 24px,24px 24px,24px 24px,24px 24px,44px 44px,100% 100%;
+  border:2px solid #c9a24d;border-bottom:none;
+  border-radius:16px 16px 0 0;
+  box-shadow:inset 0 0 0 1px #e7c46a,inset 0 0 0 3px #08111f,inset 0 0 0 4px #8b6914,inset 0 0 26px rgba(0,0,0,.55),0 12px 34px rgba(0,0,0,.65);
   animation:up .18s ease-out;
 }
-#modalwrap.center #modal{border-radius:14px;border-bottom:1px solid var(--gold-dim)}
+#modalwrap.center #modal{border-radius:12px;border-bottom:2px solid #c9a24d}
 @keyframes up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
-#modal .mhead{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 14px 8px;border-bottom:1px solid var(--line)}
-#modal .mhead h3{margin:0;font-family:var(--f-title);font-size:17px;color:var(--gold-b);font-weight:400;flex:1}
+#modal .mhead{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:11px 34px 9px 30px;border-bottom:none;position:relative}
+#modal .mhead::after{content:'';position:absolute;left:8px;right:8px;bottom:0;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,#5a4212,#c9a24d 16%,#f5de9c 50%,#c9a24d 84%,#5a4212);
+  box-shadow:0 1px 0 rgba(0,0,0,.55)}
+#modal .mhead h3{margin:0;font-family:var(--f-title);font-size:17.5px;color:#f3d98d;font-weight:400;flex:1;letter-spacing:.4px;
+  text-shadow:0 1px 0 #000,0 0 10px rgba(240,212,138,.25)}
 /* mbody 는 flex 자식으로서 줄어들어야 안에서 스크롤이 생긴다.
    min-height:0 이 없으면 내용 높이만큼 버텨서(가로모드처럼 max-height 가 작을 때) 바깥에서 잘리고 스크롤이 안 생긴다. */
-#modal .mbody{flex:1 1 auto;min-height:0;padding:10px 14px;overflow-y:auto;
+#modal .mbody{flex:1 1 auto;min-height:0;padding:12px 15px;overflow-y:auto;
   -webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}
-#modal .mfoot{flex:0 0 auto;padding:10px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#modal .mfoot{flex:0 0 auto;padding:10px 30px calc(14px + env(safe-area-inset-bottom));border-top:none;position:relative;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#modal .mfoot::before{content:'';position:absolute;left:8px;right:8px;top:0;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,#5a4212,#c9a24d 16%,#f5de9c 50%,#c9a24d 84%,#5a4212);
+  box-shadow:0 1px 0 rgba(0,0,0,.55)}
+#modal .mfoot .btn{min-width:76px;border-radius:8px;border:1px solid rgba(201,162,75,.85);
+  background:linear-gradient(180deg,#2b3a66,#16223f);color:#efe1ba;font-family:var(--f-title);letter-spacing:.6px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 rgba(0,0,0,.45)}
+#modal .mfoot .btn.primary{background:linear-gradient(180deg,#37507f,#1b2c50);border-color:#f0d48a;color:#ffe6a6;font-weight:400}
+#modal .mfoot .btn.danger{background:linear-gradient(180deg,#5a2016,#2c0e09);border-color:#b0603a;color:#ffcdbb}
 .btn{padding:9px 14px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-size:13px}
 .btn.primary{background:linear-gradient(180deg,#2c2513,#171204);border-color:var(--gold-dim);color:var(--gold-b);font-weight:700}
 .btn.danger{background:linear-gradient(180deg,#4a1510,#250a07);border-color:#7d2c1f;color:#ffc9b8}
@@ -646,6 +732,14 @@ html[data-rot="1"] #start{background:
   .rhead .rsum{margin-top:3px}
   .scard .go{margin-top:4px;padding-top:3px;font-size:10.5px}
   .s1foot{margin-top:7px;font-size:9.5px}
+  /* 75차 — 가로로 눕힌 작은 화면: 병력 편성 창 간격을 줄여 슬라이더·안내까지 한눈에 */
+  #modal .mbody{padding-top:8px;padding-bottom:8px}
+  .asg2-who{margin-bottom:5px}
+  .asg2-q{font-size:13px;margin-bottom:5px}
+  .asg2-line{margin-bottom:5px}
+  .asg2-unitrow{margin-bottom:5px}
+  .asg2-steprow{margin-bottom:4px}
+  .asg2-val{font-size:23px}
 }
 .fgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
 .fcard{
