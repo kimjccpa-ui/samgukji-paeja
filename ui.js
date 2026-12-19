@@ -193,6 +193,161 @@
   var lastBattleReport = null;   /* 79차 — 마지막 전투 결과 요약 보고서 (자동전투는 battle 객체가 없다) */
 
   /* ============================================================
+     84차 — ② 첫 플레이 안내: 군사의 조언
+     · 시나리오를 처음 시작할 때, 내정·인사를 해 볼 때, 달을 넘길 때, 첫 출전 때
+       참모(군사)가 단계별로 핵심 조작을 알려 주는 간결한 조언 카드.
+     · [다음 ▶] · [다시 보지 않기] · [✕] — 한 번 본 뒤에는 저장되어 방해하지 않는다.
+     · [다음 보지 않기] 를 눌렀어도 도움말(?·메뉴)에서 언제든 처음부터 다시 볼 수 있다.
+     ============================================================ */
+  var ADV_KEY = 'samgukji3_advisor_guide';
+  var advCache = null;
+  var ADV_STEPS = [
+    { t: '거병 — 천하에 나서다',
+      x: '주공, 천하에 나서셨도다. 먼저 지도에서 우리 성을 누르시오. 그러면 아래에 명령 창이 열리고 성의 병력·금·군량과 이번 달 움직일 수 있는 장수가 보이옵니다.' },
+    { t: '내정 — 성의 살림',
+      x: '[내정]에서 개간·상업·치수·순찰로 성을 키우시오. 금은 소·보통·집중 3단계로 골라 쓰고, [인사]의 수색은 금이 들지 않으니 재야 인재부터 찾으소서.' },
+    { t: '인사 · 군사 — 사람과 군',
+      x: '장수는 한 명당 한 달에 한 번 행동하옵니다. [군사]에서 징병·훈련으로 군을 기르고, [인사]의 임명으로 태수·참모를 앉히며, 포상으로 충성을 달래시오. 충성이 낮은 태수는 등을 돌리니 주의하시오.' },
+    { t: '달 넘김 — 수확과 세대교체',
+      x: '할 일을 마쳤으면 [다음 달로 ▶]를 누르시오. 1월에는 금, 9월에는 쌀이 들어오고, 해가 바뀌면 15세가 된 인재가 재야에 나타나옵니다. 장수도 나이를 먹어 수명을 다하면 세상을 떠나오니 뒤를 이을 자를 챙기시오.' },
+    { t: '외교 · 출진 — 천하로',
+      x: '[외교]로 동맹·정전을 맺으면 등 뒤가 든든하옵니다. 국경의 적 성은 [군사] → 출진으로 치시오. 첫 출전에 나서시면 전장에서 다시 뵙겠나이다.' },
+    { t: '전장 — 첫 전투',
+      x: '부대를 탭해 고르고 금빛 칸으로 이동, 적을 탭해 치시오. 명령은 ⚔️ 전투·공성 · 🔥 계략·지형 · 🚩 책략·지원 세 갈래로 나뉘어 있소. 강에서는 🚢 배를 타고 수전을 벌이고, 다 쓰면 [이번 진영 종료]를 누르시오.' }
+  ];
+  function advLoad() {
+    if (advCache) return advCache;
+    var d = { step: 0, done: false, battle: false, hidden: false };
+    try {
+      var raw = localStorage.getItem(ADV_KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && typeof o === 'object') {
+          d.step = Math.max(0, Math.min(ADV_STEPS.length - 1, o.step | 0));
+          d.done = !!o.done; d.battle = !!o.battle; d.hidden = !!o.hidden;
+        }
+      }
+    } catch (e) { /* 무시 */ }
+    advCache = d;
+    return d;
+  }
+  function advSave() {
+    try { localStorage.setItem(ADV_KEY, JSON.stringify(advLoad())); } catch (e) { /* 무시 */ }
+  }
+  function advSpeaker() {
+    if (!st) return { name: null, title: '군사' };
+    var own = function (n) { return !!(n && st.cities[n] && st.cities[n].owner === st.playerFaction); };
+    var cn = own(selCity) ? selCity : null;
+    if (!cn) {
+      var cs = SG3Engine.citiesOf(st, st.playerFaction);
+      if (cs.length) cn = cs[0].name;
+    }
+    var a = cn ? SG3Engine.advisorOf(st, cn) : null;
+    if (a) return { name: a.name, title: '참모' };
+    var f = st.factions[st.playerFaction];
+    return { name: f ? f.ruler : null, title: '군사' };
+  }
+  function hideAdvisorGuide() {
+    var el = $('advguide');
+    if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+  }
+  function advInBattle() {
+    return !!(battle && !battle.over && $('battle') && !$('battle').classList.contains('hidden'));
+  }
+  function renderAdvisorGuide() {
+    var el = $('advguide');
+    if (!el) return;
+    var d = advLoad();
+    if (!st || d.done) { hideAdvisorGuide(); return; }
+    /* 84차 — 전장에서는 카드를 띄우지 않는다(전투 격자 터치를 가리지 않게) — 출진 화면 안내 + 첫 진입 토스트로 대신한다 */
+    if (advInBattle()) { hideAdvisorGuide(); return; }
+    var idx = Math.max(0, Math.min(ADV_STEPS.length - 2, d.step));
+    var stepN = idx + 1;
+    if (d.hidden) { hideAdvisorGuide(); return; }
+    var sp = advSpeaker();
+    var s = ADV_STEPS[idx];
+    var isLast = idx >= ADV_STEPS.length - 2;
+    el.innerHTML = '<div class="ag-por">' + (sp.name ? por(sp.name, 'md') : '') + '</div>' +
+      '<div class="ag-body">' +
+        '<div class="ag-ttl">🧭 군사의 조언 · ' + esc(s.t) + ' <span class="ag-step">' + stepN + ' / ' + ADV_STEPS.length + '</span></div>' +
+        '<div class="ag-tx">' + (sp.name ? '<b>' + esc(sp.name) + '</b>(' + esc(sp.title) + ') — ' : '') + esc(s.x) + '</div>' +
+        '<div class="ag-btns">' +
+          '<button class="primary" data-ag="next">' + (isLast ? '알겠소' : '다음 ▶') + '</button>' +
+          '<button class="off" data-ag="never">다시 보지 않기</button>' +
+          '<button class="off" data-ag="hide">✕ 닫기</button>' +
+        '</div>' +
+      '</div>';
+    el.classList.remove('hidden');
+    Array.prototype.forEach.call(el.querySelectorAll('[data-ag]'), function (bt) {
+      bt.onclick = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        var act = bt.getAttribute('data-ag');
+        var dd = advLoad();
+        if (act === 'never') {
+          dd.done = true; dd.hidden = true; advSave(); hideAdvisorGuide();
+          toast('군사의 조언을 다시 보지 않는다 — 도움말·메뉴에서 언제든 다시 볼 수 있다.');
+          return;
+        }
+        if (act === 'hide') {
+          if (advInBattle()) dd.battle = true; else dd.hidden = true;
+          advSave(); hideAdvisorGuide();
+          return;
+        }
+        if (act === 'next') {
+          if (advInBattle()) { dd.battle = true; dd.step = ADV_STEPS.length - 1; dd.hidden = true; }
+          else if (dd.step < ADV_STEPS.length - 2) { dd.step++; }
+          else { dd.step = ADV_STEPS.length - 1; dd.hidden = true; }
+          advSave();
+          if (advInBattle()) hideAdvisorGuide(); else renderAdvisorGuide();
+        }
+      };
+    });
+  }
+  /* 진행에 따른 단계 이동 — 처음 여는 순간에만 보여 주고, 한 번 본 단계는 다시 띄우지 않는다 */
+  function advTrigger(kind) {
+    var d = advLoad();
+    if (d.done) return;
+    var changed = false;
+    if (kind === 'newgame') {
+      if (d.step === 0 && !d.hidden) { d.hidden = false; changed = true; }
+    } else if (kind === 'select') {
+      if (d.step < 1) { d.step = 1; d.hidden = false; changed = true; }
+      else if (d.hidden && d.step === 1) { /* 이미 본 단계 — 다시 띄우지 않는다 */ }
+    } else if (kind === 'action') {
+      if (d.step <= 1) { d.step = 2; d.hidden = false; changed = true; }
+      else if (d.step === 3) { d.step = 4; d.hidden = false; changed = true; }
+      else if (d.hidden && d.step === 2) { d.hidden = false; changed = true; }
+    } else if (kind === 'turn') {
+      if (d.step < 3) { d.step = 3; d.hidden = false; changed = true; }
+    } else if (kind === 'battle') {
+      if (!d.battle) {
+        d.battle = true; advSave();
+        var bsp = advSpeaker();
+        toast('🧭 군사의 조언 — ' + (bsp.name ? bsp.name + ': ' : '') + '부대를 탭해 고르고 금빛 칸으로 이동, 적을 탭해 치시오. 명령은 ⚔️ 전투·공성 / 🔥 계략·지형 / 🚩 책략·지원 세 갈래이옵니다.');
+        hideAdvisorGuide();
+      }
+      return;
+    }
+    if (changed) { advSave(); renderAdvisorGuide(); }
+  }
+  /* 84차 — 출진·방어 경보 창 맨 위에 싣는 군사의 전투 조언 (전투 첫 진입 전 한 번) */
+  function advBattleNoteHtml() {
+    if (!st) return '';
+    var d = advLoad();
+    if (d.done || d.battle) return '';
+    var sp = advSpeaker();
+    var s = ADV_STEPS[ADV_STEPS.length - 1];
+    return '<div class="advnote" id="adv-battle-note" style="margin:4px 0 6px;padding:5px 7px;border-radius:8px;border:1px solid rgba(201,162,75,.5);background:rgba(201,162,75,.08);font-size:10.5px;line-height:1.5;color:#e2d7bd">' +
+      '<b style="color:#f0d48a">🧭 군사의 조언 — ' + esc(s.t) + '</b><br>' + (sp.name ? '<b>' + esc(sp.name) + '</b> — ' : '') + esc(s.x) + '</div>';
+  }
+  function advisorGuideReset() {
+    advCache = { step: 0, done: false, battle: false, hidden: false };
+    advSave();
+    renderAdvisorGuide();
+    return advLoad();
+  }
+
+  /* ============================================================
      81차 — 명령 모달 공통 2단(가로) / 2단계(세로) 레이아웃
      · msplitHtml(왼쪽, 오른쪽, { step }) → <div class="msplit" data-step="1|2">
          왼쪽(.mleft#m-left)  : 삽화(콤팩트) + 성 수치·안내 + 옵션 선택
@@ -457,6 +612,9 @@
     /* 이미 결판이 난 전투(복구 도중·적 차례 정리 중 끝난 판)는 결과 창부터 띄운다.
        결과 창이 없으면 전투 화면에 갇혀 아무 것도 할 수 없다. */
     if (b.over) { showBattleResult(); return; }
+    /* 84차 — 군사의 조언: 첫 전투 안내 (전투 화면 위 카드) */
+    advTrigger('battle');
+    if (advInBattle()) renderAdvisorGuide();
     /* 적(수비군) 차례로 열렸으면 그 차례를 바로 진행한다 — 화면이 ‘적의 차례’에서 멈춰 보이지 않게 */
     if (b.side !== b.playerSide) aiDrive();
   }
@@ -467,7 +625,11 @@
     var now = typeof nowMs === 'number' ? nowMs : Date.now();
     if (!(now - r.ts < RESUME_MS)) { dropResume(); return 'expired'; }
     var s = null;
-    try { s = SG3Engine.load(r.slot || 1); } catch (e) { s = null; }
+    try {
+      /* 84차 — 이탈 복구는 자동저장 전용 칸(현재 진행)에서 먼저 읽는다 — 옛 기록은 슬롯으로 되돌아간다 */
+      s = SG3Engine.loadAuto ? SG3Engine.loadAuto() : null;
+      if (!s) s = SG3Engine.load(r.slot || 1);
+    } catch (e) { s = null; }
     if (!s) { dropResume(); return 'lost'; }
     if (isModalOpen()) closeModal();
     st = s;
@@ -599,6 +761,22 @@
     });
     return best;
   }
+  /* 84차 — 자동저장 칸 + 수동 슬롯 1~5 중 가장 최근 저장 (이어하기용) */
+  function autoRec() {
+    try { return SG3Engine.listAuto ? SG3Engine.listAuto() : { slot: 0, auto: true, exists: false, meta: null, bytes: 0 }; }
+    catch (e) { return { slot: 0, auto: true, exists: false, meta: null, bytes: 0 }; }
+  }
+  function latestAny() {
+    var best = latestSave();
+    var a = autoRec();
+    if (a.exists && (!best || String(a.meta.savedAt || '') > String(best.meta.savedAt || ''))) best = a;
+    return best;
+  }
+  function anySaveCount() {
+    var n = SG3Engine.listSaves().filter(function (s) { return s.exists; }).length;
+    if (autoRec().exists) n++;
+    return n;
+  }
   /* 칸이 모두 찼을 때 — 가장 오래 전에 저장한 칸 (새 판이 실수로 최근 판을 지우지 않게) */
   function oldestSlot(saves) {
     var best = null;
@@ -608,19 +786,26 @@
     });
     return best ? best.slot : 1;
   }
-  /* 칸 하나의 카드 — ctx: 'start'·'load'(이어하기) / 'save'(저장) */
+  /* 칸 하나의 카드 — ctx: 'start'·'load'(이어하기) / 'save'(저장)
+     84차 — slot 0 은 자동저장 전용 칸 (수동 슬롯과 따로 보여 준다) */
   function slotCardHtml(s, ctx) {
-    var no = '<div class="sl-no">' + s.slot + '</div>';
+    var isAuto = s.slot === 0 || s.auto === true;
+    var no = isAuto ? '<div class="sl-no auto" title="자동저장">🔄</div>' : '<div class="sl-no">' + s.slot + '</div>';
+    var cls0 = 'slotcard' + (isAuto ? ' autoslot' : '');
     if (!s.exists) {
-      return '<div class="slotcard empty" data-slot="' + s.slot + '">' + no +
+      if (isAuto) {
+        return '<div class="' + cls0 + ' empty" data-slot="0">' + no +
+          '<div class="sl-main"><div class="sl-t">🔄 자동저장</div><div class="sl-d">아직 자동 저장된 판이 없습니다 — 게임을 시작하면 매달 여기에 저장됩니다</div></div></div>';
+      }
+      return '<div class="' + cls0 + ' empty" data-slot="' + s.slot + '">' + no +
         '<div class="sl-main"><div class="sl-t">빈 칸</div><div class="sl-d">' +
         (ctx === 'save' ? '지금 진행을 여기에 저장' : '저장된 판이 없습니다') + '</div></div></div>';
     }
     var m = s.meta || {};
-    var h = '<div class="slotcard' + (st && s.slot === activeSlot ? ' now' : '') + '" data-slot="' + s.slot + '">';
+    var h = '<div class="' + cls0 + (st && !isAuto && s.slot === activeSlot ? ' now' : '') + '" data-slot="' + (isAuto ? '0' : s.slot) + '">';
     h += no;
     h += '<div class="sl-main">';
-    h += '<div class="sl-t">' + esc(slotTitle(m)) + '</div>';
+    h += '<div class="sl-t">' + (isAuto ? '<span class="sl-auto-tag">🔄 자동저장</span> · ' : '') + esc(slotTitle(m)) + '</div>';
     h += '<div class="sl-f">' + esc(slotFaction(m)) + (m.year ? ' · ' + m.year + '년 ' + m.month + '월' : '') + '</div>';
     h += '<div class="sl-d">성 ' + (m.cities || 0) + ' · 장수 ' + (m.officers || 0) + '</div>';
     h += '<div class="sl-w">' + esc(savedAtText(m.savedAt)) + ' 저장</div>';
@@ -628,7 +813,7 @@
     h += '<div class="sl-act">' + (ctx === 'save'
       ? '<span class="sl-over">덮어쓰기</span>'
       : '<span class="sl-go-mark">▶</span>') + '</div>';
-    if (ctx !== 'save') h += '<button class="sl-del" data-del="' + s.slot + '">삭제</button>';
+    if (ctx !== 'save' && !isAuto) h += '<button class="sl-del" data-del="' + s.slot + '">삭제</button>';
     h += '</div>';
     return h;
   }
@@ -651,11 +836,12 @@
   function slotTap(slot, ctx, card) {
     if (ctx === 'save') {
       /* 74차 — 슬롯을 누르면 바로 저장하지 않고 확인 창을 띄운다(빈 칸·덮어쓰기 모두) */
+      if (slot === 0) return;
       slotPending = null;
       askSaveSlot(slot);
       return;
     }
-    if (!loadSlot(slot)) toast(slot + '번 칸은 비어 있다.');
+    if (!loadSlot(slot)) toast(slot === 0 ? '아직 자동 저장된 판이 없다.' : slot + '번 칸은 비어 있다.');
   }
   /* 74차 — 저장 확인 창 — 누른 칸이 빈 칸인지·기존 판인지 보여 주고 [취소]/[저장]을 묻는다 */
   function askSaveSlot(slot) {
@@ -694,8 +880,8 @@
       return;
     }
     slotPending = null;
-    SG3Engine.deleteSave(slot);
-    toast('슬롯 ' + slot + '을 지웠다.');
+    if (slot === 0) { SG3Engine.deleteAuto(); toast('자동 저장을 지웠다.'); }
+    else { SG3Engine.deleteSave(slot); toast('슬롯 ' + slot + '을 지웠다.'); }
     if (ctx === 'start') renderStart();
     else showSlotPicker(ctx);
   }
@@ -703,14 +889,19 @@
   /* ── 게임 안 — 저장·불러오기 칸 선택 창 ── */
   function showSlotPicker(mode) {
     var saves = SG3Engine.listSaves();
+    var a = autoRec();
     var h = '<div class="slotpick">';
     h += '<div class="sl-hint">' + (mode === 'save'
-      ? '지금 진행을 저장할 칸을 고르세요. 지금은 <b>슬롯 ' + activeSlot + '</b>에 자동 저장 중입니다.'
-      : '이어할 시점을 고르세요. 지금 진행은 저장하지 않으면 사라집니다.') + '</div>';
+      ? '지금 진행을 <b>수동 슬롯 1~5</b>에 저장합니다. 수동 슬롯은 이렇게 직접 저장할 때만 바뀍니다. 매달 자동 저장은 맨 위 <b>🔄 자동저장</b> 칸에 따로 들어갑니다.'
+      : '이어할 시점을 고르세요. 맨 위 <b>🔄 자동저장</b>은 매달 자동으로 저장된 최신 시점이고, 그 아래 <b>수동 슬롯 1~5</b>는 직접 저장한 판입니다. 지금 진행은 저장하지 않으면 사라집니다.') + '</div>';
+    if (mode !== 'save') {
+      h += '<div class="autoslot-wrap">' + slotCardHtml(a, mode) + '</div>';
+      h += '<div class="sl-sep">수동 슬롯 1~5</div>';
+    }
     h += '<div class="slotgrid">';
     saves.forEach(function (s) { h += slotCardHtml(s, mode); });
     h += '</div></div>';
-    openModal(mode === 'save' ? '저장 — 슬롯 선택' : '불러오기 — 슬롯 선택', h, [{ label: '닫기' }], true);
+    openModal(mode === 'save' ? '저장 — 수동 슬롯 선택' : '불러오기 — 자동저장 · 수동 슬롯 선택', h, [{ label: '닫기' }], true);
     slotPending = null;
     wireSlotCards($('m-body'), mode);
   }
@@ -747,8 +938,8 @@
     var el = $('start');
     slotPending = null;
     var saves = SG3Engine.listSaves();
-    var best = latestSave(saves);
-    var n = saves.filter(function (s) { return s.exists; }).length;
+    var best = latestAny();
+    var n = anySaveCount();
     var h = startTop(null);
     h += '<div class="menuwrap">';
     h += '<div class="stbrand"><div class="cn">삼국지 : 패자의 길</div>' +
@@ -763,12 +954,12 @@
     h += '<button class="mbtn green" id="sm-custom">신무장 생성</button>';
     h += '</div>';
     if (best) {
-      h += '<button class="savelink" id="btn-continue">이어하기 — 슬롯 ' + best.slot + ' · ' +
+      h += '<button class="savelink" id="btn-continue">이어하기 — ' + (best.slot === 0 ? '🔄 자동저장' : '슬롯 ' + best.slot) + ' · ' +
         best.meta.year + '년 ' + best.meta.month + '월 · ' + esc(slotFaction(best.meta)) +
         (n > 1 ? ' 외 ' + (n - 1) + '칸' : '') + '</button>';
     }
     h += '<div class="stfoot">성 ' + SG3.CITIES.length + ' · 장수 ' + SG3.OFFICERS.length + ' · 시나리오 ' +
-      SG3.SCENARIOS.length + '종<br>청룡과 백호가 지키는 천하 — 슬롯 5개에 나뉘어 자동 저장됩니다</div>';
+      SG3.SCENARIOS.length + '종<br>매달 🔄 자동저장 + 직접 저장하는 수동 슬롯 5개</div>';
     h += '</div>';
     el.innerHTML = h;
     wireStartTop();
@@ -791,21 +982,24 @@
     if (bc) bc.onclick = function () { startScreen = 'slots'; renderStart(); };
   }
 
-  /* ── 불러오기 — 슬롯 1~5 목록 ── */
+  /* ── 불러오기 — 🔄 자동저장 + 수동 슬롯 1~5 ── */
   function renderStartSlots() {
     var el = $('start');
     slotPending = null;
     var saves = SG3Engine.listSaves();
+    var a = autoRec();
     var n = saves.filter(function (s) { return s.exists; }).length;
     var h = startTop('← 이전');
     h += '<div class="stpage slots">';
-    h += '<div class="brand sm"><div class="cn">저장된 판</div><div class="en">CONTINUE · SLOT 1 2 3 4 5</div></div>';
-    h += '<div class="secline"><span class="l"></span><span class="t">슬롯 선택</span><span class="l"></span></div>';
+    h += '<div class="brand sm"><div class="cn">저장된 판</div><div class="en">CONTINUE · AUTO + SLOT 1 2 3 4 5</div></div>';
+    h += '<div class="secline"><span class="l"></span><span class="t">🔄 자동저장</span><span class="l"></span></div>';
+    h += '<div class="autoslot-wrap">' + slotCardHtml(a, 'start') + '</div>';
+    h += '<div class="secline"><span class="l"></span><span class="t">수동 슬롯 1~5 — 직접 저장한 판</span><span class="l"></span></div>';
     h += '<div class="slotgrid">';
     saves.forEach(function (s) { h += slotCardHtml(s, 'start'); });
     h += '</div>';
-    h += '<div class="slotfoot">' + (n
-      ? n + '칸에 판이 있습니다 — 누르면 그 시점부터 이어집니다 · <b>삭제</b>는 두 번 눌러야 지워집니다'
+    h += '<div class="slotfoot">' + (n || a.exists
+      ? '자동저장 ' + (a.exists ? '있음' : '없음') + ' · 수동 슬롯 ' + n + '칸에 판이 있습니다 — 누르면 그 시점부터 이어집니다 · <b>삭제</b>는 두 번 눌러야 지워집니다'
       : '저장된 판이 없습니다 — 새로하기로 시작하세요') + '</div>';
     h += '</div>';
     el.innerHTML = h;
@@ -1063,17 +1257,10 @@
       };
     });
     $('btn-startgame').onclick = function () {
-      /* 새 판은 빈 칸에 들어간다 — 이미 저장된 판을 모르고 지우지 않게.
-         다섯 칸이 다 차 있으면 가장 오래된 칸을 쓰고 그 사실을 알린다. */
-      var saves = SG3Engine.listSaves();
-      var free = null;
-      for (var i = 0; i < saves.length; i++) if (!saves[i].exists) { free = saves[i].slot; break; }
-      var slot = free || oldestSlot(saves);
+      /* 84차 — 새 판은 🔄 자동저장 칸에만 들어간다: 수동 슬롯 1~5는 사용자가 직접 저장할 때까지 그대로 남는다 */
       st = SG3Engine.newGame(UI.tmpScenario, UI.tmpFaction, UI.tmpDifficulty);
-      activeSlot = slot;
-      SG3Engine.setActiveSlot(slot);
       beginGame();
-      if (!free) toast('저장 칸이 모두 찼다 — 가장 오래된 슬롯 ' + slot + '에 저장한다. (메뉴 → 저장하기에서 옮길 수 있다)');
+      advNewGame();
       showPendingEvents();
     };
   }
@@ -1480,27 +1667,27 @@
   }
 
 
-  /* 저장 칸 하나를 불러와 그 시점부터 다시 시작한다 */
+  /* 저장 칸 하나를 불러와 그 시점부터 다시 시작한다 (slot 0 = 🔄 자동저장) */
   function loadSlot(slot) {
-    var s = SG3Engine.load(slot);
+    var isAuto = slot === 0 || slot === 'auto' || slot === '0';
+    var s = isAuto ? SG3Engine.loadAuto() : SG3Engine.load(slot);
     if (!s) return false;
     if (isModalOpen()) closeModal();
     st = s;
-    activeSlot = slot;
-    SG3Engine.setActiveSlot(slot);
+    if (!isAuto) { activeSlot = slot; SG3Engine.setActiveSlot(slot); }
     var revolts = (st.pendingRevolts || []).slice();
     if (st.phase !== 'player' && !revolts.length) { st.phase = 'player'; st.pendingBattles = st.pendingBattles || []; }
     beginGame();
-    toast('슬롯 ' + slot + '에서 이어서 시작합니다.');
+    toast(isAuto ? '🔄 자동저장에서 이어서 시작합니다.' : '슬롯 ' + slot + '에서 이어서 시작합니다.');
     /* 민란 대응 도중에 앱을 닫은 경우 — 이어할 때 대응부터 받는다 */
     if (revolts.length) showRevolts(revolts);
-    else showPendingEvents();
+    else afterLoadChain();      /* 84차 — 병사·반란 알림 → 역사 이벤트 */
     return true;
   }
-  /* 칸을 고르지 않고 이어하기 — 가장 최근에 저장한 칸으로 */
+  /* 칸을 고르지 않고 이어하기 — 자동저장·수동 슬롯 중 가장 최근 것으로 */
   function tryContinue(slot) {
     if (slot) return loadSlot(slot);
-    var best = latestSave();
+    var best = latestAny();
     if (!best) { toast('저장된 게임이 없다.'); return false; }
     return loadSlot(best.slot);
   }
@@ -1537,6 +1724,16 @@
         queueGuides(['지도의 성을 눌러 명령을 내리세요.', '명령을 다 쓰면 아래 [다음 달로 ▶] 를 누릅니다.']);
       }, 400);
     }
+    /* 84차 — 군사의 조언 카드 (끝냈거나 닫은 단계면 스스로 숨는다) */
+    renderAdvisorGuide();
+  }
+  /* 84차 — 새 판 시작: 군사의 조언을 처음(1단계)부터 */
+  function advNewGame() {
+    var cur = advLoad();
+    if (cur.done) { hideAdvisorGuide(); return; }
+    advCache = { step: 0, done: false, battle: false, hidden: false };
+    advSave();
+    renderAdvisorGuide();
   }
 
   /* ---------- 남은 행동 / 전체 장수 배지 (52차 → 74차 원작 방식) ----------
@@ -2379,6 +2576,7 @@
     renderPanel();
     updateNextCity();
     saveResume();          // 고르던 성까지 기억 — 앱을 나갔다 와도 그 성에서 이어진다
+    advTrigger('select');  /* 84차 — 군사의 조언: 성의 살림 단계 */
   }
 
   /* ---------- 다음 성(영토) — 보유한 성을 차례로 돌며 본다 ---------- */
@@ -2501,6 +2699,8 @@
       (SG3.isRiver(selCity) ? '<span class="riv">🌊 강변</span>' : '') +
       '</div>';
     if (!fog.own) html += fogNote(fog);
+    /* 84차 — 불온한 기운: 충성이 낮은 태수 경고 (플레이어 성) */
+    if (c.owner === st.playerFaction) html += govWarnHtml(selCity);
 
     /* 최근 재해 — 병충해·홍수·가뭄은 삽화를 함께 보여 준다 */
     if (c.owner === st.playerFaction && c.recentDisaster > 0 && isArtDisaster(c.lastDisaster)) {
@@ -2593,6 +2793,17 @@
   }
   function stat(k, v) {
     return '<div class="stat" data-k="' + esc(k) + '"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+  }
+  /* 84차 — 불온한 기운: 태수 충성이 55 이하면 경고, 45 이하면 반란 위험 */
+  function govWarnHtml(cn) {
+    if (!st || !SG3Engine.governorRiskCities) return '';
+    var risks = SG3Engine.governorRiskCities(st, st.playerFaction);
+    var hit = null;
+    risks.forEach(function (r) { if (r.city === cn) hit = r; });
+    if (!hit) return '';
+    return '<div class="govwarn" data-govwarn="' + esc(hit.city) + '">' +
+      (hit.danger ? '⚠ 불온한 기운' : '💭 불안한 기색') + ' — 태수 <b>' + esc(hit.gov) + '</b> 충성 <b>' + hit.loyalty + '</b>' +
+      (hit.danger ? ' · 독립·배반 위험 (' + hit.chance + '%/월) — 인사 → 포상으로 달래라.' : ' — 45 이하로 떨어지면 등을 돌린다.') + '</div>';
   }
   /* 83차 — 세로·가로 모두 한눈에 보이는 핵심 수치 6칸: 병력·금·군량·행동력·훈련·민충 */
   function keyStatsHtml(c, fog, isOwn) {
@@ -2922,6 +3133,7 @@
       wnum('금', q(fmt(c.gold)), isOwn ? 'gold' : null) + wnum('쌀', q(fmt(c.food)), isOwn ? 'food' : null) +
       wnum('병력', q(fmt(c.troops)), isOwn ? 'troops' : null) + wnum('민충', q(c.order), isOwn ? 'order' : null) + '</div>';
     h += keyStatsHtml(c, fog, isOwn);    /* 83차 — 세로·가로 공통 핵심 수치 6칸 */
+    if (isOwn) h += govWarnHtml(selCity);   /* 84차 — 불온한 기운 경고 */
     /* 52차 → 74차 — 이번 달 남은 행동 가능 장수 / 전체 현역 장수 : 굵은 배지 + 점(남은 비율, 최대 12개) */
     if (isOwn) {
       var cl = cmdLeftOf(), cmx = cmdMaxOf(), noActW = noPlayable();
@@ -3244,12 +3456,18 @@
     var b = SG3.OFF[p] || {};
     var tre = SG3Engine.treasuresOf(st, p);
     var tried = !!(st.officers[p] && st.officers[p].hireTried);
+    /* 84차 — 의리·원수: 등용 거부 대상 안내 */
+    var ref = (SG3Engine.hireRefusalFor ? SG3Engine.hireRefusalFor(st, p, st.playerFaction) : null);
+    var refNote = '';
+    if (ref) refNote = '⚠ ' + esc(ref.why) + ' — “' + esc(ref.line) + '”';
+    var failMsg = tried ? ((st.officers[p] && st.officers[p].refusalMsg) ? st.officers[p].refusalMsg : '✖ 등용에 실패했다! 석방하거나 참수하라.') : '';
     var h = '<div class="row prow" style="width:100%;flex-wrap:wrap" data-prow="' + esc(p) + '">' + por(p, 'sm') +
-      '<div class="grow"><div class="nm">' + esc(p) + treIcons(tre) + '</div>' +
+      '<div class="grow"><div class="nm">' + esc(p) + treIcons(tre) + (ref ? ' <span class="tag hot">의리 거부</span>' : '') + '</div>' +
       '<div class="sub">무' + (b.force || 0) + ' 지' + (b.intel || 0) + ' 정' + (b.pol || 0) +
       (opt && opt.city ? ' · ' + esc(opt.city) : '') + (tre.length ? ' · 💎 ' + esc(tre.join('·')) : '') + '</div>' +
       (tre.length && opt && opt.note ? '<div class="sub treline">💎 ' + esc(tre.join('·')) + ' — 등용하면 유지, 처형·노획하면 우리 보물고로</div>' : '') +
-      '<div class="sub pmsg">' + (tried ? '✖ 등용에 실패했다! 석방하거나 참수하라.' : '') + '</div></div>' +
+      (refNote ? '<div class="sub pmsg" style="color:#ffc9a6">' + refNote + '</div>' : '') +
+      '<div class="sub pmsg">' + esc(failMsg) + '</div></div>' +
       '<button class="btn mini" data-pr="hire" data-pname="' + esc(p) + '"' + (tried ? ' disabled' : '') + '>' + (tried ? '등용 실패' : '등용') + '</button>' +
       (tre.length ? '<button class="btn mini gold" data-pr="seize" data-pname="' + esc(p) + '">노획</button>' : '') +
       '<button class="btn mini" data-pr="release" data-pname="' + esc(p) + '">석방</button>' +
@@ -3345,17 +3563,23 @@
     var tried = !!o.hireTried;
     var org = prisonerOrigin(p);
     var tr = (SG3.TRAITS && b.trait && SG3.TRAITS[b.trait]) ? SG3.TRAITS[b.trait] : null;
+    /* 84차 — 의리·원수 포로 등용 거부 안내 */
+    var ref = (SG3Engine.hireRefusalFor ? SG3Engine.hireRefusalFor(st, p, st.playerFaction) : null);
+    var defNote;
+    if (tried) defNote = '✖ ' + (o.refusalMsg || '등용에 실패했다! 석방하거나 처형하라.');
+    else if (ref) defNote = '⚠ ' + ref.why + ' — “' + ref.line + '” (등용 불가) · 석방하거나 처형하라.';
+    else defNote = '등용은 한 번뿐 — 거절하면 석방하거나 처형해야 한다.';
     return '<div class="capcard">' +
       '<div class="capbanner"><span class="capq">⛓ 포로 ' + (idx + 1) + ' / ' + total + '</span>' +
       '<span class="caporg">' + (org ? '원 소속 · ' + esc(org) + '군' : '원 소속 · 알 수 없음') + '</span></div>' +
       '<div class="capmain">' + por(p, 'lg') +
-      '<div class="capinfo"><div class="capname">' + esc(p) + '</div>' +
+      '<div class="capinfo"><div class="capname">' + esc(p) + (ref ? ' <span class="tag hot">의리 거부</span>' : '') + '</div>' +
       '<div class="sub">' + (org ? esc(org) + '군 장수' : '장수') + (tr ? ' · ' + tr.icon + ' ' + esc(tr.name) : '') + '</div>' +
       (tre.length ? '<div class="sub capter">💎 ' + esc(tre.join('·')) + ' — 등용하면 유지, 처형하면 노획</div>' : '') +
       '</div></div>' +
       captiveStatsHtml(p) +
-      '<div class="capnote' + (tried ? ' fail' : '') + '">' +
-      esc(note || (tried ? '✖ 등용에 실패했다! 석방하거나 처형하라.' : '등용은 한 번뿐 — 거절하면 석방하거나 처형해야 한다.')) + '</div>' +
+      '<div class="capnote' + (tried ? ' fail' : (ref ? ' warn' : '')) + '">' +
+      esc(note || defNote) + '</div>' +
       '<div class="capacts">' +
       '<button class="btn capact hire" data-pr="hire" data-pname="' + esc(p) + '"' + (tried ? ' disabled' : '') + '>' + (tried ? '등용 실패' : '등용') + '</button>' +
       '<button class="btn capact" data-pr="release" data-pname="' + esc(p) + '">석방</button>' +
@@ -4962,6 +5186,7 @@
     resultSfx(r);
     flashStatChg(r.chg || []);      /* 71차 — 방금 변한 수치 반짝임 */
     showActionPop(r);               /* 71차 — 중앙 결과 팝업 (80차 3초 · [× 닫기] 또는 탭하면 즉시 닫힘) */
+    advTrigger('action');           /* 84차 — 군사의 조언: 첫 명령 뒤 다음 단계 */
     /* 이동·수송 — 지도로 돌아온 순간 출발 성 → 도착 성 길목을 따라 아이콘이 달린다 (51차) */
     if (lastMarch) {
       var m = lastMarch;
@@ -5463,6 +5688,7 @@
       /* 81차 — 왼쪽 칸: 돌진 삽화 · 개전 안내 · 원군 선택 · 지참 물자 */
       var lh = '<div class="artbar chargebar">' + SG3Portrait.art('charge') + '</div>' +
         '<div class="battlecall">' + battleCallLine('atk', st.playerFaction, defFid0, to) + '</div>' +
+        advBattleNoteHtml() +
         reinfHtml(preCands, reinfPick.pick) + supHtml(s);
       /* 81차 — 오른쪽 칸: 부대 설명 + 정렬 토글 + 장수 목록 */
       var rh = '<div class="sub" style="margin-bottom:6px">최대 5부대. 각 장수가 맡은 병력을 이끌고 나간다. ' +
@@ -5923,6 +6149,17 @@
       d: '상대와 24개월 동맹을 맺는다. 동맹국은 우리를 치지 않고, 선물 효과가 1.3배가 된다.',
       c: '성공률 10~92% = 45 + 사신 매력÷3 (+설전 특기 +20) − 상대가 강할수록 −15 · 실패하면 호감도 −3'
     },
+    /* 84차 — ③ 외교 확장: 정전 · 항복 권고 */
+    {
+      k: 'truce', e: '🕊', t: '정전 청하기', cost: '금 ' + SG3Engine.COSTS.GOLD_TRUCE + ' · 사신',
+      d: '12개월간 서로 치지 않기로 약속한다. 정전 중에는 상대 AI가 우리 성을 공격하지 않고, 깨고 치면 호감도가 크게 떨어진다.',
+      c: '성공률 5~92% = 45 + 사신 매력÷3 (+설전 +20) + 호감도×0.15 − 상대 전력 비율 · 실패하면 호감도 −4 · 동맹국에는 불필요'
+    },
+    {
+      k: 'surrender', e: '🏳', t: '항복 권고', cost: '명령 1 · 사신',
+      d: '압도적 국력으로 약소·고립 세력에 항복을 권해 성·장수를 통째로 흡수한다. 국경을 맞대고 국력이 4배(1성·고립 세력은 3배) 이상이어야 청할 수 있다.',
+      c: '성공률 5~95% = 20 + 매력÷4 + 정치÷6 (+설전 +20) + 국력 우위 − 상대 군주 매력÷8 · 거절되면 호감도 −10 · 상대 신의 −5'
+    },
     {
       k: 'gift', e: '🎁', t: '친선 (선물)', cost: '금·군량',
       d: '금이나 군량을 보내 호감도를 올린다. 보낸 양이 많을수록, 사신의 매력·외교가 높을수록 크게 오른다.',
@@ -6017,7 +6254,9 @@
       .map(function (f) {
         return {
           f: f, v: SG3Engine.relOf(st, st.playerFaction, f.id),
-          ally: SG3Engine.isAlly(st, st.playerFaction, f.id), hops: factionHops(f.id)
+          ally: SG3Engine.isAlly(st, st.playerFaction, f.id), hops: factionHops(f.id),
+          truce: SG3Engine.truceLeft ? SG3Engine.truceLeft(st, st.playerFaction, f.id) : 0,
+          surr: SG3Engine.surrenderEligible ? SG3Engine.surrenderEligible(st, f.id) : null
         };
       });
     /* 가까운 세력부터 — 거리가 같으면 호감도 높은 쪽부터 */
@@ -6035,19 +6274,23 @@
       var key = st.playerFaction < f.id ? st.playerFaction + ':' + f.id : f.id + ':' + st.playerFaction;
       var allyLeft = r.ally ? Math.max(0, (st.allies[key] || 0) - st.turn) : 0;
       var jt = f.jointTarget;
-      var off = (k === 'ally' && r.ally) || (k === 'break' && !r.ally) || (k === 'declare' && r.ally);
+      var off = (k === 'ally' && r.ally) || (k === 'break' && !r.ally) || (k === 'declare' && r.ally) ||
+        (k === 'truce' && (r.ally || r.truce)) || (k === 'surrender' && r.ally);
       var dbBtn = '';
-      if ((k === 'ally' && !r.ally) || k === 'gift') {
+      if (((k === 'ally' && !r.ally) || k === 'gift' || (k === 'truce' && !r.ally && !r.truce) || (k === 'surrender' && !r.ally))) {
         dbBtn = '<button class="btn mini dipdb" data-dfb="' + esc(f.id) + '" title="3합 설전으로 시도">💬 설전</button>';
       }
+      var surrTag = '';
+      if (k === 'surrender' && r.surr && !r.surr.ok) surrTag = ' <span class="tag" style="color:#9a8f78">국력 부족</span>';
       rh += '<div class="diprowwrap">' +
         '<button class="row pick diprow' + (off ? ' off' : '') + '" data-df="' + esc(f.id) + '">' +
         '<span class="dipdot" style="background:' + f.color + '"></span>' +
         '<div class="grow"><div class="nm">' + esc(f.name) + ' <span class="tag">군주 ' + esc(f.ruler) + '</span> ' +
-        relTag(r.v, r.ally) + (r.v <= -40 ? ' <span class="tag diphostile">적대</span>' : '') + '</div>' +
+        relTag(r.v, r.ally) + (r.v <= -40 ? ' <span class="tag diphostile">적대</span>' : '') + (r.truce ? ' <span class="tag" style="color:#bfe4f4">🕊 정전</span>' : '') + surrTag + '</div>' +
         '<div class="sub">성 ' + SG3Engine.citiesOf(st, f.id).length + ' · 전력 ' + fmt(SG3Engine.power(st, f.id)) +
         ' · ' + dipDistText(r.hops) +
         (r.ally ? ' · 동맹 ' + allyLeft + '개월 남음' : '') +
+        (r.truce ? ' · 🕊 정전 ' + r.truce + '개월 남음' : '') +
         (jt && jt.city ? ' · 🤝 ' + esc(jt.city) + ' 공동 공격 약속' : '') + '</div>' +
         relBar(r.v) + '</div><span class="sl-go-mark">›</span></button>' + dbBtn + '</div>';
     });
@@ -6065,6 +6308,15 @@
           pickOfficer('설전에 나설 사신', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
             startDebate({ kind: 'ally', fid: fid, envoy: name, backK: k });
           }, 'ally', esc(row.f.name) + '과 3합 설전을 벌인다 — 이기면 동맹 성공률 +' + SG3Engine.DEBATE_BONUS.ally.win + '% (대승은 즉시 성사)', null, 'dip_ally');
+          return;
+        }
+        /* 84차 — 정전·항복 권고 설전 */
+        if (k === 'truce' || k === 'surrender') {
+          closeModal();
+          pickOfficer('설전에 나설 사신', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
+            startDebate({ kind: k, fid: fid, envoy: name, backK: k });
+          }, 'ally', esc(row.f.name) + (k === 'truce' ? '과(와) 정전을 걸고 3합 설전을 벌인다' : '에 항복을 권하며 3합 설전을 벌인다') +
+            ' — 이기면 성공률 +' + SG3Engine.DEBATE_BONUS[k].win + '% (대승은 즉시 성사)', null, 'dip_' + k);
         }
       };
     });
@@ -6077,6 +6329,8 @@
         if (k === 'ally' && row.ally) { toast(row.f.name + '과는 이미 동맹 중이다.'); return; }
         if (k === 'break' && !row.ally) { toast(row.f.name + '과는 동맹이 아니다.', 'warn'); return; }
         if (k === 'declare' && row.ally) { toast('동맹국에는 선전포고할 수 없다 — 먼저 동맹을 파기하라.', 'warn'); return; }
+        if (k === 'truce' && row.ally) { toast('동맹국과는 정전을 맺을 필요가 없다.'); return; }
+        if (k === 'truce' && row.truce) { toast(row.f.name + '과(와) 이미 정전 중이다. (' + row.truce + '개월 남음)'); return; }
         closeModal();
         if (k === 'gift' || k === 'aid') { diplomaPick(k, fid, k === 'gift' ? DIP_GIFTS : DIP_AIDS, k); return; }
         if (k === 'joint') { diplomaJoint(fid, k); return; }
@@ -6085,6 +6339,19 @@
             var r = SG3Engine.perform(st, 'ally', { city: selCity, officer: name, faction: fid });
             dipAfter(r, k);
           }, 'ally', esc(row.f.name) + '에 사신을 보낸다 — 호감도 ' + row.v + ' · 사신의 <b>매력</b>이 높을수록 잘 맺어진다.', null, 'dip_ally');
+          return;
+        }
+        /* 84차 — 정전·항복 권고: 사신(매력·정치)을 골라 청한다 */
+        if (k === 'truce' || k === 'surrender') {
+          var surrBlock = (k === 'surrender' && row.surr && !row.surr.ok) ? row.surr.msg : '';
+          pickOfficer('사신으로 보낼 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
+            var r = SG3Engine.perform(st, k, { city: selCity, officer: name, faction: fid });
+            dipAfter(r, k);
+          }, k === 'truce' ? 'ally' : 'comm',
+            k === 'truce'
+              ? esc(row.f.name) + '에 정전을 청한다 — 호감도 ' + row.v + ' · 사신의 <b>매력</b>과 설전이 성패를 가른다. (금 ' + SG3Engine.COSTS.GOLD_TRUCE + ')'
+              : esc(row.f.name) + '에 항복을 권한다 — ' + (surrBlock ? '<b style="color:#e0a090">' + esc(surrBlock) + '</b>' : '국력 ' + fmt(row.surr ? row.surr.myPow : 0) + ' vs ' + fmt(row.surr ? row.surr.thPow : 0) + ' · 사신의 <b>매력·정치</b>가 성패를 가른다.'),
+            null, 'dip_' + k);
           return;
         }
         var r = SG3Engine.perform(st, k, { city: selCity, officer: null, faction: fid });
@@ -6772,11 +7039,13 @@
           var onw = u.side === 'def' && c.t === 'w';      // 성벽 위 수비 — 피해 38% 경감
           var onwAtk = u.side === 'atk' && c.t === 'w';   // 80차 — 등성으로 올라선 공격군
           var climbing = !!u.climb;                       // 80차 — 등반 중
+          var shipU = !!(SG3Battle.onShip && SG3Battle.onShip(b, u));   // 84차 — 전선(배) 탄 부대
           var tpDef = SG3Battle.TYPE[u.type] || { icon: '🛡️', label: '보병' };
           uhtml = '<div class="u ' + u.side + ' ty-' + tk + (onw ? ' onwall' : '') + (onwAtk ? ' onwallatk' : '') +
-            (climbing ? ' climbing' : '') + (bsel && bsel.id === u.id ? ' sel' : '') + '">' +
+            (climbing ? ' climbing' : '') + (shipU ? ' onship' : '') + (bsel && bsel.id === u.id ? ' sel' : '') + '">' +
             (onw ? '<i class="wallb" title="성벽 위 — 받는 피해 -38%">🛡️</i>' : '') +
             (onwAtk ? '<i class="wallb atkwallb" title="성벽 위 공격군 — 성안으로 내려와 공격할 수 있다">🪜</i>' : '') +
+            (shipU ? '<i class="shipb" title="🚢 전선 — 수상에서 기동 +' + SG3Battle.SHIP_MP_BONUS + ' · 공격 +' + Math.round(SG3Battle.SHIP_ATK * 100 - 100) + '% · 방어 +' + Math.round(SG3Battle.SHIP_DEF * 100 - 100) + '%">🚢</i>' : '') +
             (synU.on ? '<i class="synb" title="인연 시너지 — ' + esc(synU.bondName + ' (' + synU.partners.join('·') + ')') + '">✨</i>' : '') +
             /* 병종 아이콘 + 짧은 라벨 — 보병 🛡 · 기마 🐎 · 노궁 🏹 · 강노 🎯 (51차) */
             '<span class="tbadge" title="' + esc(u.type + ' 부대') + '">' + tpDef.icon + '<i>' + esc(tpDef.label || u.type) + '</i></span>' +
@@ -6789,6 +7058,7 @@
           if (ti) tip = u.name + ' · ' + u.type + ' · 지형 ' + ti.n +
             (onw ? ' · 🛡️ 성벽 위 (받는 피해 -38%)' : '') +
             (onwAtk ? ' · 🪜 성벽 위 공격군 — 성안으로 내려와 싸운다' : '') +
+            (shipU ? ' · 🚢 전선 (수상 — 기동 +' + SG3Battle.SHIP_MP_BONUS + ' · 공격 +' + Math.round(SG3Battle.SHIP_ATK * 100 - 100) + '% · 방어 +' + Math.round(SG3Battle.SHIP_DEF * 100 - 100) + '%)' : '') +
             (climbing ? ' · 🪜 등반 ' + u.climb.stage + '/' + u.climb.total + ' (3합 소요 · 등반 중 행동 불가)' : '') +
             (synU.on ? ' · ✨ 인연 ' + synU.bondName + ' (' + synU.partners.join('·') + ') 공격 +' + Math.round(synU.atk * 100) + '% · 방어 +' + Math.round(synU.def * 100) + '%' : '') +
             (u.treasures && u.treasures.length ? ' · 💎 ' + u.treasures.join('·') : '');
@@ -7404,6 +7674,11 @@
     }
     /* 성벽 위에 서 있으면 높은 곳에서 막는다는 것을 함께 보여 준다 */
     var wline = SG3Battle.wallText && SG3Battle.wallText(b, bsel) ? ' · ' + SG3Battle.wallText(b, bsel) : '';
+    /* 84차 — 수전: 배(전선)를 탄 부대 표시 */
+    if (SG3Battle.onShip && SG3Battle.onShip(b, bsel)) {
+      wline += ' · <span style="color:#9fd8ff">🚢 전선 — 기동 +' + SG3Battle.SHIP_MP_BONUS + ' · 공격 +' + Math.round(SG3Battle.SHIP_ATK * 100 - 100) +
+        '% · 방어 +' + Math.round(SG3Battle.SHIP_DEF * 100 - 100) + '%' + (bsel.trait === '수군' ? ' · 수군 특기' : '') + '</span>';
+    }
     if (bsel.climb) wline += ' · <span style="color:#ffcf72">🪜 등반 ' + bsel.climb.stage + '/' + bsel.climb.total + ' — 3합 소요 · 등반 중에는 행동할 수 없다</span>';
     else if (SG3Battle.onWallTile && SG3Battle.onWallTile(b, bsel)) wline += ' · <span style="color:#ffcf72">🪜 성벽 위 — 성안으로 내려와 공격할 수 있다</span>';
     el.innerHTML = '<div class="birow">' + por(bsel.officer || bsel.name, 'xs') + '<div class="bitx">' +
@@ -8092,6 +8367,7 @@
     animating = false;
     bgmTheme('map');
     if (st) st.liveBattle = false;     /* 80차 — 전장 화면이 닫혔다 */
+    if (typeof renderAdvisorGuide === 'function') renderAdvisorGuide();   /* 84차 — 전장 카드 내리기 */
     var wasAI = fromAIQueue;
     fromAIQueue = false;
     renderAll();
@@ -8185,6 +8461,7 @@
     var fromTotal = Math.round(st.cities[pb.from].troops || 0);
     var h = '<div class="artbar chargebar">' + SG3Portrait.art('charge') + '</div>' +
       '<div class="battlecall">' + battleCallLine('def', pb.attacker, defFid, pb.to) + '</div>' +
+      advBattleNoteHtml() +
       '<div style="text-align:center;padding:0 0 8px"><div style="font-family:var(--f-title);font-size:21px;color:#ffb9a0">' + esc(atkName) + '군의 공격!</div>' +
       '<div class="sub">' + esc(pb.from) + ' → <b style="color:#f0d48a">' + esc(pb.to) + '</b> · ' + esc(defName) + '군 수비</div></div>' +
       '<div class="stats">' + stat('적 병력', fmt(atkForce)) + stat('출발 성 병력', fmt(fromTotal)) +
@@ -8464,6 +8741,7 @@
     monthBefore = factionGF();       /* 71차 — 달 넘김 수입(금·쌀) 비교 기준 */
     var r = SG3Engine.endTurn(st);
     if (!r.ok) { toast(r.msg); return; }
+    advTrigger('turn');   /* 84차 — 군사의 조언: 달 넘김 단계 */
     if (r.battles && r.battles.length) {
       pendingQueue = r.battles.slice();
       var first = pendingQueue.shift();
@@ -8506,14 +8784,8 @@
     renderLegend();
     saveGame(true);
     monthFeedback();                 /* 71차 — 달 넘김: 날짜 배지 강조 · 월초 수입 배너/효과음 */
-    /* 68차 — 작위 승격·헌제 옹립 알림을 먼저 띄운다 */
-    if (showPending68(function () {
-      if (showPendingEvents(afterTurnTail)) return;
-      afterTurnTail();
-    })) return;
-    /* 달이 바뀌며 일어난 역사 이벤트가 있으면 먼저 들려준다 */
-    if (showPendingEvents(afterTurnTail)) return;
-    afterTurnTail();
+    /* 84차 — 병사·승계 → 태수 반란 → 작위·헌제 → 역사 이벤트 순으로 알림 창을 띄운다 */
+    afterTurnChain();
   }
 
   function afterTurnTail() {
@@ -8818,10 +9090,10 @@
     if (!st) return;
     /* 77차 — 같이하기(멀티플레이): 로컬 슬롯 대신 방 동기화(mp.js) — 방장은 방 저장+전체 동기화, 게스트는 차이를 방장에게 */
     if (st.mp && st.mp.on && window.SG3MP) { if (SG3MP.onSaveGame) SG3MP.onSaveGame(); return; }
-    var slot = activeSlot || 1;
-    var ok = SG3Engine.save(st, slot);
+    /* 84차 — ⑧ 자동저장은 오직 [🔄 자동저장] 전용 칸에만 — 수동 슬롯 1~5는 건드리지 않는다 */
+    var ok = SG3Engine.autosave(st);
     saveResume();
-    if (!silent && ok) toast('슬롯 ' + slot + '에 저장했다.');
+    if (!silent && ok) toast('자동 저장했다.');
     if (!ok && !silent) toast('저장 실패');
   }
 
@@ -8856,7 +9128,7 @@
     if (isModalOpen()) closeModal();
     bgmTheme('title');
     renderStart();
-    toast('저장하고 첫 화면으로 나왔다.');
+    toast('자동 저장하고 첫 화면으로 나왔다.');
   }
   /* 65차 — 멸망(패배) 모달의 [새 게임] — 판을 접고 시나리오 선택(새로하기 1단계)으로 돌아간다.
      이탈 복구 기록(samgukji3_resume)도 지워, 시작하지 않고 닫아도 옛 판이 자동 복구되지 않게 한다. */
@@ -8879,9 +9151,9 @@
   function askExit() {
     if (!st) { exitToStart(); return; }
     if (battle && !battle.over) {
-      openModal('종료', '<div class="sub">전투 중입니다. 지금까지의 진행을 저장하고 첫 화면으로 나갈까요?<br>나가면 이 전투는 이어서 할 수 없고, 출진 전 상태로 돌아갑니다.</div>', [
+      openModal('종료', '<div class="sub"><b>🏠 처음 화면으로</b> — 전투 중입니다. 지금까지의 진행을 자동 저장하고 타이틀·시나리오 선택 화면으로 나갈까요?<br>나가면 이 전투는 이어서 할 수 없고, 출진 전 상태로 돌아갑니다.</div>', [
         { label: '계속 싸운다' },
-        { label: '저장하고 종료', cls: 'danger', onClick: function () { exitToStart(); } }
+        { label: '🏠 처음 화면으로 저장하고 종료', cls: 'danger', onClick: function () { exitToStart(); } }
       ], true);
       return;
     }
@@ -8890,16 +9162,20 @@
 
   function showMenu() {
     var h = '';
-    h += '<button class="row" style="width:100%;text-align:left" data-m="save"><div class="grow"><div class="nm">저장하기</div><div class="sub">슬롯 1~5 중 골라 저장 — 지금은 슬롯 ' + activeSlot + '에 자동 저장</div></div></button>';
-    h += '<button class="row" style="width:100%;text-align:left" data-m="load"><div class="grow"><div class="nm">불러오기</div><div class="sub">슬롯 1~5 중에서 고른다</div></div></button>';
+    /* 84차 — ⑨ 처음 화면으로: 메뉴 맨 위에 한눈에 보이게 */
+    h += '<button class="row" style="width:100%;text-align:left" data-m="home" id="menu-home"><div class="grow"><div class="nm" style="color:#f0d48a">🏠 처음 화면으로 (다른 시나리오)</div><div class="sub">자동 저장하고 타이틀·시나리오 선택 화면으로 나간다</div></div></button>';
+    h += '<button class="row" style="width:100%;text-align:left" data-m="save"><div class="grow"><div class="nm">저장하기</div><div class="sub">수동 슬롯 1~5 중 골라 저장 — 매달 자동 저장은 🔄 자동저장 칸에 따로</div></div></button>';
+    h += '<button class="row" style="width:100%;text-align:left" data-m="load"><div class="grow"><div class="nm">불러오기</div><div class="sub">🔄 자동저장 · 수동 슬롯 1~5 중에서 고른다</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="officers"><div class="grow"><div class="nm">아군 장수 목록</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="faction"><div class="grow"><div class="nm">세력 정보 — 작위 · 헌제 · 관직</div><div class="sub">' + esc(SG3Engine.factionTitle(st, st.playerFaction).n) + (SG3Engine.emperorInfo(st).isPlayer ? ' · 👑 헌제 옹립' : '') + '</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="log"><div class="grow"><div class="nm">기록</div><div class="sub">최근 사건</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="hist"><div class="grow"><div class="nm">역사 이벤트</div><div class="sub">' + esc((SG3Engine.HISTORY_EVENTS || []).map(function (e) { return e.name; }).join(' · ')) + ' — 겪은 이야기 다시 보기</div></div></button>';
     /* 83차 H2 — 설정: 이번 달 행동이 남았을 때 「다음 달로」 확인 창 켜기/끄기 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="turnconfirm"><div class="grow"><div class="nm">다음 달 확인 창 — ' + (turnConfirmOn ? '켜짐' : '꺼짐') + '</div><div class="sub">행동 가능한 장수가 남으면 “이번 달 행동 N개가 남아 있습니다. 다음 달로 넘어갈까요?” 창을 띄운다</div></div></button>';
+    /* 84차 — 설정: 장수 수명(자연사) 켜기/끄기 + 군사의 조언 다시 보기 */
+    h += '<button class="row" style="width:100%;text-align:left" data-m="lifespan"><div class="grow"><div class="nm">장수 수명(자연사) — ' + (st && st.lifespan === false ? '꺼짐' : '켜짐') + '</div><div class="sub">장수도 나이를 먹어 60~80세 전후로 병사한다 (군주는 후계자가 승계 · 설정에서 끌 수 있다)</div></div></button>';
+    h += '<button class="row" style="width:100%;text-align:left" data-m="advguide"><div class="grow"><div class="nm">🧭 군사의 조언 다시 보기</div><div class="sub">첫 플레이 안내를 처음부터 다시 보여 준다</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="help"><div class="grow"><div class="nm">도움말 · 규칙</div></div></button>';
-    h += '<button class="row" style="width:100%;text-align:left" data-m="exit"><div class="grow"><div class="nm">저장하고 종료</div><div class="sub">첫 화면으로 나간다 — 이어하려면 불러오기</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="new"><div class="grow"><div class="nm" style="color:#e0a090">처음부터 (새 게임)</div></div></button>';
     openModal('메뉴', h, [{ label: '닫기' }]);
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-m]'), function (b) {
@@ -8913,8 +9189,14 @@
         if (m === 'log') showLog();
         if (m === 'hist') openHistoryList();
         if (m === 'turnconfirm') { setTurnConfirm(!turnConfirmOn); toast('다음 달 확인 창 — ' + (turnConfirmOn ? '켜짐' : '꺼짐')); showMenu(); return; }
+        if (m === 'lifespan') {
+          var nowOn = SG3Engine.setLifespan(st, !(st && st.lifespan !== false));
+          toast('장수 수명(자연사) — ' + (nowOn ? '켜짐' : '꺼짐') + (nowOn ? '' : ' (이제 장수는 수명으로 죽지 않는다)'));
+          showMenu(); return;
+        }
+        if (m === 'advguide') { advisorGuideReset(); toast('군사의 조언을 처음부터 다시 보여 준다.'); return; }
         if (m === 'help') showHelp();
-        if (m === 'exit') { askExit(); }
+        if (m === 'home' || m === 'exit') { askExit(); }
         if (m === 'new') {
           openModal('새 게임', '<div class="sub">저장된 진행을 두고 처음부터 시작합니까?</div>', [
             { label: '취소' },
@@ -9108,6 +9390,11 @@
       if (b.instant) return '동맹 성공률이 <b>100% — 즉시 성사</b>로 오른다 (' + ol + ')';
       return '동맹 성공률 <b>' + (b.chance >= 0 ? '+' : '') + b.chance + '%</b> (' + ol + ')';
     }
+    if (kind === 'truce' || kind === 'surrender') {
+      var kn = kind === 'truce' ? '정전' : '항복 권고';
+      if (b.instant) return kn + ' 성공률이 <b>100% — 즉시 성사</b>로 오른다 (' + ol + ')';
+      return kn + ' 성공률 <b>' + (b.chance >= 0 ? '+' : '') + b.chance + '%</b> (' + ol + ')';
+    }
     return '선물 호감도 <b>+' + b.relation + '</b> 추가 (' + ol + ')';
   }
 
@@ -9151,7 +9438,7 @@
       h += '<div class="dbresult"><div class="g">' + esc(resLab) + '</div>' +
         '<div class="sub">점수 ' + ds.myScore + ' : ' + ds.foeScore + ' (' + gapTxt + ')</div>' +
         '<div class="bonus">' + debateBonusText(o.kind, ds) + '</div></div>';
-      var actLabel = o.kind === 'hire' ? '등용 시도' : (o.kind === 'ally' ? '동맹 시도' : '선물 보내기');
+      var actLabel = o.kind === 'hire' ? '등용 시도' : (o.kind === 'ally' ? '동맹 시도' : (o.kind === 'truce' ? '정전 청하기' : (o.kind === 'surrender' ? '항복 권고' : '선물 보내기')));
       openModal('💬 설전 결과 — ' + outTxt, h, [
         { label: actLabel, cls: 'primary', close: false, onClick: doDebateAction },
         { label: '닫기', close: false, onClick: function () { closeModal(); debate = null; } }
@@ -9183,6 +9470,12 @@
       toast(r2.msg, r2.ok ? null : 'warn');
       afterAction(r2);
       if (r2.ok) dipTargetPick('ally');
+    } else if (o.kind === 'truce' || o.kind === 'surrender') {
+      /* 84차 — 정전·항복 권고 설전 결과로 청하기 */
+      var r4 = SG3Engine.perform(st, o.kind, { city: baseCity, officer: o.envoy, faction: o.fid, debate: dparam });
+      toast(r4.msg, r4.ok ? null : 'warn');
+      afterAction(r4);
+      if (r4.ok) { if (o.backK) dipTargetPick(o.backK); else dipTargetPick(o.kind); }
     } else if (o.kind === 'gift') {
       var g = o.gift;
       var r3 = SG3Engine.perform(st, 'gift', { city: baseCity, officer: o.envoy, faction: o.fid, kind: g.kind, amount: g.amount, debate: dparam });
@@ -9193,7 +9486,106 @@
     }
   }
 
-  /* ---------- 68차 — 승격 · 헌제 옹립 알림 모달 (한 번에 하나씩 차례로) ---------- */
+  /* 84차 — 장수 병사·승계 알림 창 (한 번에 하나씩 차례로) */
+  var pendDeathAfter = null;
+  function showPendingDeaths(after) {
+    if (!st || !st.pendingDeaths || !st.pendingDeaths.length) return false;
+    pendDeathAfter = typeof after === 'function' ? after : null;
+    nextPendingDeath();
+    return true;
+  }
+  function nextPendingDeath() {
+    if (!st || !st.pendingDeaths || !st.pendingDeaths.length) {
+      var cb = pendDeathAfter; pendDeathAfter = null;
+      if (cb) cb();
+      return;
+    }
+    var d = SG3Engine.popPendingDeath(st);
+    if (!d) { nextPendingDeath(); return; }
+    var h = '<div class="deathcard" style="text-align:center;padding:6px 4px">' +
+      '<div class="porimg lg" style="margin:0 auto 8px;width:110px;height:110px;border:2px solid #8a8f9a;border-radius:10px;overflow:hidden;filter:grayscale(.35)">' + por(d.name, 'lg') + '</div>' +
+      '<div style="font-family:var(--f-title);font-size:22px;color:#d8d0bc">' + esc(d.name) + '</div>' +
+      '<div class="sub" style="margin-top:4px;font-size:11.5px;line-height:1.7">' +
+        (d.factionName ? esc(d.factionName) + '군 · ' : '') + '향년 ' + esc(String(d.age == null ? '' : d.age)) + '세 — 병으로 세상을 떠났다.' +
+      '</div>';
+    if (d.collapsed) {
+      h += '<div style="margin-top:8px;color:#e0a090;font-family:var(--f-title);font-size:13px;line-height:1.5">☠ ' + esc(d.collapsedName || d.factionName) +
+        ' — 뒤를 이을 자가 없어 세력이 흩어졌다.</div>';
+    } else if (d.heir) {
+      h += '<div style="margin-top:8px;color:#f0d48a;font-family:var(--f-title);font-size:13px;line-height:1.5">⚑ 후계자 ' + esc(d.heir) +
+        '이(가) 뒤를 이어 군주에 오르다' + (d.heirKin ? ' (혈연·인연)' : ' (공적·충성)') + '</div>';
+    }
+    h += '<div class="sub" style="margin-top:8px;font-size:10px;color:#8d8676">기록과 세력 연대기에 남았다.</div></div>';
+    var more = st.pendingDeaths.length;
+    openModal('☠ 장수 병사 — ' + d.name, h, [
+      { label: more ? '다음 ▸' : '계속', cls: 'primary', close: false, onClick: function () { closeModal(); nextPendingDeath(); } }
+    ], true, function () { nextPendingDeath(); });
+  }
+  /* 84차 — 태수 독립·배반 알림 창 */
+  var pendRebAfter = null;
+  function showPendingRebellions(after) {
+    if (!st || !st.pendingRebellions || !st.pendingRebellions.length) return false;
+    pendRebAfter = typeof after === 'function' ? after : null;
+    nextPendingRebellion();
+    return true;
+  }
+  function nextPendingRebellion() {
+    if (!st || !st.pendingRebellions || !st.pendingRebellions.length) {
+      var cb = pendRebAfter; pendRebAfter = null;
+      if (cb) cb();
+      return;
+    }
+    var ev = SG3Engine.popPendingRebellion(st);
+    if (!ev) { nextPendingRebellion(); return; }
+    var isDefect = ev.type === 'defect';
+    var title = isDefect ? '🏳 태수 배반 — ' + ev.city : '🚩 태수 독립 — ' + ev.city;
+    var h = '<div style="text-align:center;padding:4px 0">' +
+      '<div class="porimg lg" style="margin:0 auto 8px;width:104px;height:104px;border:2px solid #c9805a;border-radius:10px;overflow:hidden">' + por(ev.governor, 'lg') + '</div>' +
+      '<div style="font-family:var(--f-title);font-size:19px;color:#ffd0a6">' + esc(ev.governor) + '</div>' +
+      '<div class="sub" style="margin-top:4px;font-size:11px;color:#cbbd9a">' + esc(ev.fromName) + '군 · ' + esc(ev.city) + ' 태수 · 충성 ' + esc(String(ev.loyalty)) + '</div>' +
+      '<div style="margin-top:8px;font-size:12px;line-height:1.7;color:#e2d7bd">' +
+        (isDefect
+          ? esc(ev.city) + '의 태수 <b>' + esc(ev.governor) + '</b>이(가) 성을 들고 <b>' + esc(ev.toName) + '</b>군에 바치고 배반했다!'
+          : esc(ev.city) + '의 태수 <b>' + esc(ev.governor) + '</b>이(가) 독립하여 <b>' + esc(ev.toName) + '</b>을(를) 세웠다! (성 1개 · 병력 ' + fmt(ev.troops || 0) + '명)') +
+      '</div>' +
+      '<div class="sub" style="margin-top:8px;font-size:10.5px;color:#9a917d;line-height:1.6">' +
+        (ev.fromFid === (st && st.playerFaction)
+          ? '충성이 45 이하로 떨어진 태수는 달마다 등을 돌릴 수 있다 — 인사 → 포상으로 충성을 달래고, 불온한 기운 경고를 확인하라.'
+          : '천하의 소식 — 한 성의 주인이 바뀌었다.') +
+      '</div></div>';
+    var more = st.pendingRebellions.length;
+    openModal(title, h, [
+      { label: more ? '다음 ▸' : '계속', cls: 'primary', close: false, onClick: function () { closeModal(); nextPendingRebellion(); } }
+    ], true, function () { nextPendingRebellion(); });
+  }
+  function afterTurnChain() {
+    if (showPendingDeaths(function () {
+      if (showPendingRebellions(function () { afterTurnChainC(); })) return;
+      afterTurnChainC();
+    })) return;
+    afterTurnChainB();
+  }
+  function afterTurnChainB() {
+    if (showPendingRebellions(function () { afterTurnChainC(); })) return;
+    afterTurnChainC();
+  }
+  function afterTurnChainC() {
+    if (showPending68(function () {
+      if (showPendingEvents(afterTurnTail)) return;
+      afterTurnTail();
+    })) return;
+    if (showPendingEvents(afterTurnTail)) return;
+    afterTurnTail();
+  }
+  function afterLoadChain() {
+    if (showPendingDeaths(function () {
+      if (showPendingRebellions(function () { showPendingEvents(); })) return;
+      showPendingEvents();
+    })) return;
+    if (showPendingRebellions(function () { showPendingEvents(); })) return;
+    showPendingEvents();
+  }
+  /* 84차 — 승격 · 헌제 옹립 알림 모달 (한 번에 하나씩 차례로) */
   var pend68Queue = [];
   var pend68After = null;
   function showPending68(after) {
@@ -9243,7 +9635,8 @@
   }
 
   function showHelp() {
-    var h = '<div style="font-size:12.5px;line-height:1.75;color:#d5cbb2">' +
+    var h = '<div style="margin-bottom:8px"><button class="btn mini gold" id="help-adv">🧭 군사의 조언 처음부터 다시 보기</button></div>' +
+      '<div style="font-size:12.5px;line-height:1.75;color:#d5cbb2">' +
       '<b style="color:#f0d48a">기본 진행</b><br>' +
       '· 매달 명령을 써서 내정·인사·계략을 하고 <b>다음 달</b>로 넘긴다.<br>' +
       '· 명령은 <b>내정·군사·인사·이동·외교·모략·상인·정보</b> 8개로 나뉜다. 가로 화면과 세로 화면의 메뉴가 같다. 가로 화면에서는 상태창을 누르면 도시 정보가 크게 열린다.<br>' +
@@ -9334,6 +9727,7 @@
       '· <b>원군</b> — 전투당 1회, 인접 아군·동맹 성에 청해 2~3합 뒤 지원 부대 1~2부대를 전장 외곽에 합류시킨다(끝나면 제 성으로 복귀).<br>' +
       '· <b>습격</b> — 적 군량고(성 안 병량고)나 보급 진영(아군 진영 뒤)에 붙어 불을 지르면 적 군량 -60% · 적 전 부대 사기 -40. 적 부대가 그 칸에 올라서도 습격된다(1회).<br>' +
       '· <b>돌격</b>은 맞닿은 적에게 부딪치는 고위험·고화력 명령 — 피해가 일반 공격의 <b>1.4~1.5배</b>이지만 <b>반동</b>으로 아군도 크게 다친다. 공격·돌격이 닿으면 그 칸에 <b>두 자루의 검이 엇갈리며</b> 좌우로 흔들린다.<br>' +
+      '· <b>전장 명령</b>은 세 갈래로 나뉜다 — <b>⚔️ 전투·공성</b>(공격·돌격·일제공격·일기토·성문·등성) / <b>🔥 계략·지형</b>(화계·불화살·혼란·낙석·수계·습격) / <b>🚩 책략·지원</b>(회유·반란·독려·군자금·원군).<br>' +
       '· 성벽은 활을 막는다. 기마는 성벽을 넘지 못한다.<br>' +
       '· 사기가 0이 되거나 부대가 전멸하면 궤주한다.<br>' +
       '· 천하를 통일하면 <b>엔딩 크레딧</b>이 올라간다 — 통일 군주·세력·소요 기간·대표 명장·전과를 한자리에 남긴다.<br><br>' +
@@ -9351,6 +9745,24 @@
       '· 전장에서 같은 편의 <b>인연 장수</b>(도원결의·오호대장군·조씨 형제·강동의 쌍벽 등)가 인접하면 <b>공격·방어 시너지</b>가 발동하고 사기가 오른다. 인연 동료가 같은 적을 함께 칠 자리면 <b>협공</b> 보너스가 더해진다.<br>' +
       '· 적군의 <b>원수</b>(관우↔안량·문추·화웅, 장비↔여포, 주유↔제갈량 등)와 맞닿으면 전용 도발 대사가 터지고 사기(+8/−6)가 흔들리며, 원수끼리의 일기토는 양쪽 무력에 +6이 붙는다.<br>' +
       '· 장수 정보창의 <b>인연 · 원수</b>에서 그 장수의 관계를 확인할 수 있다.<br><br>' +
+      '<b style="color:#f0d48a">장수 수명 · 세대교체 (84차)</b><br>' +
+      '· 장수는 나이를 먹어 수명(기본 60~80세 · 명장은 +4년)에 이르면 병사한다. 사망 1~2개월 전 <b>건강이 나빠졌다</b>는 예고가 뜨고, 사망하면 알림 창·기록·세력 연대기에 남는다.<br>' +
+      '· <b>군주가 죽으면</b> 혈연·인연(가문·친족·의형제·부부) → 같은 가문 → 공적·충성 높은 장수 순으로 <b>후계자</b>가 뒤를 잇는다. 후계자도 남은 장수도 없으면 세력이 흩어진다.<br>' +
+      '· 새해 1월 15세가 된 인재가 연고 성에 재야로 나타나니, 오래 싸우면 장수들도 세대가 바뀐다.<br>' +
+      '· 메뉴 → <b>장수 수명(자연사) — 켜짐/꺼짐</b>으로 이 규칙을 끌 수 있다(기본 켜짐).<br><br>' +
+      '<b style="color:#f0d48a">외교 확장 — 정전 · 항복 권고 (84차)</b><br>' +
+      '· <b>정전 청하기</b> — 금 ' + SG3Engine.COSTS.GOLD_TRUCE + '·사신. 성사하면 <b>' + SG3Engine.COSTS.TRUCE_MONTHS + '개월간</b> 서로 치지 않는다. 정전 중에는 상대 AI가 우리 성을 공격하지 않고, 깨고 치면 호감도 −35. 사신 매력·호감도·설전💬으로 성사한다.<br>' +
+      '· <b>항복 권고</b> — 국경을 맞대고 국력이 상대의 <b>' + SG3Engine.COSTS.SURRENDER_RATIO + '배</b>(1성·고립 세력은 3배) 이상일 때 청할 수 있다. 성사하면 그 세력의 성·장수를 통째로 흡수한다. 사신 매력·정치·설전💬이 성패를 가른다.<br><br>' +
+      '<b style="color:#f0d48a">의리 · 원수 — 포로 등용 (84차)</b><br>' +
+      '· <b>의리</b> — 의형제·친족·부부·형제·자매로 맺어진 동료(도원결의의 관우·장비 ↔ 유비 등)가 다른 세력에서 살아 있는 한, 그 적에게 잡혀도 <b>등용을 거부</b>한다.<br>' +
+      '· <b>원수</b> — 원수(마초↔조조, 관우↔황충 등)가 있는 세력에는 항복하지 않는다. 거부 사유와 대사가 포로 창에 그대로 보인다.<br>' +
+      '· 같은 휘하에 인연 동료가 있으면 등용·합류 시 <b>충성 +10</b>(매달 +1, 최대 95), 원수가 함께 있으면 −15·매달 −2.<br><br>' +
+      '<b style="color:#f0d48a">수전 — 배(전선) (84차)</b><br>' +
+      '· 강·수상 타일에서 부대는 <b>🚢 배</b>를 탄다(수지 ' + SG3Battle.SHIP_MIN_WATER + '↑ 또는 수군 특기). 배 위에서는 <b>기동 +' + SG3Battle.SHIP_MP_BONUS + ' · 공격 +' + Math.round(SG3Battle.SHIP_ATK * 100 - 100) + '% · 방어 +' + Math.round(SG3Battle.SHIP_DEF * 100 - 100) + '%</b>이고 수지가 높을수록 더 강하다.<br>' +
+      '· 배를 탄 적에게는 <b>불화살·화계·수계가 +25%</b> 피해(불화살은 배에 불이 붙어 사기 추가 하락). 배 없는 근접 부대의 공격·돌격은 약해진다.<br><br>' +
+      '<b style="color:#f0d48a">내부 반란 — 태수 독립·배반 (84차)</b><br>' +
+      '· 본거지가 아닌 성의 태수 충성이 <b>' + SG3Engine.GOV_REBEL_LOYAL + ' 이하</b>면 달마다 확률적으로 <b>독립</b>해 새 세력을 세우거나 인접 적 세력에 성을 바치고 <b>배반</b>한다.<br>' +
+      '· 충성 ' + SG3Engine.GOV_WARN_LOYAL + ' 이하부터 패널에 <b>불온한 기운</b> 경고가 뜨고, 인사 → 포상·보물 수여로 충성을 올려 막을 수 있다.<br><br>' +
       '<b style="color:#f0d48a">설전 3합 (68차)</b><br>' +
       '· <b>등용</b>(설득) 모달의 <b>💬 설전 도전</b>, 외교의 <b>동맹·친선</b> 대상·금액 고르기 옆 <b>💬 설전</b>으로 들어간다. 3합 동안 <b>대의(大義) · 이해(利害) · 위압(威壓)</b> 중 하나를 고른다 — 대의 > 위압 > 이해 > 대의 상성.<br>' +
       '· 매 합 점수에 지력·매력 차이(±6)가 더해지고 3합 합산으로 승패를 가른다. 이기면 등용·동맹 성공률이 크게 오르고(설득 +' + SG3Engine.DEBATE_BONUS.hire.win + '% · 동맹 +' + SG3Engine.DEBATE_BONUS.ally.win + '%), 점수 차 18점 이상의 대승은 <b>즉시 성사</b>된다. 친선은 승리 시 호감도가 더 오른다. 결과는 설전 대승·승리·무승부·패배·대패로 보여 준다.<br><br>' +
@@ -9361,6 +9773,8 @@
       '· 오른쪽 위 🔊 버튼으로 배경음악을 켜고 끈다. 시작·지도·전투·일기토·승리·민란에 따라 곡이 저절로 바뀐다.<br>' +
       '· 진행은 명령을 내릴 때마다 자동 저장된다.</div>';
     openModal('도움말', h, [{ label: '닫기' }]);
+    var hab = $('help-adv');
+    if (hab) hab.onclick = function () { closeModal(); advisorGuideReset(); toast('군사의 조언을 처음부터 다시 보여 준다 — 지도 위 카드를 보시오.'); };
   }
 
   /* ---------- 스크롤 (회전 모드 공용) ----------
@@ -9747,6 +10161,18 @@
       key: GUIDE_KEY,
       next: showGuideNext,
       hide: hideGuideToast
+    },
+    /* 84차 — 군사의 조언 (첫 플레이 안내) 테스트·디버깅용 */
+    advisorGuide: {
+      state: function () { var d = advLoad(); return { step: d.step, done: d.done, battle: d.battle, hidden: d.hidden }; },
+      steps: ADV_STEPS,
+      render: renderAdvisorGuide,
+      trigger: advTrigger,
+      reset: advisorGuideReset,
+      hide: hideAdvisorGuide,
+      visible: function () { var el = $('advguide'); return !!(el && !el.classList.contains('hidden')); },
+      pendingDeaths: showPendingDeaths,
+      pendingRebellions: showPendingRebellions
     },
     fmtPop: function (n) { return fmtPop(n); },
     help: function () { showHelp(); },

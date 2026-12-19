@@ -232,7 +232,7 @@ var SG3Battle = (function () {
     f: { n: '숲', move: 2, def: 1.20, fire: true, note: '화계에 취약 · 기마 힘을 못 쓴다' },
     h: { n: '구릉', move: 2, def: 1.30, fire: false, note: '높은 땅 · 지키는 쪽이 유리' },
     m: { n: '늪', move: 3, def: 0.86, fire: false, note: '발이 빠진다 · 방어 불리 · 불놓기 불가' },
-    r: { n: '강', move: 1, def: 1.00, fire: false, note: '수군(수지 80↑)만 건넌다' },
+    r: { n: '강', move: 1, def: 1.00, fire: false, note: '🚢 배를 타고 건넌다 (수지 70↑ 또는 수군) — 수상에서 기동 +1 · 공방 보정' },
     w: { n: '성벽', move: 1, def: 1.00, fire: false, note: '수비군만 오른다 · 높은 곳에서 성을 지킨다 (피해 -38%)' },
     g: { n: '성문', move: 1, def: 1.00, fire: false, note: '부수기 전에는 지나갈 수 없다' },
     s: { n: '병량고', move: 1, def: 1.35, fire: false, note: '수비군 군량고 — 공격군이 습격하면 수비군 군량·사기가 급락한다' },
@@ -746,11 +746,12 @@ var SG3Battle = (function () {
   }
 
   /* ---------- 이동 ---------- */
-  function mpOf(u) {
+  function mpOf(u, b) {
     var base = TYPE[u.type].mp;
     if (u.trait === '기병' && u.type === '기마') base += 1;
     if (u.trait === '신속') base += 1;
     base += (u.moveBonus || 0);        // 적토마 — 기동 보정
+    if (b && onShip(b, u)) base += SHIP_MP_BONUS;   // 84차 — 전선을 탄 부대는 기동 +1
     return base;
   }
   function costOf(b, u, x, y) {
@@ -759,14 +760,15 @@ var SG3Battle = (function () {
     /* 성벽 — 수비군만 올라 수비한다. 공격군은 성문을 부수거나 성문 통로로만 들어간다 */
     if (c.t === 'w') return u.side === 'def' ? 1 : 999;
     if (c.t === 'g') return c.gateHp > 0 ? 999 : 1;
-    if (c.t === 'r') return (u.trait === '수군' || (u.water || 0) >= 80) ? 1 : 999;
+    /* 84차 — 강·수상 타일: 배를 탈 수 있는 부대(수군 특기 또는 수지 70↑)는 전선으로 건넌다 */
+    if (c.t === 'r') return canSail(u) ? 1 : 999;
     if (c.t === 'm') return u.type === '기마' ? 4 : 3;      // 늪 — 발이 빠져 느리다
     return terrainOf(c.t).move;
   }
 
   function reachable(b, u) {
     var out = [];
-    var mp = mpOf(u);
+    var mp = mpOf(u, b);
     var seen = {};
     var q = [{ x: u.x, y: u.y, cost: 0 }];
     seen[u.x + ',' + u.y] = 0;
@@ -800,7 +802,7 @@ var SG3Battle = (function () {
   function pathTo(b, u, x, y) {
     if (!u || !u.alive) return null;
     if (x === u.x && y === u.y) return [];
-    var mp = mpOf(u);
+    var mp = mpOf(u, b);
     var best = {}, prev = {}, q = [{ x: u.x, y: u.y, cost: 0 }];
     best[u.x + ',' + u.y] = 0;
     var guard = 0;
@@ -1068,6 +1070,17 @@ var SG3Battle = (function () {
     var c = cell(b, u.x, u.y);
     if (c && c.t === 'f' && u.type === '기마') p *= 0.85;
     if (c && c.t === 'm') p *= u.type === '기마' ? 0.78 : 0.9;   // 늪에서는 아무도 힘을 못 쓴다
+    /* 84차 — 수전: 배 위(강·수상 타일)에서는 공격 +10% · 수지 보정 · 수군 특기 +15% */
+    if (c && c.t === 'r') {
+      p *= SHIP_ATK * (1 + Math.min(0.2, (u.water || 0) * SHIP_WATER_K));
+      if (u.trait === '수군') p *= SHIP_TRAIT_ATK;
+    }
+    if (t) {
+      var tcShip = cell(b, t.x, t.y);
+      if (tcShip && tcShip.t === 'r' && !(c && c.t === 'r') && !isRanged(u) && dist(u.x, u.y, t.x, t.y) <= 1) {
+        p *= SHIP_LAND_ATTACK_PENALTY;      // 배 없는 근접 부대는 수상의 배를 치기 어렵다
+      }
+    }
     /* 68차 — 인연 시너지(인접) + 협공 보너스 */
     var sy = synergyOf(b, u);
     if (sy.on) {
@@ -1081,6 +1094,12 @@ var SG3Battle = (function () {
     var p = u.troops * (0.55 + u.morale / 160) * (1 + u.land / 150) * tp.def * trainFactor(u);
     if (u.confused > 0) p *= CONFUSED_DEF;      // 혼란 — 방어도 흔들린다
     if (u.trait === '견성' && u.side === 'def') p *= 1.15;
+    /* 84차 — 수전: 배 위에서는 방어 +15% · 수지 보정 · 수군 특기 +12% */
+    var sc = cell(b, u.x, u.y);
+    if (sc && sc.t === 'r') {
+      p *= SHIP_DEF * (1 + Math.min(0.2, (u.water || 0) * SHIP_WATER_K));
+      if (u.trait === '수군') p *= SHIP_TRAIT_DEF;
+    }
     /* 68차 — 인연 시너지(인접) 방어 보너스 */
     var sy = synergyOf(b, u);
     if (sy.on) p *= 1 + (sy.def || 0);
@@ -1124,7 +1143,10 @@ var SG3Battle = (function () {
     }
     var synA = synergyOf(b, u);
     var colA = synA.on ? collabPartner(b, u, t) : null;
-    var av = powerOf(b, u, t) * typeBonus(u.type, t.type) * (0.85 + Math.random() * 0.3) * (arrow && b.fireArrow ? 1.2 : 1);
+    /* 84차 — 불화살은 배(전선)에 옮겨 붙어 더 크게 탄다 */
+    var fireShip = !!(arrow && b.fireArrow && onShip(b, t));
+    var av = powerOf(b, u, t) * typeBonus(u.type, t.type) * (0.85 + Math.random() * 0.3) * (arrow && b.fireArrow ? 1.2 : 1) *
+      (fireShip ? SHIP_ARROW_FIRE_BONUS : 1);
     var dv = defPowerOf(b, t) * typeBonus(t.type, u.type) * (0.85 + Math.random() * 0.3) * terrainDef(b, t);
     var k = av / (av + dv);
     var crit = roll(critChance(u));
@@ -1145,7 +1167,13 @@ var SG3Battle = (function () {
     var lit = 0;
     if (arrow && b.fireArrow) {
       var tc = cell(b, t.x, t.y);
-      if (tc && (tc.t === 'f' || tc.fire > 0)) {
+      if (fireShip && tc) {
+        /* 84차 — 전선에 불화살이 꽂혀 배가 탄다 */
+        tc.fire = Math.max(tc.fire || 0, isRaining(b) ? 1 : 2);
+        lit = tc.fire;
+        t.morale = clamp(t.morale - ri(8, 14), 0, 120);
+        log(b, '🔥 ' + t.name + '의 전선에 불이 옮겨 붙었다! (배 위 · ' + (isRaining(b) ? '비 — 1턴' : '맑음 — 2턴') + ')');
+      } else if (tc && (tc.t === 'f' || tc.fire > 0)) {
         lit = ignite(b, tc);
         t.morale = clamp(t.morale - ri(6, 12), 0, 120);
         log(b, '🔥 ' + t.name + ' 부대에 불이 붙었다! (' + (isRaining(b) ? '비 — 1턴' : '맑음 — 3턴') + ')');
@@ -1208,6 +1236,9 @@ var SG3Battle = (function () {
     var synC = synergyOf(b, u);
     var colC = synC.on ? collabPartner(b, u, t) : null;
     var av = powerOf(b, u, t) * typeBonus(u.type, t.type) * (0.85 + Math.random() * 0.3) * 1.05;
+    /* 84차 — 수전 돌격 상성: 배 위에서의 돌격 +10% · 배 없는 부대가 배를 미는 돌격은 -15% */
+    if (onShip(b, u)) av *= SHIP_CHARGE_BONUS;
+    else if (onShip(b, t)) av *= SHIP_LAND_CHARGE_PENALTY;
     var dv = defPowerOf(b, t) * typeBonus(t.type, u.type) * (0.85 + Math.random() * 0.3) * terrainDef(b, t);
     var k = av / (av + dv);
     var crit = roll(critChance(u));
@@ -1252,6 +1283,29 @@ var SG3Battle = (function () {
     checkOver(b);
     return { ok: true, dmg: dmg, counter: counter, target: t, arrow: false, fire: 0, charge: true, crit: crit, wall: wg < 1, strike: b.lastAtk,
       synergy: synC.on ? synC.bondName : null, collab: !!colC };
+  }
+
+  /* ---------- 84차 — ⑤ 수전(배) 강화 ----------
+     강·수상 타일(r)에서 부대는 전선(배)을 탄다.
+     · 수지 70↑ 또는 수군 특기면 배로 강을 건넌다 (이전 수지 80 → 70).
+     · 수상(배 위)에서는 기동 +1 · 공격 +10% · 방어 +15%, 수지가 높을수록 전투력이 오른다(최대 +20%).
+     · 수군 특기는 수상에서 추가 보너스.
+     · 화공(화계·불화살)·수계는 배를 탄 적에게 +25% 피해(불화살은 배에 불이 붙어 사기 추가 하락).
+     · 배 없는 근접 부대가 수상의 배를 칠 때는 -22%, 배를 향한 돌격은 반동이 커진다. */
+  var SHIP_MIN_WATER = 70;            // 배를 타고 수상로를 다닐 수 있는 최소 수지
+  var SHIP_MP_BONUS = 1;              // 수상(전선)에서 기동 +1
+  var SHIP_ATK = 1.10, SHIP_DEF = 1.15;
+  var SHIP_WATER_K = 0.002;           // 수지 100 → +20%
+  var SHIP_TRAIT_ATK = 1.15, SHIP_TRAIT_DEF = 1.12;
+  var SHIP_FIRE_BONUS = 1.25, SHIP_ARROW_FIRE_BONUS = 1.20, SHIP_WATER_BONUS = 1.25;
+  var SHIP_LAND_ATTACK_PENALTY = 0.78; // 배 없는 근접 부대가 수상의 배를 칠 때
+  var SHIP_LAND_CHARGE_PENALTY = 0.85; // 배 없는 부대의 돌격은 배를 밀어내기 어렵다
+  var SHIP_CHARGE_BONUS = 1.10;        // 배를 몰아 하는 돌격
+  function canSail(u) { return !!u && (u.trait === '수군' || (u.water || 0) >= SHIP_MIN_WATER); }
+  function onShip(b, u) {
+    if (!b || !u || !u.alive) return false;
+    var c = cell(b, u.x, u.y);
+    return !!c && c.t === 'r';
   }
 
   /* ---------- 53차 — 사기 독려 (鼓勵) ----------
@@ -1381,6 +1435,8 @@ var SG3Battle = (function () {
       (u.strat || 0);
     if (isRaining(b)) ch -= 18;
     if (t && t.trait === '모략') ch -= 5;
+    /* 84차 — 수전: 배를 탄 적에게는 불이 잘 붙는다(성공률 +10) */
+    if (t && onShip(b, t)) ch += 10;
     return clamp(Math.round(ch), 10, 95);
   }
 
@@ -1394,9 +1450,11 @@ var SG3Battle = (function () {
     if (!c) return { ok: false, msg: '전장 밖이다.' };
     var t = unitAt(b, x, y);
     var tcell = t ? cell(b, t.x, t.y) : c;
-    var okTerrain = (c.t === 'f') || (tcell && tcell.t === 'f');
+    /* 84차 — 수전: 숲이 아니어도 배(전선)를 탄 적에게는 화계가 통한다 */
+    var shipTarget = !!(t && onShip(b, t));
+    var okTerrain = (c.t === 'f') || (tcell && tcell.t === 'f') || shipTarget;
     if (!okTerrain) {
-      return { ok: false, msg: c.t === 'm' || (tcell && tcell.t === 'm') ? '늪에는 불이 붙지 않는다.' : '불을 지르려면 숲이어야 한다.' };
+      return { ok: false, msg: c.t === 'm' || (tcell && tcell.t === 'm') ? '늪에는 불이 붙지 않는다.' : '불을 지르려면 숲이거나 적이 탄 배여야 한다.' };
     }
     if (dist(u.x, u.y, x, y) > 3) return { ok: false, msg: '너무 멀다 (3칸 이내).' };
     if (t && t.side === u.side) return { ok: false, msg: '아군에게는 불을 놓지 않는다.' };
@@ -1416,11 +1474,13 @@ var SG3Battle = (function () {
     targets.forEach(function (v) { if (uniq.indexOf(v) < 0) uniq.push(v); });
     var total = 0;
     uniq.forEach(function (v) {
-      var dmg = Math.round(v.troops * (0.10 + Math.random() * 0.08));
+      var shipV = onShip(b, v);
+      var dmg = Math.round(v.troops * (0.10 + Math.random() * 0.08) * (shipV ? SHIP_FIRE_BONUS : 1));
       v.troops = Math.max(0, v.troops - dmg);
-      v.morale = clamp(v.morale - ri(18, 30), 0, 120);
+      v.morale = clamp(v.morale - ri(shipV ? 22 : 18, shipV ? 34 : 30), 0, 120);
       total += dmg;
-      log(b, '🔥 화계! ' + v.name + ' 부대 ' + dmg + '명 소사, 사기 격감!');
+      log(b, '🔥 화계! ' + v.name + ' 부대 ' + dmg + '명 소사, 사기 격감!' + (shipV ? ' (전선이 불탔다)' : ''));
+      if (shipV) { var vc = cell(b, v.x, v.y); if (vc) vc.fire = Math.max(vc.fire || 0, isRaining(b) ? 1 : 2); }
     });
     noteDealt(u, total);
     ignite(b, c);
@@ -2579,6 +2639,8 @@ var SG3Battle = (function () {
     var ch = 30 + Math.round(((u.intel || 0) - (t.intel || 60)) * 0.8) + (u.trait === '모략' ? 16 : 0) + (u.strat || 0);
     if (isRaining(b)) ch += 12;
     if (t.trait === '통솔') ch -= 8;
+    /* 84차 — 수전: 배를 탄 적은 물길에 휩쓸리기 쉽다(성공률 +10) */
+    if (onShip(b, t)) ch += 10;
     return clamp(Math.round(ch), 10, 95);
   }
   function waterAttack(b, u, x, y) {
@@ -2599,7 +2661,8 @@ var SG3Battle = (function () {
       log(b, '💧 ' + u.name + '의 수계가 막혔다 — ' + t.name + ' 부대가 물길을 피했다. (성공률 ' + ch + '%)');
       return { ok: true, success: false, chance: ch, target: t.name };
     }
-    var dmg = Math.round(t.troops * (WATER_DMG_MIN + Math.random() * WATER_DMG_RANGE));
+    var shipW = onShip(b, t);
+    var dmg = Math.round(t.troops * (WATER_DMG_MIN + Math.random() * WATER_DMG_RANGE) * (shipW ? SHIP_WATER_BONUS : 1));
     var mdmg = ri(14, 24);
     t.troops = Math.max(0, t.troops - dmg);
     t.morale = clamp(t.morale - mdmg, 0, 120);
@@ -2608,7 +2671,7 @@ var SG3Battle = (function () {
     var ext = 0;
     if (tc && tc.fire > 0) { ext = tc.fire; tc.fire = 0; }
     log(b, '💧 수계! ' + u.name + '이(가) 물길을 터뜨려 ' + t.name + ' 부대를 휩쓸었다 — ' + num(dmg) + '명 사상, 사기 -' + mdmg +
-      (ext ? ' · 불길이 꺼졌다' : '') + ' (성공률 ' + ch + '%)');
+      (shipW ? ' · 전선이 물살에 휩쓸렸다' : '') + (ext ? ' · 불길이 꺼졌다' : '') + ' (성공률 ' + ch + '%)');
     b.stratSeq = (b.stratSeq || 0) + 1;
     b.lastStrat = { kind: 'water', officer: t.name, x: t.x, y: t.y, seq: b.stratSeq, chance: ch, dmg: dmg, turns: 0, morale: mdmg, extinguished: ext };
     b.noticeSeq = (b.noticeSeq || 0) + 1;
@@ -3200,6 +3263,15 @@ var SG3Battle = (function () {
     ensureEnd: ensureEnd,
     aliveUnits: aliveUnits,
     onWall: onWall,
+    /* 84차 — ⑤ 수전(배) */
+    SHIP_MIN_WATER: SHIP_MIN_WATER,
+    SHIP_MP_BONUS: SHIP_MP_BONUS,
+    SHIP_ATK: SHIP_ATK,
+    SHIP_DEF: SHIP_DEF,
+    SHIP_FIRE_BONUS: SHIP_FIRE_BONUS,
+    SHIP_WATER_BONUS: SHIP_WATER_BONUS,
+    canSail: canSail,
+    onShip: onShip,
     wallGuard: wallGuard,
     wallText: wallText,
     /* 80차 — 성안 2줄 · 등성(성벽 타고 오르기) */

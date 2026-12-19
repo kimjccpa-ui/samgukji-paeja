@@ -44,8 +44,21 @@ var SG3Engine = (function () {
     GOLD_INSTIGATE: 250,     // 53차 — 이간전(구호탄랑) — 두 타국 군주를 이간질해 전쟁을 붙인다 (500 → 250)
     INSTIGATE_MONTHS: 3,     // 이간전으로 붙은 두 세력이 서로를 우선 공격하는 기간 (턴)
     GOLD_AMBUSH: 100,        // 76차 — 매복의 독 · 내응: 장수 1명이 적 성에 거짓 항복해 잠입한다
-    AMBUSH_MONTHS: 6         // 내응 첩자가 성 안에서 기다릴 수 있는 기간 (턴) — 지나면 스스로 돌아온다
+    AMBUSH_MONTHS: 6,        // 내응 첩자가 성 안에서 기다릴 수 있는 기간 (턴) — 지나면 스스로 돌아온다
+    /* 84차 — 외교 확장: 정전(휴전)과 항복 권고 */
+    GOLD_TRUCE: 150,         // 정전 청하기 — 사신 + 금 150
+    TRUCE_MONTHS: 12,        // 정전 기본 기간 (12개월)
+    SURRENDER_RATIO: 4       // 항복 권고 — 국력이 상대의 4배 이상이어야 청할 수 있다
   };
+  /* 84차 — 장수 수명·자연사 */
+  var LIFESPAN_MIN = 60, LIFESPAN_MAX = 80;     // 기본 수명 분포 60~80세
+  var LIFESPAN_NOTABLE_BONUS = 4;               // 명장(능력치 90↑)은 +4년 더 산다
+  var LIFESPAN_WARN_MONTHS = 2;                 // 사망 1~2개월 전 건강 악화 예고
+  /* 84차 — 내부 반란(태수 독립·배반) */
+  var GOV_REBEL_LOYAL = 45;                     // 태수 충성이 이 이하이면 반란 위험
+  var GOV_WARN_LOYAL = 55;                      // 이 이하면 '불온한 기운' 사전 경고
+  var GOV_REBEL_BASE = 18;                      // 반란 월 확률 기본(%) — 충성이 낮을수록 커진다
+  var GOV_DEFECT_PCT = 55;                      // 반란 시 인접 적 세력에 성을 바치는 확률(%)
   /* ============================================================
      76차 — 난이도 (하·초급 / 중·보통 / 상·고급)
      · st.difficulty = 'easy' | 'normal' | 'hard' (옛 세이브는 'normal' 폴백)
@@ -657,7 +670,12 @@ var SG3Engine = (function () {
       emperorFaction: null,
       offices: {},
       pendingTitle: null,
-      pendingEmperor: null
+      pendingEmperor: null,
+      /* 84차 — 수명(자연사) · 정전 · 태수 반란 알림 */
+      lifespan: lifespanPref(), // 설정에서 끄면 장수 수명(자연사를 쓰지 않는다 (기본 켜짐)
+      truces: {},              // 정전 — 세력쌍 → 끝나는 턴
+      pendingDeaths: [],       // 이번 달 세상을 떠난 장수 알림
+      pendingRebellions: []    // 이번 달 일어난 태수 독립·배반 알림
     };
 
     sc.factions.forEach(function (f) {
@@ -785,6 +803,8 @@ var SG3Engine = (function () {
     tickHistoryEvents(st);
     /* 78차 — 세력 연대기: 거병 */
     chronAddStart(st, factionId);
+    /* 84차 — 장수마다 수명(자연사 시점)을 정해 둔다 (결정론적 — 이름 해시 기반) */
+    ensureOfficerLifeAll(st, true);
     return st;
   }
 
@@ -2169,6 +2189,11 @@ var SG3Engine = (function () {
         if (tgtForeign && st.factions[to2.faction] && st.factions[to2.faction].ruler === target) {
           return fail('군주는 빼내올 수 없다.');
         }
+        /* 84차 — ④ 의리·원수: 살아 있는 의리 동료·원수 관계 세력의 장수는 빼내오지 못한다 */
+        var hireRef = hireRefusalFor(st, target, st.playerFaction);
+        if (hireRef) {
+          return fail(target + ' 등용에 실패했다 — ' + hireRef.why + ' “' + hireRef.line + '”');
+        }
         var tgtCityName = to2.city;
         var tgtFid = to2.faction;
         var method = p.method === 'gold' ? 'gold' : (p.method === 'treasure' ? 'treasure' : 'persuade');
@@ -2191,9 +2216,10 @@ var SG3Engine = (function () {
         if (dbt) how += ' · 설전 ' + dbt.grade + (dbt.instant ? ' 즉시 성사' : ' ' + (dbt.chance >= 0 ? '+' : '') + dbt.chance + '%');
         if (roll(chance)) {
           var old = st.officers[target].city;
+          var hbl = bondJoinLoyalty(st, target, st.playerFaction);
           st.officers[target].faction = st.playerFaction;
           st.officers[target].status = 'active';
-          st.officers[target].loyalty = 70 + Math.floor(off.charm / 10) + (method === 'treasure' ? 5 : 0);
+          st.officers[target].loyalty = clamp(70 + Math.floor(off.charm / 10) + (method === 'treasure' ? 5 : 0) + hbl.bonus, 20, 100);
           st.officers[target].troops = 0;
           st.officers[target].city = city.name;          // 타국 성에서 빨아온 장수도 이 성으로 온다
           // 같은 도시의 다른 세력 목록에서 제거
@@ -2211,6 +2237,7 @@ var SG3Engine = (function () {
             notice(st, '⚑ ' + tgtCityName + '의 ' + target + '을(를) 등용했다!');
           } else {
             msg = '등용 성공(' + how + ') — ' + target + '이(가) ' + st.factions[st.playerFaction].name + '의 휘하로 들어왔다! (충성 ' + st.officers[target].loyalty + ')' +
+              (hbl.bonus ? ' · ✦ 인연 ' + hbl.why + ' — 충성 +' + hbl.bonus : '') +
               (giftId ? ' · ' + giftId + ' 증정' : '');
             notice(st, target + ' 등용 성공!');
           }
@@ -2428,7 +2455,8 @@ var SG3Engine = (function () {
           var drop = ri(10, 25);
           st.officers[victim.name].loyalty = clamp(st.officers[victim.name].loyalty - drop, 0, 100);
           msg = '이간 — ' + victim.name + '의 충성이 ' + drop + ' 떨어졌다. (현재 ' + st.officers[victim.name].loyalty + ')';
-          if (st.officers[victim.name].loyalty <= 20 && !isAlly(st, st.playerFaction, ec.owner)) {
+          if (st.officers[victim.name].loyalty <= 20 && !isAlly(st, st.playerFaction, ec.owner) &&
+              !hireRefusalFor(st, victim.name, st.playerFaction)) {
             if (roll(45)) {
               var oldf = ec.owner;
               st.officers[victim.name].faction = st.playerFaction;
@@ -2838,6 +2866,71 @@ var SG3Engine = (function () {
         }
         break;
       }
+      /* ---------- 84차 — ③ 외교 확장: 정전(휴전) ----------
+         일정 기간(기본 12개월) 서로 치지 않는다. 금·사신 매력·설전으로 성사한다. */
+      case 'truce': {
+        var trf = p.faction ? st.factions[p.faction] : null;
+        if (!trf || !trf.alive || p.faction === st.playerFaction) return fail('정전을 청할 세력을 골라라.');
+        if (isAlly(st, st.playerFaction, p.faction)) return fail('동맹국과는 정전을 맺을 필요가 없다.');
+        if (isTruce(st, st.playerFaction, p.faction)) return fail('이미 정전 중이다. (' + truceLeft(st, st.playerFaction, p.faction) + '개월 남음)');
+        if (!off) return fail('사신으로 보낼 장수를 골라라.');
+        cost = C.GOLD_TRUCE;
+        if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
+        var tmonths = (p.months === 6 || p.months === 24) ? p.months : C.TRUCE_MONTHS;
+        var tch = truceChance(st, off, p.faction, tmonths);
+        var tdbt = debateFromParam('truce', p.debate);
+        if (tdbt) {
+          if (tdbt.instant) tch = 100;
+          else tch = clamp(tch + tdbt.chance, 5, 95);
+        }
+        if (roll(tch)) {
+          setTruce(st, st.playerFaction, p.faction, tmonths);
+          relAdd(st, st.playerFaction, p.faction, 12);
+          chronAdd(st, st.playerFaction, 'ally', trf.name + josa(trf.name, '과', '와') + ' ' + tmonths + '개월 정전을 맺다', 3);
+          msg = '정전 성립 — ' + trf.name + '과(와) ' + tmonths + '개월간 서로 치지 않기로 했다. 호감도 ' +
+            relOf(st, st.playerFaction, p.faction) + ' (' + relLabel(relOf(st, st.playerFaction, p.faction)) + ')' +
+            (tdbt ? ' · 설전 ' + tdbt.grade + (tdbt.instant ? ' 즉시 성사' : ' ' + (tdbt.chance >= 0 ? '+' : '') + tdbt.chance + '%') : '');
+          notice(st, '🕊 ' + trf.name + '과(와) ' + tmonths + '개월 정전에 합의했다');
+        } else {
+          relAdd(st, st.playerFaction, p.faction, -4);
+          msg = '정전 결렬 — ' + trf.name + '은(는) 칼을 거뒀지 않았다. (성공률 ' + tch + '%)' +
+            (tdbt ? ' · 설전 ' + tdbt.grade : '');
+        }
+        break;
+      }
+      /* ---------- 84차 — ③ 외교 확장: 항복 권고 ----------
+         압도적 국력·국경 인접·사신 매력·설전 조건이 맞으면 약소·고립 세력을 흡수한다. */
+      case 'surrender': {
+        var srf = p.faction ? st.factions[p.faction] : null;
+        if (!srf || !srf.alive || p.faction === st.playerFaction) return fail('항복을 권할 세력을 골라라.');
+        var selig = surrenderEligible(st, p.faction);
+        if (!selig.ok) return fail(selig.msg);
+        if (!off) return fail('사신으로 보낼 장수를 골라라.');
+        cost = 0;
+        var sch64 = surrenderChance(st, off, p.faction);
+        var sdbt = debateFromParam('surrender', p.debate);
+        if (sdbt) {
+          if (sdbt.instant) sch64 = 100;
+          else sch64 = clamp(sch64 + sdbt.chance, 5, 95);
+        }
+        if (roll(sch64)) {
+          var srn = srf.name, src = citiesOf(st, p.faction).length;
+          var sok = absorbFaction(st, p.faction, st.playerFaction);
+          if (!sok) return fail('항복 권고 대상을 흡수하지 못했다.');
+          msg = '항복 권고 성사 — ' + srn + '군이 ' + src + '개 성을 들고 우리에게 항복해 흡수되었다! ' +
+            '(전력 ' + fmtNum(selig.myPow) + ' vs ' + fmtNum(selig.thPow) + ' · 성공률 ' + sch64 + '%)' +
+            (sdbt ? ' · 설전 ' + sdbt.grade + (sdbt.instant ? ' 즉시 성사' : ' ' + (sdbt.chance >= 0 ? '+' : '') + sdbt.chance + '%') : '');
+          notice(st, '🏳 ' + srn + '군이 항복 권고를 받아들여 우리에게 흡수되었다! (성 ' + src + '개)');
+          chronAdd(st, st.playerFaction, 'ally', srn + '군이 항복 권고를 받아들여 흡수되다 — 성 ' + src + '개 · 장수 합류', 5);
+          try { checkFactionAlive(st, p.faction); } catch (eS) { /* 무시 */ }
+        } else {
+          relAdd(st, st.playerFaction, p.faction, -10);
+          srf.trust = clamp((srf.trust || 60) - 5, 0, 100);
+          msg = '항복 권고 거절 — ' + srf.name + '은(는) “아직 싸울 수 있다”고 답했다. 호감도 -10 (성공률 ' + sch64 + '%)' +
+            (sdbt ? ' · 설전 ' + sdbt.grade : '');
+        }
+        break;
+      }
       /* ---------- 68차 — 관직 수여/해임 (무료, 명령력 소모 없음) ---------- */
       case 'office': {
         if (!p.target) return fail('관직을 받을 장수를 골라라.');
@@ -3046,6 +3139,13 @@ var SG3Engine = (function () {
       if (o && o.status === 'active' && o.faction === defFid && !defFought[on]) o.troops = 0;
     });
     st.stats.battles++;
+    /* 84차 — 정전 중인 세력을 치면 정전이 깨진다 */
+    if (defFid && defFid !== atkFid && isTruce(st, atkFid, defFid)) {
+      breakTruce(st, atkFid, defFid);
+      relAdd(st, atkFid, defFid, -35);
+      addLog(st, '⚔ 정전이 깨졌다 — ' + atkName0 + '군이 ' + defName0 + '군을 쳤다. 호감도 -35');
+      if (isHumanFaction(st, defFid)) notice(st, '⚔ 정전이 깨졌다 — ' + atkName0 + '군이 우리를 쳤다!');
+    }
     /* 공격은 두 세력의 호감도를 떨어뜨린다 — 싸울수록 원한이 쌓인다 */
     if (defFid && defFid !== atkFid) relAdd(st, atkFid, defFid, battle.attackerWins ? -22 : -14);
     /* 반란으로 돌아선 장수 — 이긴 진영에 합류한다 (공동 공격 약속은 전투가 끝나면 풀린다) */
@@ -3302,6 +3402,14 @@ var SG3Engine = (function () {
     var city = o.prisonCity || (citiesOf(st, fid)[0] || {}).name;
     if (!city) { o.status = 'free'; o.faction = null; return; }
     var c = st.cities[city];
+    /* 84차 — 의리·원수: 적장이 의리 동료·원수 관계 세력에는 항복하지 않는다 */
+    var aiRef = hireRefusalFor(st, name, fid);
+    if (aiRef) {
+      o.status = 'free'; o.faction = null; o.loyalty = 40; o.found = true; o.city = city; o.hireTried = false;
+      if (c && c.officers.indexOf(name) < 0) c.officers.push(name);
+      addLog(st, name + '이(가) ' + (st.factions[fid] ? st.factions[fid].name : '적') + '군의 등용을 거부하고 풀려나 재야가 되었다. (' + aiRef.why + ')');
+      return;
+    }
     if (roll(35)) {
       o.status = 'active'; o.faction = fid; o.city = city; o.loyalty = 60; o.troops = 0;
       if (c && c.officers.indexOf(name) < 0) c.officers.push(name);
@@ -4451,6 +4559,625 @@ var SG3Engine = (function () {
     return res;
   }
 
+  /* ============================================================
+     84차 — ① 장수 수명 · 자연사 · 세대교체
+     · birth(출생년) 로 나이를 먹고, 정해진 수명(60~80세 · 명장은 +4년)에 이르면 병사한다.
+     · 수명·사망 시점은 이름 해시로 정하는 결정론적 값이라 난수 소비가 없다 (기존 시뮬레이션에 영향 없음).
+     · 사망 1~2개월 전 '건강이 나빠졌다' 예고 → 사망 시 연대기·기록·알림 창(st.pendingDeaths).
+     · 군주가 죽으면 혈연(가문·인연) → 공적·충성 높은 장수 순으로 승계, 후계자가 없으면 세력이 흩어진다.
+     ============================================================ */
+  function lifeEnabled(st) { return !(st && st.lifespan === false); }
+  function lifeHash(name) {
+    var h = 7, s = String(name || '');
+    for (var i = 0; i < s.length; i++) h = (h * 131 + s.charCodeAt(i) * 17 + 3) % 1000003;
+    return h;
+  }
+  function lifespanYearsOf(name) {
+    var h = lifeHash(name);
+    var y = LIFESPAN_MIN + (h % (LIFESPAN_MAX - LIFESPAN_MIN + 1));
+    if (notableOfficer(name)) y += LIFESPAN_NOTABLE_BONUS;
+    return y;
+  }
+  function ensureOfficerLife(st, name) {
+    var o = st && st.officers ? st.officers[name] : null;
+    if (!o) return null;
+    if (o.status === 'dead') { if (o.deathTurn === undefined) o.deathTurn = null; return o; }
+    if (o.deathTurn !== undefined) return o;
+    var b = SG3.OFF[name];
+    if (!b || !b.birth) { o.deathTurn = null; return o; }
+    var h = lifeHash(name);
+    var L = lifespanYearsOf(name);
+    var deathYear = b.birth + L;
+    var deathMonth = 1 + (h % 12);
+    var sy = (typeof st.startYear === 'number') ? st.startYear : ((SG3.scenario(st.scenario) || {}).year || 190);
+    var sm = (typeof st.startMonth === 'number') ? st.startMonth : 1;
+    var curTurn = typeof st.turn === 'number' ? st.turn : 1;
+    var dt = (deathYear - sy) * 12 + (deathMonth - sm) + 1;
+    if (dt < 2) dt = 2;
+    /* 이미 수명을 넘긴 장수(늦은 시나리오·옛 세이브)는 1~3년 안에 세상을 떠나게 한다 */
+    if (dt <= curTurn + 1) {
+      var span = (dt < 2) ? 12 : 24;
+      dt = curTurn + 2 + (h % span);
+      deathYear = sy + Math.floor((sm - 1 + dt - 1) / 12);
+      deathMonth = ((sm - 1 + dt - 1) % 12) + 1;
+    }
+    o.lifespan = L;
+    o.deathTurn = dt;
+    o.deathYear = deathYear;
+    o.deathMonth = deathMonth;
+    o.warnTurn = dt - (1 + (h % LIFESPAN_WARN_MONTHS));
+    if (o.warnTurn < 1) o.warnTurn = 1;
+    return o;
+  }
+  function ensureOfficerLifeAll(st) {
+    Object.keys(st.officers || {}).forEach(function (n) { ensureOfficerLife(st, n); });
+  }
+  function setLifespan(st, on) {
+    if (st) st.lifespan = !!on;
+    if (st) ensureOfficerLifeAll(st);
+    try { localStorage.setItem('samgukji3_lifespan', st && st.lifespan ? '1' : '0'); } catch (e) { /* 무시 */ }
+    return st ? !!st.lifespan : false;
+  }
+  function lifespanPref() {
+    try { return localStorage.getItem('samgukji3_lifespan') !== '0'; } catch (e) { return true; }
+  }
+  /* 후계자 — ①혈연·인연(가문/친족/의형제/부부) ②같은 가문(성씨) ③공적·충성 높은 장수 */
+  function familyKeyOf(name) {
+    var s = String(name || '');
+    if (s.length >= 3) return s.slice(0, 2);     // 사마의→사마 · 제갈량→제갈 · 공손찬→공손
+    return s.slice(0, 1);                        // 조조→조 · 유비→유 · 손권→손
+  }
+  var HEIR_BOND_KINDS = ['의형제', '친족', '부부', '형제', '자매', '부자', '숙질'];
+  function officerMeritScore(st, name) {
+    var b = SG3.OFF[name] || {}, o = st.officers[name] || {};
+    return (b.charm || 0) * 1.0 + (b.pol || 0) * 1.0 + (b.intel || 0) * 0.6 + (b.force || 0) * 0.4 + (o.loyalty || 0) * 0.4;
+  }
+  function pickHeir(st, fid, deadName) {
+    var f = st.factions[fid];
+    if (!f) return null;
+    var cands = [];
+    Object.keys(st.officers).forEach(function (n) {
+      var o = st.officers[n];
+      if (!o || n === deadName) return;
+      if (o.status !== 'active' || o.faction !== fid) return;
+      var bd = bondBetween(deadName, n);
+      var kinBond = !!(bd && HEIR_BOND_KINDS.indexOf(bd.kind) >= 0);
+      var fam = familyKeyOf(n) === familyKeyOf(deadName);
+      var sc = officerMeritScore(st, n);
+      if (kinBond) sc += 90;
+      if (fam) sc += 100;
+      cands.push({ name: n, sc: sc, kin: kinBond || fam, loyalty: o.loyalty || 0, bond: bd });
+    });
+    if (!cands.length) return null;
+    cands.sort(function (a, b) { return b.sc - a.sc; });
+    /* 혈연·가문 후보가 있으면 그중 최고를, 없으면 충성이 65 이상인 공적 최고를 고른다 */
+    var kin = cands.filter(function (x) { return x.kin; });
+    if (kin.length) return kin[0];
+    var loyal = cands.filter(function (x) { return x.loyalty >= 65; });
+    if (loyal.length) return loyal[0];
+    return cands[0].loyalty >= 40 ? cands[0] : null;
+  }
+  function cleanOfficerPosts(st, name) {
+    Object.keys(st.factions || {}).forEach(function (fid) {
+      var f = st.factions[fid];
+      if (!f) return;
+      if (f.strategist === name) f.strategist = null;
+      if (Array.isArray(f.generals)) f.generals = f.generals.filter(function (x) { return x !== name; });
+    });
+    Object.keys(st.cities || {}).forEach(function (cn) {
+      var c = st.cities[cn];
+      if (!c) return;
+      if (c.gov === name) c.gov = null;
+      if (c.advisor === name) c.advisor = null;
+      if (Array.isArray(c.officers)) c.officers = c.officers.filter(function (x) { return x !== name; });
+    });
+    Object.keys(st.offices || {}).forEach(function (k) { if (st.offices[k] === name) delete st.offices[k]; });
+    if (st.ambushes) {
+      Object.keys(st.ambushes).forEach(function (cn) {
+        if (st.ambushes[cn] && st.ambushes[cn].officer === name) delete st.ambushes[cn];
+      });
+    }
+  }
+  function successionAfterDeath(st, fid, deadName) {
+    var f = st.factions[fid];
+    if (!f || !f.alive) return null;
+    var heir = pickHeir(st, fid, deadName);
+    var fname = f.name || fid;
+    if (!heir) {
+      /* 후계자도 남은 장수도 없다 — 세력이 흩어지고 성은 주인 없는 땅이 된다 */
+      var cs = citiesOf(st, fid);
+      cs.forEach(function (c) {
+        c.owner = null; c.gov = null; c.advisor = null; dropDelegations(st, c.name);
+      });
+      f.alive = false;
+      addLog(st, '☠ ' + fname + '군 — ' + deadName + '이(가) 세상을 떠나 후계자도 없이 흩어졌다. (성 ' + cs.length + '개 무주공산)');
+      notice(st, '☠ ' + fname + '군이 후계자 없이 무너졌다!');
+      humanFactions(st).forEach(function (hf) {
+        if (hf !== fid && st.factions[hf] && st.factions[hf].alive) {
+          chronAdd(st, hf, 'battle', '☠ ' + fname + '군 멸망 — 뒤를 이을 자 없이 흩어지다', 3);
+        }
+      });
+      st.pendingDeaths.push({ name: deadName, age: 0, factionName: fname, collapsed: true, heir: null, city: null, turn: st.turn });
+      if (st.pendingDeaths.length) {
+        var last = st.pendingDeaths[st.pendingDeaths.length - 1];
+        last.collapsedName = fname;
+      }
+      /* 패배·통일 판정(플레이어 세력이면 여러 성을 잃어도 장수·군주가 없어 멸망으로 본다) */
+      checkFactionAlive(st, fid);
+      if (!st.mp || !st.mp.on) {
+        if (fid === st.playerFaction && citiesOf(st, fid).length === 0 && !st.ended) {
+          st.ended = 'lose';
+          addLog(st, '☠ 우리 세력이 멸망했다...');
+        }
+      }
+      return null;
+    }
+    var h = st.officers[heir.name];
+    if (!h) return null;
+    f.ruler = heir.name;
+    h.loyalty = 100;
+    h.acted = false;
+    addLog(st, '⚑ ' + fname + '군 — ' + deadName + '의 뒤를 이어 ' + heir.name + '이(가) 군주 자리에 오르다.' +
+      (heir.kin ? ' (혈연·인연의 승계)' : ' (공적·충성으로 추대)'));
+    if (fid === st.playerFaction) notice(st, '⚑ ' + deadName + '의 뒤를 이어 ' + heir.name + '이(가) 우리 세력의 새 군주가 되었다.');
+    humanFactions(st).forEach(function (hf) {
+      if (st.factions[hf] && st.factions[hf].alive) {
+        chronAdd(st, hf, 'ruler', '⚑ ' + fname + '군 ' + deadName + ' 병사 — ' + heir.name + '이(가) 뒤를 이어 군주에 오르다', 5);
+      }
+    });
+    st.pendingDeaths.push({ name: deadName, age: 0, factionName: fname, collapsed: false, heir: heir.name, heirKin: !!heir.kin, turn: st.turn });
+    return heir.name;
+  }
+  /* 매달 달 바뀔 때 — 건강 악화 예고와 사망 처리 */
+  function lifeTick(st) {
+    var out = { deaths: [], warnings: [] };
+    if (!st || !st.officers) return out;
+    if (!lifeEnabled(st)) return out;
+    ensureOfficerLifeAll(st);
+    Object.keys(st.officers).forEach(function (n) {
+      var o = st.officers[n];
+      if (!o || o.status === 'dead') return;
+      if (o.deathTurn === null || o.deathTurn === undefined) return;
+      if (st.turn >= o.deathTurn) {
+        var b = SG3.OFF[n] || {};
+        var age = b.birth ? (st.year - b.birth) : 0;
+        var fid = o.faction;
+        var f = fid ? st.factions[fid] : null;
+        var wasRuler = !!(f && f.alive && f.ruler === n);
+        o.status = 'dead'; o.faction = null; o.troops = 0; o.acted = true; o.city = null; o.hireTried = false;
+        cleanOfficerPosts(st, n);
+        addLog(st, '☠ ' + n + '이(가) 병으로 세상을 떠났다. (향년 ' + age + '세' + (f ? ' · ' + f.name + '군' : '') + ')');
+        out.deaths.push(n);
+        if (f && f.alive) {
+          var entryI = -1;
+          humanFactions(st).forEach(function (hf) {
+            if (st.factions[hf] && st.factions[hf].alive) {
+              chronAdd(st, hf, 'death', '☠ ' + n + ' 병사 (향년 ' + age + '세' + (f ? ' · ' + f.name + '군' : '') + ')', notableOfficer(n) ? 4 : 2);
+            }
+          });
+          if (wasRuler) {
+            var heirName = successionAfterDeath(st, fid, n);
+            /* successionAfterDeath 가 pendingDeaths 에 항목을 넣었다 — 나이만 채운다 */
+            if (st.pendingDeaths.length) st.pendingDeaths[st.pendingDeaths.length - 1].age = age;
+            void heirName;
+          } else {
+            st.pendingDeaths.push({ name: n, age: age, factionName: f.name, collapsed: false, heir: null, turn: st.turn });
+          }
+        } else {
+          st.pendingDeaths.push({ name: n, age: age, factionName: f ? f.name : '', collapsed: false, heir: null, turn: st.turn });
+        }
+        /* 알림 — 우리 세력 장수이거나 이름난 장수 */
+        if (fid === st.playerFaction) notice(st, '☠ ' + n + '이(가) 병으로 세상을 떠났다. (향년 ' + age + '세' + (wasRuler ? ' · 군주' : '') + ')');
+        else if (notableOfficer(n)) notice(st, '☠ 천하의 소식 — ' + (f ? f.name + '군의 ' : '') + n + '이(가) 병사했다. (향년 ' + age + '세)');
+        void entryI;
+        return;
+      }
+      if (st.turn >= o.warnTurn && !o.warned) {
+        o.warned = true;
+        var b2 = SG3.OFF[n] || {};
+        var age2 = b2.birth ? (st.year - b2.birth) : 0;
+        addLog(st, '🩺 ' + n + '의 건강이 나빠졌다 — 병상에 눕는 기색이다. (향년 ' + age2 + '세)');
+        out.warnings.push(n);
+        if (o.faction && o.faction === st.playerFaction) {
+          notice(st, '🩺 ' + n + '의 건강이 나빠졌다 — 곧 세상을 떠날 기색이다. (향년 ' + age2 + '세)');
+        }
+      }
+    });
+    if (st.pendingDeaths.length > 12) st.pendingDeaths = st.pendingDeaths.slice(-12);
+    return out;
+  }
+  function popPendingDeath(st) {
+    if (!st || !st.pendingDeaths || !st.pendingDeaths.length) return null;
+    return st.pendingDeaths.shift();
+  }
+
+  /* ============================================================
+     84차 — ③ 외교 확장: 정전(휴전)과 항복 권고
+     ============================================================ */
+  function truceState(st) { if (!st.truces || typeof st.truces !== 'object') st.truces = {}; return st.truces; }
+  function isTruce(st, a, b) {
+    if (!st || !st.truces || !a || !b || a === b) return false;
+    var u = st.truces[allyKey(a, b)];
+    return !!(typeof u === 'number' && u > st.turn);
+  }
+  function truceLeft(st, a, b) {
+    if (!isTruce(st, a, b)) return 0;
+    return st.truces[allyKey(a, b)] - st.turn;
+  }
+  function setTruce(st, a, b, months) {
+    truceState(st)[allyKey(a, b)] = st.turn + (months || C.TRUCE_MONTHS);
+  }
+  function breakTruce(st, a, b) {
+    if (st && st.truces) delete st.truces[allyKey(a, b)];
+  }
+  function truceChance(st, off, fid, months) {
+    var f = st.factions[fid];
+    if (!f) return 0;
+    var myPow = power(st, st.playerFaction), thPow = power(st, fid);
+    var ch = 45 + Math.floor((off.charm || 0) / 3) + (off.trait === '설전' ? 20 : 0) +
+      Math.round(relOf(st, st.playerFaction, fid) * 0.15) - Math.round(thPow / (myPow + 1) * 12);
+    if (months === 6) ch += 15;
+    else if (months === 24) ch -= 15;
+    ch += diffMods(st).diploBonus;
+    return clamp(Math.round(ch), 5, 92);
+  }
+  /* 항복 권고 조건 — 압도적 국력(4배 이상, 고립·1성은 3배 이상) + 국경 접함 */
+  function surrenderNeedRatio(st, fid) {
+    var cs = citiesOf(st, fid);
+    if (cs.length <= 1) return 3;
+    var neighbors = {};
+    cs.forEach(function (c) {
+      (SG3.city(c.name).adj || []).forEach(function (n) {
+        var t = st.cities[n];
+        if (t && t.owner) neighbors[t.owner] = 1;
+      });
+    });
+    if (Object.keys(neighbors).length <= 1) return 3;   // 고립 세력
+    return C.SURRENDER_RATIO;
+  }
+  function surrenderEligible(st, fid) {
+    var f = st.factions[fid];
+    if (!f || !f.alive || fid === st.playerFaction) return { ok: false, msg: '항복을 권할 세력을 골라라.' };
+    if (isAlly(st, st.playerFaction, fid)) return { ok: false, msg: '동맹국에는 항복 권고를 하지 않는다.' };
+    if (!factionsBorder(st, st.playerFaction, fid)) return { ok: false, msg: '국경을 맞댄 세력이어야 항복 권고를 할 수 있다.' };
+    var myPow = power(st, st.playerFaction), thPow = power(st, fid);
+    var ratio = surrenderNeedRatio(st, fid);
+    if (myPow < thPow * ratio) {
+      return { ok: false, msg: '국력이 압도적이어야 한다 — 우리 전력 ' + fmtNum(myPow) + ' vs 상대 ' + fmtNum(thPow) +
+        ' (필요 ' + ratio + '배 이상).', myPow: myPow, thPow: thPow, ratio: ratio };
+    }
+    return { ok: true, myPow: myPow, thPow: thPow, ratio: ratio };
+  }
+  function surrenderChance(st, off, fid) {
+    var el = surrenderEligible(st, fid);
+    if (!el.ok) return 0;
+    var f = st.factions[fid];
+    var ruler = f.ruler ? (SG3.OFF[f.ruler] || {}) : {};
+    var over = el.myPow / Math.max(1, el.thPow);
+    var ch = 20 + Math.floor((off.charm || 0) / 4) + Math.floor((off.pol || 0) / 6) +
+      (off.trait === '설전' ? 20 : 0) + Math.min(35, Math.round((over - el.ratio) * 10)) -
+      Math.floor((ruler.charm || 50) / 8);
+    ch += diffMods(st).diploBonus;
+    return clamp(Math.round(ch), 5, 95);
+  }
+
+  /* ============================================================
+     84차 — ④ 의리·인연 포로 등용 거부 및 충성 보정
+     · 원수(숙적) — 원수 관계인 자가 있는 세력에는 항복하지 않는다
+     · 의리 — 의형제·친족·부부·형제·자매로 맺어진 동료가 다른 세력에서 아직 살아 있으면 그 적에게 항복하지 않는다
+       (예: 유비가 살아 있는 한 관우·장비는 조조에게 잡혀도 거부)
+     ============================================================ */
+  var LOYAL_BOND_KINDS = ['의형제', '친족', '부부', '형제', '자매'];
+  function hireRefusalFor(st, name, fid) {
+    if (!st || !st.officers) return null;
+    var o = st.officers[name];
+    if (!o) return null;
+    fid = fid || st.playerFaction;
+    if (!fid || fid === o.faction) return null;
+    /* ① 원수 관계 세력 — 그 세력의 군주나 장수 중 원수가 있으면 거부 */
+    var rf = st.factions[fid];
+    var foe = null, foeName = null;
+    if (rf && rf.ruler) {
+      var rr = rivalBetween(name, rf.ruler);
+      if (rr) { foe = rr; foeName = rf.ruler; }
+    }
+    if (!foe) {
+      Object.keys(st.officers).forEach(function (n) {
+        if (foe) return;
+        var x = st.officers[n];
+        if (!x || x.status !== 'active' || x.faction !== fid) return;
+        var rv = rivalBetween(name, n);
+        if (rv) { foe = rv; foeName = n; }
+      });
+    }
+    if (foe) {
+      return { kind: 'rival', bond: null, against: foeName, line: foe.line,
+        label: '원수 — ' + foeName,
+        why: '원수 ' + foeName + '이(가) 있는 세력에는 항복하지 않는다',
+        msg: name + ' 등용에 실패했다 — 원수 ' + foeName + '의 세력에는 끝내 항복하지 않았다. “' + foe.line + '”' };
+    }
+    /* ② 의리 — 맺어진 동료가 다른 살아 있는 세력에 있으면 거부 */
+    var originFid = (o.status === 'active' ? o.faction : null);
+    var refusal = null;
+    bondsOf(name).forEach(function (bd) {
+      if (refusal) return;
+      if (LOYAL_BOND_KINDS.indexOf(bd.kind) < 0) return;
+      bd.members.forEach(function (m) {
+        if (refusal || m === name) return;
+        var mo = st.officers[m];
+        if (!mo || mo.status !== 'active' || !mo.faction) return;
+        if (mo.faction === fid) return;
+        var mf = st.factions[mo.faction];
+        if (!mf || !mf.alive) return;
+        /* 잡혀 온 장수는 본래 세력의 동료에게, 타국 장수는 자기 세력의 동료에게 의리를 지킨다 */
+        if (originFid && mo.faction !== originFid && !mf.ruler === m) {
+          /* 본래 세력이 아닌 다른 세력의 동료라도, 인연의 맹우가 살아 있으면 거부한다 */
+        }
+        refusal = { kind: 'bond', bond: bd, against: m, partner: m, partnerFaction: mo.faction,
+          label: '의리 — ' + bd.n + '(' + m + ' 생존)',
+          why: '「' + bd.n + '」' + josa(bd.n, '으로', '로') + ' 맺어진 ' + m + '이(가) 살아 있는 한 항복하지 않는다',
+          msg: name + ' 등용에 실패했다 — 「' + bd.n + '」의 의리를 지켜 ' + m + josa(m, '을', '를') + ' 배신하지 않았다. “' + bd.line + '”' };
+      });
+    });
+    return refusal;
+  }
+  /* 등용 성공 시 충성 보정 — 같은 휘하에 인연 동료가 있으면 +10, 원수가 있으면 -15 */
+  function bondJoinLoyalty(st, name, fid) {
+    var bonus = 0, why = null;
+    bondsOf(name).forEach(function (bd) {
+      bd.members.forEach(function (m) {
+        if (m === name) return;
+        var mo = st.officers[m];
+        if (mo && mo.status === 'active' && mo.faction === fid) { bonus = 10; why = bd.n + '(' + m + ')'; }
+      });
+    });
+    return { bonus: bonus, why: why };
+  }
+  function rivalJoinPenalty(st, name, fid) {
+    var pen = 0, who = null;
+    Object.keys(st.officers).forEach(function (n) {
+      var x = st.officers[n];
+      if (!x || x.status !== 'active' || x.faction !== fid) return;
+      if (rivalBetween(name, n)) { pen = 15; who = n; }
+    });
+    return { penalty: pen, who: who };
+  }
+  /* 매달 충성 변동 — 같은 휘하에 인연 동료가 있으면 +1(최대 95), 원수가 있으면 -2 */
+  function bondLoyaltyDelta(st, o) {
+    if (!o || o.status !== 'active' || !o.faction) return 0;
+    var fid = o.faction, partner = false, rival = false;
+    bondsOf(o.name).forEach(function (bd) {
+      bd.members.forEach(function (m) {
+        if (m === o.name) return;
+        var mo = st.officers[m];
+        if (mo && mo.status === 'active' && mo.faction === fid) partner = true;
+      });
+    });
+    Object.keys(st.officers).forEach(function (n) {
+      if (rival) return;
+      var x = st.officers[n];
+      if (x && x.name !== o.name && x.status === 'active' && x.faction === fid && rivalBetween(o.name, n)) rival = true;
+    });
+    var d = 0;
+    if (partner && (o.loyalty || 0) < 95) d += 1;
+    if (rival) d -= 2;
+    return d;
+  }
+
+  /* ============================================================
+     84차 — ⑥ 내부 반란: 충성이 낮은 태수의 독립·배반
+     · 본거지(치소)가 아닌 성의 태수 충성이 45 이하이면 달마다 확률적으로
+       ① 독립해 새 세력을 세우거나 ② 인접한 적 세력에 성을 바치고 배반한다.
+     · 플레이어 성은 충성 55 이하부터 '불온한 기운' 경고를 보여 주고 포상으로 달랠 수 있다.
+     ============================================================ */
+  function governorOf(st, cityName) {
+    var c = st.cities ? st.cities[cityName] : null;
+    if (!c || !c.owner || !c.gov) return null;
+    var f = st.factions[c.owner];
+    if (!f || !f.alive) return null;
+    if (c.gov === f.ruler) return null;               // 군주는 태수 반란 대상이 아니다
+    var o = st.officers[c.gov];
+    if (!o || o.status !== 'active' || o.faction !== c.owner) return null;
+    return o;
+  }
+  function govRebelChance(st, cityName) {
+    var c = st.cities[cityName];
+    var o = governorOf(st, cityName);
+    if (!c || !o) return 0;
+    var f = st.factions[c.owner];
+    if (!f) return 0;
+    if (citiesOf(st, c.owner).length <= 1) return 0;   // 마지막 한 성은 본거지
+    if (c.name === f.capital) return 0;                // 본거지(치소) 제외
+    var loy = o.loyalty || 0;
+    if (loy > GOV_REBEL_LOYAL) return 0;
+    var ch = GOV_REBEL_BASE + Math.round((GOV_REBEL_LOYAL - loy) * 1.6);
+    if (c.order <= 30) ch += 5;
+    return clamp(Math.round(ch), 5, 85);
+  }
+  function governorRiskCities(st, fid) {
+    fid = fid || st.playerFaction;
+    var out = [];
+    citiesOf(st, fid).forEach(function (c) {
+      var o = governorOf(st, c.name);
+      if (!o) return;
+      var f = st.factions[fid];
+      if (citiesOf(st, fid).length <= 1 || c.name === (f && f.capital)) return;
+      var loy = o.loyalty || 0;
+      if (loy > GOV_WARN_LOYAL) return;
+      out.push({ city: c.name, gov: o.name, loyalty: loy, danger: loy <= GOV_REBEL_LOYAL, chance: govRebelChance(st, c.name) });
+    });
+    return out;
+  }
+  function uniqueFactionId(st, base) {
+    var id = base, i = 2;
+    while (st.factions[id]) { id = base + i; i++; }
+    return id;
+  }
+  function unusedFactionColor(st) {
+    var pal = ['#7a3f8a', '#2f7a5a', '#8a6a2f', '#2f5a8a', '#8a2f5a', '#5a7a2f', '#4a4a8a', '#8a4a2f', '#2f8a7a', '#6a4a8a'];
+    var used = {};
+    Object.keys(st.factions).forEach(function (k) { if (st.factions[k]) used[st.factions[k].color] = 1; });
+    for (var i = 0; i < pal.length; i++) if (!used[pal[i]]) return pal[i];
+    return pal[Object.keys(st.factions).length % pal.length];
+  }
+  function govRebelCity(st, cityName) {
+    var c = st.cities[cityName];
+    var o = governorOf(st, cityName);
+    if (!c || !o) return null;
+    var oldFid = c.owner;
+    var oldF = st.factions[oldFid];
+    var gName = o.name;
+    var loy = o.loyalty || 0;
+    /* 배반 — 국경을 맞댄 적대 세력(동맹·정전 제외)의 성에 바친다 */
+    var bestE = null, bestPow = -1;
+    (SG3.city(c.name).adj || []).forEach(function (n) {
+      var t = st.cities[n];
+      if (!t || !t.owner || t.owner === oldFid) return;
+      if (isAlly(st, oldFid, t.owner) || isTruce(st, oldFid, t.owner)) return;
+      var f2 = st.factions[t.owner];
+      if (!f2 || !f2.alive) return;
+      var pw = power(st, t.owner);
+      if (pw > bestPow) { bestPow = pw; bestE = t.owner; }
+    });
+    var ev = { city: cityName, governor: gName, fromFid: oldFid, fromName: oldF ? oldF.name : '', turn: st.turn };
+    if (bestE && roll(GOV_DEFECT_PCT)) {
+      var ef = st.factions[bestE];
+      c.owner = bestE;
+      c.gov = ef.ruler || gName;
+      c.advisor = null;
+      c.order = clamp((c.order || 0) - 6, 0, 100);
+      dropDelegations(st, c.name);
+      o.faction = bestE;
+      o.loyalty = 60;
+      o.acted = true;
+      /* 성 안의 다른 장수 — 충성이 높으면 옛 세력으로 물러난다 */
+      var stayF = {};
+      (c.officers || []).slice().forEach(function (n) {
+        var x = st.officers[n];
+        if (!x || x.status !== 'active' || x.faction !== oldFid || n === gName) return;
+        if ((x.loyalty || 0) >= 60) {
+          var dest = citiesOf(st, oldFid).filter(function (cc) { return cc.name !== cityName; })
+            .sort(function (a, b) { return b.troops - a.troops; })[0];
+          if (dest) {
+            var tr = Math.max(0, Math.round(x.troops || 0));
+            c.troops = Math.max(0, c.troops - tr);
+            c.officers = c.officers.filter(function (z) { return z !== n; });
+            x.city = dest.name;
+            if (dest.officers.indexOf(n) < 0) dest.officers.push(n);
+          }
+        } else {
+          x.faction = bestE;
+          stayF[n] = 1;
+        }
+      });
+      autoGovernors(st);
+      addLog(st, '🏳 배반 — ' + cityName + '의 태수 ' + gName + '이(가) 성을 들고 ' + ef.name + '군에 투항했다!');
+      notifyHumanFactions(st, oldFid, 'battle', '🏳 ' + cityName + ' 태수 ' + gName + '이(가) ' + ef.name + '군에 성을 바치다', 4);
+      notice(st, '🏳 ' + cityName + '의 태수 ' + gName + '이(가) ' + ef.name + '군에 성을 바치고 배반했다!');
+      ev.type = 'defect'; ev.toFid = bestE; ev.toName = ef.name;
+      if (ef.ruler && st.officers[ef.ruler]) {
+        chronAdd(st, bestE, 'capture', cityName + ' — 태수 ' + gName + '의 배반으로 ' + ef.name + '군에 들어오다', 4);
+      }
+      checkFactionAlive(st, oldFid);
+    } else {
+      /* 독립 — 새 세력 ○○군 */
+      var nfid = uniqueFactionId(st, 'rebel_' + lifeHash(gName + cityName));
+      st.factions[nfid] = {
+        id: nfid, name: gName + '군', color: unusedFactionColor(st), ruler: gName,
+        alive: true, ai: !isHumanFaction(st, oldFid), capital: cityName,
+        trust: 40, taxRate: TAX_DEFAULT, title: 0, strategist: null, generals: []
+      };
+      c.owner = nfid;
+      c.gov = gName;
+      c.advisor = null;
+      c.order = clamp((c.order || 0) - 4, 0, 100);
+      dropDelegations(st, c.name);
+      o.faction = nfid;
+      o.loyalty = 100;
+      o.acted = true;
+      /* 성 안의 다른 장수 — 충성이 높으면 옛 세력의 다른 성으로 물러난다 */
+      (c.officers || []).slice().forEach(function (n) {
+        var x = st.officers[n];
+        if (!x || x.status !== 'active' || x.faction !== oldFid || n === gName) return;
+        if ((x.loyalty || 0) >= 60) {
+          var dest2 = citiesOf(st, oldFid).filter(function (cc) { return cc.name !== cityName; })
+            .sort(function (a, b) { return b.troops - a.troops; })[0];
+          if (dest2) {
+            var tr2 = Math.max(0, Math.round(x.troops || 0));
+            c.troops = Math.max(0, c.troops - tr2);
+            c.officers = c.officers.filter(function (z) { return z !== n; });
+            x.city = dest2.name;
+            if (dest2.officers.indexOf(n) < 0) dest2.officers.push(n);
+          }
+        } else {
+          x.faction = nfid;
+          x.loyalty = Math.max(x.loyalty || 0, 70);
+        }
+      });
+      autoAssignCity(st, c, 0.8);
+      addLog(st, '🚩 반란 — ' + cityName + '의 태수 ' + gName + '이(가) 독립하여 ' + gName + '군을 세웠다! (성 1개)' );
+      notifyHumanFactions(st, oldFid, 'battle', '🚩 ' + cityName + ' 태수 ' + gName + '이(가) 독립하여 ' + gName + '군을 세우다', 4);
+      notice(st, '🚩 반란! ' + cityName + '의 태수 ' + gName + '이(가) 독립하여 ' + gName + '군을 세웠다!');
+      ev.type = 'rebel'; ev.toFid = nfid; ev.toName = gName + '군';
+      chronAdd(st, nfid, 'start', gName + '이(가) ' + cityName + '에서 독립하여 ' + gName + '군을 세우다', 6);
+      checkFactionAlive(st, oldFid);
+    }
+    ev.loyalty = loy;
+    ev.troops = Math.round(c.troops || 0);
+    return ev;
+  }
+  function notifyHumanFactions(st, fid, kind, text, imp) {
+    humanFactions(st).forEach(function (hf) {
+      if (st.factions[hf] && st.factions[hf].alive) chronAdd(st, hf, kind, text, imp);
+    });
+  }
+  function rollGovernorRebellions(st) {
+    var out = [];
+    if (!st || !st.cities) return out;
+    var names = Object.keys(st.cities);
+    for (var i = 0; i < names.length; i++) {
+      var cn = names[i];
+      var c = st.cities[cn];
+      if (!c || !c.owner || !st.factions[c.owner] || !st.factions[c.owner].alive) continue;
+      var ch = govRebelChance(st, cn);
+      if (ch <= 0) continue;
+      if (!roll(ch)) continue;
+      var ev = govRebelCity(st, cn);
+      if (ev) {
+        out.push(ev);
+        st.pendingRebellions.push(ev);
+      }
+    }
+    if (st.pendingRebellions.length > 6) st.pendingRebellions = st.pendingRebellions.slice(-6);
+    return out;
+  }
+  function popPendingRebellion(st) {
+    if (!st || !st.pendingRebellions || !st.pendingRebellions.length) return null;
+    return st.pendingRebellions.shift();
+  }
+  /* 플레이어 성의 '불온한 기운' 경고 — 충성 55 이하 태수가 있으면 달마다 한 번 알린다 */
+  function govWarnTick(st) {
+    var out = governorRiskCities(st, st.playerFaction);
+    out.forEach(function (w) {
+      var c = st.cities[w.city];
+      if (!c) return;
+      if (w.danger && !c.govWarned) {
+        c.govWarned = true;
+        notice(st, '⚠ 불온한 기운 — ' + w.city + ' 태수 ' + w.gov + '의 충성이 ' + w.loyalty + '. 방치하면 독립·배반한다! (인사 → 포상으로 달래라)');
+      } else if (!w.danger && c.govWarned === 2) {
+        c.govWarned = 2;
+      }
+    });
+    Object.keys(st.cities).forEach(function (cn) {
+      var c = st.cities[cn];
+      if (!c || c.owner !== st.playerFaction) return;
+      var o = governorOf(st, cn);
+      var loy = o ? (o.loyalty || 0) : 100;
+      if (loy > GOV_WARN_LOYAL) c.govWarned = 0;
+    });
+    return out;
+  }
+
   function completeMonth(st) {
     st.phase = 'player';
     st.month++;
@@ -4475,6 +5202,10 @@ var SG3Engine = (function () {
     Object.keys(st.instigated || {}).forEach(function (k) {
       if (!st.instigated[k] || st.instigated[k] <= st.turn) delete st.instigated[k];
     });
+    /* 84차 — 기한이 지난 정전(🕊) 정리 */
+    Object.keys(st.truces || {}).forEach(function (k) {
+      if (!st.truces[k] || st.truces[k] <= st.turn) delete st.truces[k];
+    });
     if (st.factions[st.playerFaction] && st.factions[st.playerFaction].alive) {
       addLog(st, '── ' + st.year + '년 ' + st.month + '월 ──');
     }
@@ -4484,6 +5215,11 @@ var SG3Engine = (function () {
     healWounded(st);
     // 새해 — 세월이 흘러 어른이 된 인재가 연고 성의 재야에 나타난다
     if (st.month === 1) autoDebut(st);
+    /* 84차 — 수명(자연사): 건강 악화 예고와 사망·군주 승계 */
+    try { lifeTick(st); } catch (eLife) { /* 수명 처리 오류가 달 넘김을 막지 않는다 */ }
+    /* 84차 — 충성이 낮은 태수의 독립·배반, 플레이어 성 불온한 기운 경고 */
+    try { rollGovernorRebellions(st); } catch (eReb) { /* 반란 처리 오류가 달 넘김을 막지 않는다 */ }
+    try { govWarnTick(st); } catch (eWarn) { /* 무시 */ }
     // 역사 이벤트 (연환계·삼고초려) — 조건이 맞으면 대기 목록에 쌓인다
     tickHistoryEvents(st);
   }
@@ -4591,6 +5327,9 @@ var SG3Engine = (function () {
       var chang = 0;
       if (c.order < 45) chang -= 1;
       if (r && r.charm > 80) chang += (o.loyalty < 95 ? 1 : 0);
+      /* 84차 — 인연 동료가 같은 휘하에 있으면 충성 +1(최대 95), 원수가 함께 있으면 -2 */
+      var bdl = bondLoyaltyDelta(st, o);
+      if (bdl) chang += bdl;
       if (o.loyalty < 100 && chang !== 0) o.loyalty = clamp(o.loyalty + chang, 0, 100);
       // 충성이 바닥나면 재야로
       if (o.loyalty <= 12 && st.factions[o.faction].ruler !== on) {
@@ -4681,10 +5420,14 @@ var SG3Engine = (function () {
     var atkCap = Math.min(actions, 4);
     var usedFrom = {}, usedTo = {};
     var maxPb = aiMaxPlayerAttacks(st);
+    /* 84차 — 한 달에 이미 공격이 예약된 성(이미 침공한 플레이어 성 포함)에는 다른 세력이 겹쳐 달려들지 않게 한다 */
+    var pbTo = {};
+    (st.pendingBattles || []).forEach(function (pb0) { if (pb0 && pb0.to) pbTo[pb0.to] = 1; });
     for (var ak = 0; ak < atkCap; ak++) {
-      var atk = chooseAttack(st, f, { usedFrom: usedFrom, usedTo: usedTo });
+      var atk = chooseAttack(st, f, { usedFrom: usedFrom, usedTo: usedTo, skipTargets: pbTo, skipHuman: (st.pendingBattles || []).length >= maxPb });
       if (!atk) break;
       usedFrom[atk.from] = 1; usedTo[atk.to] = 1;
+      pbTo[atk.to] = 1;
       var defender = st.cities[atk.to];
       if (defender.owner && isHumanFaction(st, defender.owner)) {
         if (st.pendingBattles.length < maxPb) {
@@ -4836,7 +5579,7 @@ var SG3Engine = (function () {
     var jt = f.jointTarget;
     if (jt && jt.city) {
       var jc = st.cities[jt.city];
-      if (!jc || !jc.owner || jc.owner === f.id || isAlly(st, f.id, jc.owner) || jt.until <= st.turn) {
+      if (!jc || !jc.owner || jc.owner === f.id || isAlly(st, f.id, jc.owner) || isTruce(st, f.id, jc.owner) || jt.until <= st.turn) {
         f.jointTarget = null;
       } else {
         var jcands = cs.filter(function (c) { return c.troops >= 4000 && isAdj(c.name, jt.city); });
@@ -4861,6 +5604,7 @@ var SG3Engine = (function () {
         var t = st.cities[n];
         if (!t || !t.owner || t.owner === f.id || t.owner === st.playerFaction) return;
         if (isAlly(st, f.id, t.owner)) return;
+        if (isTruce(st, f.id, t.owner)) return;
         if (!instigateUntil(st, f.id, t.owner)) return;
         var need = t.troops * (1 + Math.min(t.def || 0, 300) / 320);
         var sc = c.troops - need * 0.5;        // 전력이 조금 모자라도 미러 간다
@@ -4886,7 +5630,10 @@ var SG3Engine = (function () {
         var t = st.cities[n];
         if (!t || t.owner === f.id) return;
         if (t.owner && isAlly(st, f.id, t.owner)) return;
+        if (t.owner && isTruce(st, f.id, t.owner)) return;
         if (usedTo && usedTo[n]) return;
+        if (opts.skipTargets && opts.skipTargets[n]) return;
+        if (opts.skipHuman && t.owner && isHumanFaction(st, t.owner)) return;
         if (t.owner && isHumanFaction(st, t.owner) && !canInvade) return;
         var need = t.troops * (1 + Math.min(t.def || 0, 300) / 320) * dm.aiNeed;
         var score = c.troops - need;
@@ -5169,24 +5916,37 @@ var SG3Engine = (function () {
     var held = treasuresOf(st, name);
     if (choice === 'hire') {
       if (o.hireTried) return fail(name + '은(는) 이미 등용을 거절했다. 석방하거나 참수하라.');
+      /* 84차 — ④ 의리·원수: 살아 있는 의리 동료·원수 관계 세력에는 즉시 거부한다 */
+      var refusal = hireRefusalFor(st, name, st.playerFaction);
+      if (refusal) {
+        o.hireTried = true;
+        o.refusalMsg = refusal.msg;
+        addLog(st, name + ' — ' + refusal.why + ' (등용 거부)');
+        return { ok: true, failed: true, refused: true, refusal: refusal, msg: refusal.msg };
+      }
       var r = rulerOf(st, st.playerFaction);
       var chance = 40 + Math.floor(r.charm / 3) + Math.floor(r.pol / 5) - Math.floor(effStat(st, name, 'intel') / 6);
       if (roll(chance)) {
+        var bl = bondJoinLoyalty(st, name, st.playerFaction);
+        var rp = rivalJoinPenalty(st, name, st.playerFaction);
         o.status = 'active';
         o.faction = st.playerFaction;
-        o.loyalty = 65;
+        o.loyalty = clamp(65 + bl.bonus - rp.penalty, 20, 100);
         o.troops = 0;
         var c = o.prisonCity && st.cities[o.prisonCity] && st.cities[o.prisonCity].owner === st.playerFaction
           ? st.cities[o.prisonCity] : citiesOf(st, st.playerFaction)[0];
         o.city = c.name;
         if (c.officers.indexOf(name) < 0) c.officers.push(name);
         st.stats.captured++;
-        addLog(st, name + '이(가) 항복하여 우리 휘하가 되었다!');
+        addLog(st, name + '이(가) 항복하여 우리 휘하가 되었다!' + (bl.bonus ? ' (' + bl.why + ' 인연 — 충성 +' + bl.bonus + ')' : ''));
         /* 78차 — 세력 연대기: 포로 투항 */
         if (notableOfficer(name)) {
           chronAdd(st, st.playerFaction, 'recruit', '명장 ' + name + josa(name, '이', '가') + ' 항복하여 우리 휘하에 들다', 4);
         }
-        return { ok: true, msg: name + ' 등용 성공! (충성 65)' + (held.length ? ' · 보유 보물 유지: ' + held.join('·') : '') };
+        return { ok: true, msg: name + ' 등용 성공! (충성 ' + o.loyalty + ')' +
+          (bl.bonus ? ' · ✦ 인연 ' + bl.why + ' — 충성 +' + bl.bonus : '') +
+          (rp.penalty ? ' · 원수 ' + rp.who + ' — 충성 -' + rp.penalty : '') +
+          (held.length ? ' · 보유 보물 유지: ' + held.join('·') : '') };
       }
       /* 등용에 실패해도 바로 놓아 주지 않는다 — 석방/참수를 다시 고르게 한다 */
       o.hireTried = true;
@@ -5597,6 +6357,11 @@ var SG3Engine = (function () {
   var META_KEY = 'samgukji3_meta';
   var LEGACY_SAVE_KEY = 'samgukji3_save';
   var ACTIVE_KEY = 'samgukji3_active_slot';
+  /* 84차 — ⑧ 자동저장 전용 칸: 수동 슬롯 1~5와 완전히 따로 둔다.
+     매달·행동 뒤 자동저장은 오직 이 키에만 쓰고, 수동 슬롯은 사용자가 [저장]을 확인했을 때만 바뀐다. */
+  var AUTO_KEY = 'samgukji3_autosave';
+  var AUTO_META_KEY = 'samgukji3_autosave_meta';
+  var AUTO_SLOT = 0;
   var GLORY_KEY = 'samgukji3_glory';    // 명예의 전당 — 천하통일 기록
   var CUSTOM_KEY = 'samgukji3_custom';  // 신무장 — 사용자가 만든 장수
   var CUSTOM_POINT = 400;               // 신무장 6대 능력치 합계 상한
@@ -5807,6 +6572,12 @@ var SG3Engine = (function () {
       }
     });
     if (!st.pendingRevolts) st.pendingRevolts = [];
+    /* 84차 — 수명 · 정전 · 반란 알림 필드 (옛 세이브 이관) */
+    if (st.lifespan === undefined) st.lifespan = lifespanPref();
+    if (!st.truces || typeof st.truces !== 'object') st.truces = {};
+    if (Object.prototype.toString.call(st.pendingDeaths) !== '[object Array]') st.pendingDeaths = [];
+    if (Object.prototype.toString.call(st.pendingRebellions) !== '[object Array]') st.pendingRebellions = [];
+    ensureOfficerLifeAll(st);
     /* 관계·밀정 — 없던 시절의 세이브 */
     if (!st.relations || typeof st.relations !== 'object') st.relations = {};
     if (!st.spies || typeof st.spies !== 'object') st.spies = {};
@@ -6003,6 +6774,47 @@ var SG3Engine = (function () {
     writeKey(META_KEY, JSON.stringify(m));   // 마지막 저장 칸 (옛 코드가 읽는 자리)
     setActiveSlot(i + 1);
     return true;
+  }
+  /* 84차 — 자동저장: 오직 AUTO_KEY 칸에만 쓴다 (수동 슬롯 1~5는 건드리지 않는다) */
+  function autosave(st) {
+    if (!st) return false;
+    var m = metaOf(st, AUTO_SLOT);
+    m.auto = true;
+    if (!writeKey(AUTO_KEY, JSON.stringify(st))) return false;
+    writeKey(AUTO_META_KEY, JSON.stringify(m));
+    writeKey(META_KEY, JSON.stringify(m));   // 옛 코드·첫 화면이 읽는 마지막 저장 요약
+    return true;
+  }
+  function autoMeta() {
+    var raw = readKey(AUTO_META_KEY);
+    if (raw) {
+      try { var m = JSON.parse(raw); if (m && typeof m === 'object') return m; } catch (e) { /* 무시 */ }
+    }
+    var st = parseRaw(readKey(AUTO_KEY));
+    if (!st) return null;
+    var mm = metaOf(st, AUTO_SLOT);
+    mm.savedAt = null;
+    mm.derived = 1;
+    writeKey(AUTO_META_KEY, JSON.stringify(mm));
+    return mm;
+  }
+  function listAuto() {
+    var raw = readKey(AUTO_KEY);
+    var m = raw ? autoMeta() : null;
+    var ok = !!(raw && m);
+    return { slot: AUTO_SLOT, auto: true, exists: ok, meta: ok ? m : null, bytes: raw ? raw.length : 0 };
+  }
+  function loadAuto() {
+    var s = parseRaw(readKey(AUTO_KEY));
+    return s ? migrate(s) : null;
+  }
+  function deleteAuto() {
+    dropKey(AUTO_KEY);
+    dropKey(AUTO_META_KEY);
+    var lg = legacyMeta();
+    if (lg && Number(lg.slot) === AUTO_SLOT) dropKey(META_KEY);
+    syncLegacyMeta();
+    return !readKey(AUTO_KEY);
   }
   function load(slot) {
     var i = slotIdx(slot);
@@ -6418,7 +7230,10 @@ var SG3Engine = (function () {
   var DEBATE_BONUS = {
     hire: { win: 45, draw: 15, lose: -10, instant: 18 },
     ally: { win: 35, draw: 12, lose: -10, instant: 18 },
-    gift: { win: 10, draw: 4, lose: 0, instant: 0 }
+    gift: { win: 10, draw: 4, lose: 0, instant: 0 },
+    /* 84차 — 정전·항복 권고 설전 */
+    truce: { win: 35, draw: 12, lose: -10, instant: 18 },
+    surrender: { win: 30, draw: 10, lose: -10, instant: 18 }
   };
   function debateBeats(a, b) {
     var ia = DEBATE_CARD_INFO[a], ib = DEBATE_CARD_INFO[b];
@@ -6598,6 +7413,7 @@ var SG3Engine = (function () {
     takeSortieSupply: takeSortieSupply,
     applyBattleResult: applyBattleResult,
     endTurn: endTurn,
+    completeMonth: completeMonth,
     /* 83차 — 침공 유예 · AI 행동·흡수 · 방어전 공격 부대 병력 (검증용 공개) */
     aiInvadeAfterMonths: aiInvadeAfterMonths,
     aiCanInvadePlayer: aiCanInvadePlayer,
@@ -6626,6 +7442,15 @@ var SG3Engine = (function () {
     listSaves: listSaves,
     deleteSave: deleteSave,
     clearSave: clearSave,
+    /* 84차 — 자동저장 전용 칸 */
+    autosave: autosave,
+    loadAuto: loadAuto,
+    listAuto: listAuto,
+    deleteAuto: deleteAuto,
+    autoMeta: autoMeta,
+    AUTO_KEY: AUTO_KEY,
+    AUTO_META_KEY: AUTO_META_KEY,
+    AUTO_SLOT: AUTO_SLOT,
     activeSlot: activeSlot,
     setActiveSlot: setActiveSlot,
     SLOT_COUNT: SLOT_COUNT,
@@ -6848,6 +7673,44 @@ var SG3Engine = (function () {
     debatePlay: debatePlay,
     debateBonusFor: debateBonusFor,
     debateFromParam: debateFromParam,
+    /* 84차 — 수명·사망·승계 / 정전·항복 권고 / 의리·원수 / 태수 반란 */
+    LIFESPAN_MIN: LIFESPAN_MIN,
+    LIFESPAN_MAX: LIFESPAN_MAX,
+    LIFESPAN_NOTABLE_BONUS: LIFESPAN_NOTABLE_BONUS,
+    lifeEnabled: lifeEnabled,
+    lifespanYearsOf: lifespanYearsOf,
+    ensureOfficerLife: ensureOfficerLife,
+    lifeTick: lifeTick,
+    popPendingDeath: popPendingDeath,
+    pickHeir: pickHeir,
+    familyKeyOf: familyKeyOf,
+    setLifespan: setLifespan,
+    lifespanPref: lifespanPref,
+    GOLD_TRUCE: C.GOLD_TRUCE,
+    TRUCE_MONTHS: C.TRUCE_MONTHS,
+    SURRENDER_RATIO: C.SURRENDER_RATIO,
+    isTruce: isTruce,
+    setTruce: setTruce,
+    breakTruce: breakTruce,
+    truceState: truceState,
+    truceLeft: truceLeft,
+    truceChance: truceChance,
+    truceUntil: function (st, a, b) { return isTruce(st, a, b) ? st.truces[allyKey(a, b)] : 0; },
+    surrenderEligible: surrenderEligible,
+    surrenderChance: surrenderChance,
+    surrenderNeedRatio: surrenderNeedRatio,
+    hireRefusalFor: hireRefusalFor,
+    bondJoinLoyalty: bondJoinLoyalty,
+    rivalJoinPenalty: rivalJoinPenalty,
+    bondLoyaltyDelta: bondLoyaltyDelta,
+    LOYAL_BOND_KINDS: LOYAL_BOND_KINDS,
+    GOV_REBEL_LOYAL: GOV_REBEL_LOYAL,
+    GOV_WARN_LOYAL: GOV_WARN_LOYAL,
+    govRebelChance: govRebelChance,
+    governorRiskCities: governorRiskCities,
+    rollGovernorRebellions: rollGovernorRebellions,
+    popPendingRebellion: popPendingRebellion,
+    govWarnTick: govWarnTick,
     SAVE_KEY: SAVE_KEY,
     SAVE_KEY2: SAVE_KEY2,
     META_KEY: META_KEY
