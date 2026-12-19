@@ -7,7 +7,12 @@
 var SG3Battle = (function () {
   'use strict';
 
-  var W = 12, H = 10;
+  /* 80차 — 성안 2줄(0·1행) + 성벽(2행) + 성 바깥(3~8행) 9×9 전장 · 육각 타일 확대 */
+  var W = 9, H = 9;
+  var WALL_Y = 2;               // 성벽 줄 (성문 4·5열)
+  var GATE_COLS = [4, 5];
+  var CLIMB_TURNS = 3;          // 등성(성벽 타고 오르기) 3합 소요
+  var CLIMB_LOSS_PCT = 15;      // 등성 시작 시 방어군 집중포화로 현재 병력의 15% 손실
   var TURN_LIMIT = 30;
   /* 혼란 계랍 — 행뚜이 엉킨 부대는 공·방이 함께 준다 */
   var CONFUSED_POW = 0.78, CONFUSED_DEF = 0.82;
@@ -370,8 +375,8 @@ var SG3Battle = (function () {
     for (var y = 0; y < H; y++) {
       for (var x = 0; x < W; x++) {
         var t = 'p';
-        if (y === 1) t = (x === 5 || x === 6) ? 'g' : 'w';
-        else if (y >= 2) {
+        if (y === WALL_Y) t = GATE_COLS.indexOf(x) >= 0 ? 'g' : 'w';
+        else if (y > WALL_Y) {
           var r = Math.random();
           if (kind === '수상') {
             if (r < prob.r) t = 'r';
@@ -395,9 +400,9 @@ var SG3Battle = (function () {
     /* 한 칸짜리 점이 흩어진 잡음보다, 몇 군데가 뭉친 자연스러운 결이 낫다 */
     function grow(kindChar, seeds, size) {
       for (var s = 0; s < seeds; s++) {
-        var sx = ri(0, W - 1), sy = ri(2, H - 1), n = ri(2, size);
+        var sx = ri(0, W - 1), sy = ri(WALL_Y + 1, H - 1), n = ri(2, size);
         for (var k = 0; k < n; k++) {
-          if (sx < 0 || sy < 2 || sx >= W || sy >= H) break;
+          if (sx < 0 || sy <= WALL_Y || sx >= W || sy >= H) break;
           g[idx(sx, sy)].t = kindChar;
           sx += ri(-1, 1); sy += ri(-1, 1);
         }
@@ -407,10 +412,10 @@ var SG3Battle = (function () {
     else if (kind === '산악') { grow('h', 2, 6); grow('f', 1, 4); grow('m', 1, 3); }
     else { grow('f', 1, 4); grow('h', 1, 3); grow('m', 1, 3); grow('r', 1, 3); }
 
-    // 성 안 수비군 병량고
-    g[idx(9, 0)] = { t: 's', gateHp: 0, gateMax: 0, fire: 0, raided: false };
-    // 성문 앞 칸은 반드시 땅 — 육각에서 성문 (5,1)·(6,1) 아래 이웃은 (5,2)·(6,2)·(7,2)
-    [[5, 2], [6, 2], [7, 2]].forEach(function (q) { var i = idx(q[0], q[1]); if (!isWalk(g[i].t)) g[i].t = 'p'; });
+    // 80차 — 성안 2줄: 0행(뒷줄)·1행(앞줄). 병량고는 뒷줄 오른쪽 (7,0)
+    g[idx(W - 2, 0)] = { t: 's', gateHp: 0, gateMax: 0, fire: 0, raided: false };
+    // 성문 앞 칸은 반드시 땅 — 육각에서 성문 (4,2)·(5,2) 아래 이웃은 (3,3)·(4,3)·(5,3)
+    [[3, WALL_Y + 1], [4, WALL_Y + 1], [5, WALL_Y + 1]].forEach(function (q) { var i = idx(q[0], q[1]); if (!isWalk(g[i].t)) g[i].t = 'p'; });
     // 아군이 서는 맨 아랫줄은 땅으로
     for (var yy = H - 2; yy < H; yy++) {
       for (var xx = 0; xx < W; xx++) if (!isWalk(g[idx(xx, yy)].t)) g[idx(xx, yy)].t = 'p';
@@ -421,7 +426,7 @@ var SG3Battle = (function () {
     /* 걸어서 성문 앞까지 닿는지 확인하고, 끊긴 곳은 강을 메워 길을 낸다 (6방향 육각 BFS) */
     function reachFromGate() {
       var seen = {}, q = [];
-      var starts = [[5, 2], [6, 2], [7, 2]];
+      var starts = [[3, WALL_Y + 1], [4, WALL_Y + 1], [5, WALL_Y + 1]];
       starts.forEach(function (p) { seen[p[0] + ',' + p[1]] = 1; q.push({ x: p[0], y: p[1] }); });
       while (q.length) {
         var n = q.shift();
@@ -445,17 +450,17 @@ var SG3Battle = (function () {
           if (isWalk(g[idx(ax, ay)].t) && !reach[ax + ',' + ay]) {
             bad = true;
             // 제 열을 따라 위로 강을 메운다
-            for (var cy = ay; cy >= 2; cy--) {
+            for (var cy = ay; cy >= WALL_Y + 1; cy--) {
               if (!isWalk(g[idx(ax, cy)].t)) g[idx(ax, cy)].t = 'p';
             }
             // 성문 쪽으로 가로질러 메운다
-            var stepX = ax < 5 ? 1 : (ax > 6 ? -1 : 0);
+            var stepX = ax < GATE_COLS[0] ? 1 : (ax > GATE_COLS[GATE_COLS.length - 1] ? -1 : 0);
             var cx2 = ax;
             for (var m2 = 0; m2 < W && stepX; m2++) {
-              if (cx2 >= 5 && cx2 <= 6) break;
+              if (cx2 >= GATE_COLS[0] && cx2 <= GATE_COLS[GATE_COLS.length - 1]) break;
               cx2 += stepX;
               if (cx2 < 0 || cx2 >= W) break;
-              if (!isWalk(g[idx(cx2, 2)].t)) g[idx(cx2, 2)].t = 'p';
+              if (!isWalk(g[idx(cx2, WALL_Y + 1)].t)) g[idx(cx2, WALL_Y + 1)].t = 'p';
               if (!isWalk(g[idx(cx2, ay)].t)) g[idx(cx2, ay)].t = 'p';
             }
           }
@@ -502,8 +507,8 @@ var SG3Battle = (function () {
     b.units.forEach(function (u) {
       if (u && u.side === 'def' && u.alive) u.morale = clamp((u.morale || 0) - AMBUSH_MORALE_CUT, 15, 999);
     });
-    /* 잠입 장수가 공격군 부대로 합류 — 성벽 안쪽(7,1)에서 시작 */
-    var u2 = buildAmbushUnit(ao, 'AAB', troops, 7, 1, 112 + (atkMoralBuff || 0));
+    /* 잠입 장수가 공격군 부대로 합류 — 성 안 앞줄(7,1)에서 시작 */
+    var u2 = buildAmbushUnit(ao, 'AAB', troops, W - 2, 1, 112 + (atkMoralBuff || 0));
     b.units.push(u2);
     b.ambush = { officer: ab.officer, city: to.name, faction: atkFid, unitId: u2.id,
       troops: troops, gateCutPct: Math.round(AMBUSH_GATE_CUT * 100), moraleCut: AMBUSH_MORALE_CUT };
@@ -595,7 +600,10 @@ var SG3Battle = (function () {
     b.startAtkTroops = atkTroops;
     atkPlan.forEach(function (pl, i) {
       var o = SG3Engine.officerObj(st, pl.n);
-      var built = buildUnit(o, 'atk', 'A' + i, pl.t, from, 2 + i * 2, H - 1 - (i % 2), 100 + atkMoralBuff);
+      /* 80차 — 9열 전장에 고루 펼친다: x 0·2·4·6·8, 짝/홀 번갈아 두 줄 */
+      var ax = Math.round(i * (W - 1) / 4);
+      if (atkNames.length <= 1) ax = 4;
+      var built = buildUnit(o, 'atk', 'A' + i, pl.t, from, ax, H - 1 - (i % 2), 100 + atkMoralBuff);
       b.units.push(built.unit);
       if (built.reserve) b.reserves.push(built.reserve);
     });
@@ -626,9 +634,9 @@ var SG3Battle = (function () {
       }
     }
     b.startDefTroops = defAssigned + reserve > 0 ? defAssigned + reserve : defTroops;
-    /* 수비 배치 — 성벽 위(y=1)와 성 안(y=0)을 섮는다. 성벽 칸에 선 수비군은
+    /* 수비 배치 — 성벽 위(WALL_Y행)와 성 안 2줄(0·1행)을 섞는다. 성벽 칸에 선 수비군은
        높은 곳에서 원거리·근접으로 막고 받는 피해가 38% 줄어든다. */
-    var DEF_SPOTS = [[3, 1], [1, 0], [8, 1], [10, 0], [5, 0]];
+    var DEF_SPOTS = [[1, WALL_Y], [7, WALL_Y], [1, 0], [8, 0], [4, 0]];
     defPlan.forEach(function (pl, i) {
       var o = SG3Engine.officerObj(st, pl.n);
       var sp = DEF_SPOTS[i % DEF_SPOTS.length];
@@ -644,7 +652,7 @@ var SG3Battle = (function () {
         troops: defTroops, startTroops: defTroops, maxTroops: defTroops,
         morale: 80, type: '보병', want: '보병', shots: 0, shotsMax: 0,
         train: clamp(Math.round(typeof to.train === 'number' ? to.train : 50), 0, 100),
-        x: 5, y: 0,
+        x: 4, y: 1,
         moved: false, acted: false, alive: true,
         force: 50, intel: 50, land: 50, water: 50, trait: null
       });
@@ -832,7 +840,7 @@ var SG3Battle = (function () {
     if (b.over) return { ok: false, msg: '전투가 끝났다.' };
     if (!u || !u.alive) return { ok: false, msg: '이 부대는 이미 궤주했다.' };
     if (b.side !== u.side) return { ok: false, msg: '아직 우리 차례가 아니다.' };
-    if (u.moved) return { ok: false, msg: '이미 이동했다.' };
+    if (u.moved) return { ok: false, msg: u.climb ? '성벽을 오르는 중이다 (등반 ' + u.climb.stage + '/' + u.climb.total + ').' : '이미 이동했다.' };
     if (u._path && u._path.length) return { ok: false, msg: '아직 움직이는 중이다.' };
     if (!cell(b, x, y)) return { ok: false, msg: '전장 밖이다.' };
     if (unitAt(b, x, y)) return { ok: false, msg: '그 칸에는 이미 부대가 있다.' };
@@ -904,6 +912,124 @@ var SG3Battle = (function () {
   function wallText(b, u) {
     return onWall(b, u) ? '🛡️ 성벽 위 · 받는 피해 -' + WALL_GUARD_PCT + '%' : '';
   }
+  /* ---------- 80차 — 성벽 타고 오르기(등성) ----------
+     성문이 아직 부서지지 않았어도 성벽 바로 바깥 칸에 붙은 공격군 부대가 성벽을 탄다.
+     · 3합 소요: 1합째 명령과 함께 성 위 방어군의 집중포화로 병력 15% 손실, 등반 1/3(행동 종료)
+     · 2합째 등반 2/3 (행동 종료) · 3합째 등반 3/3 으로 성벽 위 도착(행동 종료)
+     · 그다음 합(4합째)부터 성벽 위에서 공격하거나 성안 2줄로 내려와 포위전을 펼친다. */
+  function onWallTile(b, u) {
+    if (!u) return false;
+    var c = cell(b, u.x, u.y);
+    return !!c && c.t === 'w';
+  }
+  function climbTargets(b, u) {
+    var out = [];
+    if (!b || !u || !u.alive || u.side !== 'atk' || u.climb) return out;
+    if (onWallTile(b, u)) return out;              // 이미 성벽 위
+    if (!isOutsideRow(u.y)) return out;            // 성벽 바깥에서만 오른다
+    var nb = neighbors(u.x, u.y);
+    for (var i = 0; i < nb.length; i++) {
+      var c = cell(b, nb[i].x, nb[i].y);
+      if (!c || c.t !== 'w') continue;
+      if (unitAt(b, nb[i].x, nb[i].y)) continue;   // 부대가 서 있는 성벽 칸은 오를 수 없다
+      out.push({ x: nb[i].x, y: nb[i].y });
+    }
+    return out;
+  }
+  function climbTargetAt(b, u, x, y) {
+    var list = climbTargets(b, u);
+    for (var i = 0; i < list.length; i++) if (list[i].x === x && list[i].y === y) return list[i];
+    return null;
+  }
+  function climbReady(b, u) {
+    if (!b || b.over) return { ok: false, msg: '전투가 끝났다.' };
+    if (!u || !u.alive) return { ok: false, msg: '이 부대는 이미 궤주했다.' };
+    if (b.side !== u.side) return { ok: false, msg: '아직 우리 차례가 아니다.' };
+    if (u.side !== 'atk') return { ok: false, msg: '성벽 등반은 공격군만 할 수 있다.' };
+    if (u.climb) return { ok: false, msg: u.name + ' 부대는 이미 성벽을 오르는 중이다 (등반 ' + u.climb.stage + '/' + u.climb.total + ').' };
+    if (u.acted) return { ok: false, msg: '이미 행동했다.' };
+    if (onWallTile(b, u)) return { ok: false, msg: '이미 성벽 위에 있다.' };
+    if (!isOutsideRow(u.y)) return { ok: false, msg: '성벽 바로 바깥 칸에 붙어야 오를 수 있다.' };
+    return { ok: true };
+  }
+  function climb(b, u, x, y) {
+    var chk = climbReady(b, u);
+    if (!chk.ok) return chk;
+    var list = climbTargets(b, u);
+    if (!list.length) return { ok: false, msg: '오를 수 있는 빈 성벽 칸이 없다 (성벽 바로 옆에 붙어라).' };
+    var to = null;
+    if (x !== undefined && x !== null) {
+      to = climbTargetAt(b, u, x, y);
+      if (!to) {
+        var tc = cell(b, x, y);
+        if (tc && tc.t === 'w' && unitAt(b, x, y)) return { ok: false, msg: '그 성벽 칸은 적이 지키고 있다 — 빈 성벽 칸을 고르라.' };
+        return { ok: false, msg: '바로 옆에 붙은 빈 성벽 칸만 오를 수 있다.' };
+      }
+    } else {
+      /* 가장 가까운(성문 쪽) 빈 성벽 칸을 고른다 */
+      var mid = (GATE_COLS[0] + GATE_COLS[GATE_COLS.length - 1]) / 2;
+      to = list.slice().sort(function (a, c) { return Math.abs(a.x - mid) - Math.abs(c.x - mid); })[0];
+    }
+    var loss = Math.max(1, Math.round(u.troops * CLIMB_LOSS_PCT / 100));
+    u.troops = Math.max(0, u.troops - loss);
+    noteTaken(u, loss);
+    u.climb = { total: CLIMB_TURNS, stage: 1, to: { x: to.x, y: to.y } };
+    u.acted = true; u.moved = true;
+    b.climbSeq = (b.climbSeq || 0) + 1;
+    b.lastClimb = { seq: b.climbSeq, kind: 'start', atk: u.name, officer: u.officer, x: u.x, y: u.y,
+      toX: to.x, toY: to.y, loss: loss, stage: 1, total: CLIMB_TURNS };
+    log(b, '🪜 ' + u.name + '이(가) 성벽을 타고 오른다! 등반 1/' + CLIMB_TURNS + ' — 성 위 방어군의 집중포화로 ' +
+      num(loss) + '명 사상 (남은 병력 ' + num(u.troops) + ')');
+    checkRout(b);
+    if (!u.alive) u.climb = null;
+    checkOver(b);
+    return { ok: true, loss: loss, stage: 1, total: CLIMB_TURNS, remain: Math.round(u.troops), to: to,
+      climb: u.climb || null };
+  }
+  /* 자기 차례가 돌아오면 등반을 한 단계 진행 — 마지막 단계에서 성벽 위로 올라선다 */
+  function advanceClimb(b, u) {
+    if (!u || !u.climb || !u.alive) { if (u) u.climb = null; return false; }
+    var cl = u.climb;
+    var stage = Math.min(cl.total, cl.stage + 1);
+    if (stage < cl.total) {
+      cl.stage = stage;
+      b.climbSeq = (b.climbSeq || 0) + 1;
+      b.lastClimb = { seq: b.climbSeq, kind: 'progress', atk: u.name, officer: u.officer, x: u.x, y: u.y,
+        toX: cl.to.x, toY: cl.to.y, stage: stage, total: cl.total, loss: 0 };
+      log(b, '🪜 ' + u.name + ' 부대 등반 ' + stage + '/' + cl.total + ' — 성벽을 오르는 중');
+      return true;
+    }
+    /* 3/3 — 성벽 위 도착. 자리가 막혔으면 빈 성벽 칸으로 비껴 올라간다 */
+    var dest = { x: cl.to.x, y: cl.to.y };
+    var dc = cell(b, dest.x, dest.y);
+    if (!dc || dc.t !== 'w' || unitAt(b, dest.x, dest.y)) {
+      var cands = [];
+      neighbors(cl.to.x, cl.to.y).forEach(function (p) {
+        var cc = cell(b, p.x, p.y);
+        if (cc && cc.t === 'w' && !unitAt(b, p.x, p.y)) cands.push(p);
+      });
+      neighbors(u.x, u.y).forEach(function (p) {
+        var cc = cell(b, p.x, p.y);
+        if (cc && cc.t === 'w' && !unitAt(b, p.x, p.y) && !cands.some(function (q) { return q.x === p.x && q.y === p.y; })) cands.push(p);
+      });
+      if (!cands.length) {
+        u.climb = null;
+        b.climbSeq = (b.climbSeq || 0) + 1;
+        b.lastClimb = { seq: b.climbSeq, kind: 'fail', atk: u.name, officer: u.officer, x: u.x, y: u.y, stage: cl.stage, total: cl.total };
+        log(b, '🪜 ' + u.name + ' 부대 등반 실패 — 성벽 위 자리가 막혀 내려왔다. 이번 합은 행동을 마쳤다.');
+        return true;
+      }
+      dest = cands[0];
+    }
+    u.x = dest.x; u.y = dest.y;
+    u.climb = null;
+    b.climbSeq = (b.climbSeq || 0) + 1;
+    b.lastClimb = { seq: b.climbSeq, kind: 'arrive', atk: u.name, officer: u.officer, x: u.x, y: u.y,
+      toX: dest.x, toY: dest.y, stage: cl.total, total: cl.total };
+    log(b, '🪜 ' + u.name + '이(가) 성벽 위에 올랐다! 등반 ' + cl.total + '/' + cl.total +
+      ' — 이번 합은 행동을 마쳤다 (다음 합부터 성벽 위에서 공격·성안 진입)');
+    return true;
+  }
   /* 치명타 — 무쌍·용맹한 장수가 조금 더 자주 터뜨린다 */
   function critChance(u) {
     if (!u) return CRIT_P;
@@ -966,9 +1092,11 @@ var SG3Battle = (function () {
     return r;
   }
 
+  function isInsideRow(y) { return y >= 0 && y < WALL_Y; }
+  function isOutsideRow(y) { return y > WALL_Y; }
   function wallBlocks(u, t) {
-    // 성 안(y=0)과 성 밖(y>=2) 사이는 성벽이 활을 막는다
-    return (u.y === 0 && t.y >= 2) || (t.y === 0 && u.y >= 2);
+    // 성 안(0·1행)과 성 밖(3행~) 사이는 성벽이 활을 막는다 (성벽 위 2행은 막지 않는다)
+    return (isInsideRow(u.y) && isOutsideRow(t.y)) || (isInsideRow(t.y) && isOutsideRow(u.y));
   }
   function canAttack(b, u, t) {
     if (!u || !t || t.side === u.side) return false;
@@ -2033,6 +2161,13 @@ var SG3Battle = (function () {
     }
     b.units.forEach(function (u) {
       if (u.side !== b.side) return;
+      /* 80차 — 등성 중인 부대: 자기 차례마다 등반 한 단계(2/3 → 3/3 도착). 등반 중에는 행동할 수 없다 */
+      if (u.climb) {
+        if (u.confused > 0) u.confused--;
+        advanceClimb(b, u);
+        u.moved = true; u.acted = true;
+        return;
+      }
       if (u.confused > 0) {
         /* 혼란 — 이번 턴은 진을 가누지 못해 아무 것도 하지 못한다 */
         u.moved = true; u.acted = true;
@@ -2113,6 +2248,7 @@ var SG3Battle = (function () {
   }
 
   function aiDecide(b, u, st, autoMode) {
+    if (u.climb) return null;                  // 80차 — 등성 중에는 다른 행동을 하지 않는다
     var enemies = b.units.filter(function (v) { return v.alive && v.side !== u.side; });
     if (!enemies.length) return null;
 
@@ -2170,7 +2306,7 @@ var SG3Battle = (function () {
       var spot = wallSpotFor(b, u);
       if (spot) goal = spot;
       // 수비 궁병은 성 안에 남는다 (성벽에 오를 곳이 없을 때)
-      else if (isRanged(u) && u.x > 0 && u.y <= 1) goal = null;
+      else if (isRanged(u) && u.x > 0 && u.y < WALL_Y) goal = null;
     }
     if (!goal) return null;
 
@@ -2187,8 +2323,8 @@ var SG3Battle = (function () {
 
   /* 성벽에 오를 만한 옆 칸 — 수비군만 쓴다. 적이 4칸 안으로 다가왔을 때만 오른다 */
   function wallSpotFor(b, u) {
-    if (!u || u.side !== 'def' || onWall(b, u)) return null;
-    if (u.y > 2 || u.y < 0) return null;
+    if (!u || u.side !== 'def' || onWall(b, u) || u.climb) return null;
+    if (u.y > WALL_Y || u.y < 0) return null;
     var near = false;
     b.units.forEach(function (v) {
       if (v.alive && v.side !== u.side && dist(u.x, u.y, v.x, v.y) <= 4) near = true;
@@ -2197,7 +2333,7 @@ var SG3Battle = (function () {
     var wnb = neighbors(u.x, u.y);
     for (var i = 0; i < wnb.length; i++) {
       var nx = wnb[i].x, ny = wnb[i].y;
-      if (ny !== 1) continue;                 // 성벽 줄만
+      if (ny !== WALL_Y) continue;            // 성벽 줄만
       var wc = cell(b, nx, ny);
       if (!wc || wc.t !== 'w') continue;
       if (unitAt(b, nx, ny)) continue;
@@ -2584,7 +2720,7 @@ var SG3Battle = (function () {
       }
     }
     if (out.length < n) {
-      for (y = 2; y < H && out.length < n; y++) {
+      for (y = WALL_Y + 1; y < H && out.length < n; y++) {
         for (x = 0; x < W && out.length < n; x++) {
           c = cell(b, x, y);
           if (!c || c.t !== 'p' || unitAt(b, x, y)) continue;
@@ -3065,6 +3201,17 @@ var SG3Battle = (function () {
     onWall: onWall,
     wallGuard: wallGuard,
     wallText: wallText,
+    /* 80차 — 성안 2줄 · 등성(성벽 타고 오르기) */
+    WALL_Y: WALL_Y,
+    GATE_COLS: GATE_COLS,
+    CLIMB_TURNS: CLIMB_TURNS,
+    CLIMB_LOSS_PCT: CLIMB_LOSS_PCT,
+    onWallTile: onWallTile,
+    climbTargets: climbTargets,
+    climbTargetAt: climbTargetAt,
+    climbReady: climbReady,
+    climb: climb,
+    advanceClimb: advanceClimb,
     WALL_GUARD_PCT: WALL_GUARD_PCT,
     CRIT_BOOST: CRIT_BOOST,
     toEngine: toEngine,

@@ -170,8 +170,9 @@ var SG3Engine = (function () {
        · 둘 다 없으면 아직 세상에 나오지 않았다 — 수색·순찰로 발견한다
      st.officers[n].treasures / .tb 와 st.factions[fid].treasures 는 같은 사실의 사본이다.
      ============================================================ */
-  var TRE_SEARCH_PCT = 13;         // 수색으로 미발견 보물을 찾을 확률 (%)
-  var TRE_PATROL_PCT = 7;          // 순찰 중 발견될 확률 (%)
+  /* 80차 — 보물 희소성 강화: 수색 13% → 6%, 순찰은 그 절반(3%) */
+  var TRE_SEARCH_PCT = 6;          // 수색으로 미발견 보물을 찾을 확률 (%)
+  var TRE_PATROL_PCT = Math.max(2, Math.floor(TRE_SEARCH_PCT / 2));   // 순찰 중 발견될 확률 (%)
   var GIFT_LOYAL_MIN = 20;         // 보물 수여 — 충성 상승
   var GIFT_LOYAL_MAX = 25;
   var RECALL_LOYAL = 12;           // 보물 회수 — 충성 하락
@@ -1851,9 +1852,22 @@ var SG3Engine = (function () {
     return out;
   }
 
+  /* 80차 — 자가 복구: 전투·민란 대응이 모두 끝났고 진행 중인 전장도 없는데
+     phase 가 'battle'/'revolt' 로 남아 모든 명령이 막히는 일을 되돌린다. */
+  function recoverPhase(st) {
+    if (!st) return false;
+    if (st.phase === 'player') return false;
+    if (st.phase !== 'battle' && st.phase !== 'revolt') return false;
+    var pb = st.pendingBattles || [], pr = st.pendingRevolts || [];
+    if (pb.length || pr.length) return false;
+    if (st.liveBattle) return false;          // 전장 화면·민란 창이 실제로 떠 있는 중
+    st.phase = 'player';
+    return true;
+  }
   function perform(st, action, p) {
     p = p || {};
     if (st.ended) return fail('이미 천하가 평정되었다.');
+    if (st.phase !== 'player') recoverPhase(st);
     if (st.phase !== 'player') return fail('전투나 민란 대응이 진행 중이다.');
     /* 77차 — 멀티플레이: 내 턴을 마쳤거나 다른 군주가 전투 중이면 명령을 잠근다 */
     if (st.mpLocal && st.mpLocal.blocked) return fail(st.mpLocal.why || '지금은 명령을 낼 수 없다 — 잠시 기다려 주세요.');
@@ -3055,7 +3069,10 @@ var SG3Engine = (function () {
           if (to.officers.indexOf(on) < 0) to.officers.push(on);
         }
       });
+      var defNameForPrison = (st.factions && st.factions[defFid] && st.factions[defFid].name) || '';
       prisoners.forEach(function (on) {
+        /* 80차 — 포로 순차 처분 창에서 보여 줄 '원 소속'을 붙잡기 전에 적어 둔다 */
+        if (!st.officers[on].prisonOrigin) st.officers[on].prisonOrigin = defNameForPrison || (st.factions && st.factions[st.officers[on].faction] ? st.factions[st.officers[on].faction].name : '') || '';
         st.officers[on].status = 'prisoner';
         st.officers[on].faction = null;
         st.officers[on].hireTried = false;
@@ -3095,6 +3112,7 @@ var SG3Engine = (function () {
         }
       }
       prisoners.forEach(function (on) {
+        if (!st.officers[on].prisonOrigin) st.officers[on].prisonOrigin = atkName0 || (st.factions && st.factions[st.officers[on].faction] ? st.factions[st.officers[on].faction].name : '') || '';
         st.officers[on].status = 'prisoner';
         st.officers[on].faction = null;
         st.officers[on].hireTried = false;
@@ -4225,6 +4243,7 @@ var SG3Engine = (function () {
   /* ---------- 턴 종료 / 월 진행 ---------- */
   function endTurn(st) {
     if (st.ended) return { ok: false, msg: '게임이 끝났다.' };
+    if (st.phase !== 'player') recoverPhase(st);
     if (st.phase !== 'player') return { ok: false, msg: '전투가 진행 중이다.' };
     st.phase = 'ai';
     st.pendingBattles = [];
@@ -4870,6 +4889,72 @@ var SG3Engine = (function () {
   /* ---------- 포로 처리 ----------
      hire(등용 — 보유 보물 유지) / seize(노획 — 보물만 보물고로) /
      release(석방) / execute(처형 — 보물도 노획) */
+  /* ---------- 80차 — 방어전 후퇴 (성을 내주고 인접 아군 성으로 철수) ----------
+     방어 경보에서 [후퇴]를 고르고 인접 아군 성을 고르면 부르는 규칙.
+     · 지키던 성의 아군 장수 전원(군주 포함)·병력·예비병력·부상병이 선택한 성으로 옮긴다.
+     · 성의 금·군량은 그대로 두고 성을 적 세력에 넘긴다 (전투 없이 무혈 개성).
+     · 마지막 1성은 후퇴할 수 없다. */
+  function retreatFromCity(st, opts) {
+    opts = opts || {};
+    var city = st && st.cities ? st.cities[opts.city] : null;
+    var dest = st && st.cities ? st.cities[opts.to] : null;
+    if (!city || !dest) return fail('성 정보가 없다.');
+    var owner = city.owner;
+    if (!owner || owner !== st.playerFaction) return fail('우리 성이 아니다.');
+    if (dest.owner !== owner) return fail('아군 성으로만 후퇴할 수 있다.');
+    if (dest.name === city.name) return fail('같은 성이다.');
+    if (!isAdj(city.name, dest.name)) return fail('인접한 아군 성으로만 후퇴할 수 있다.');
+    if (citiesOf(st, owner).length <= 1) return fail('마지막 1성은 후퇴할 수 없다 — 이 성을 지켜야 한다.');
+    var attacker = opts.attacker;
+    if (!attacker || !st.factions[attacker] || attacker === owner) return fail('공격 세력이 없다.');
+    var atkName = st.factions[attacker].name || '적';
+    var oldName = st.factions[owner] ? st.factions[owner].name : '';
+    /* 성 안의 아군 장수 전원 (군주 포함) */
+    var movers = [];
+    (city.officers || []).slice().forEach(function (n) {
+      var o = st.officers[n];
+      if (!o || o.status !== 'active' || o.faction !== owner || o.city !== city.name) return;
+      movers.push(n);
+    });
+    var troops = Math.max(0, Math.round(city.troops || 0));
+    var gold = Math.max(0, Math.round(city.gold || 0));
+    var food = Math.max(0, Math.round(city.food || 0));
+    var wounded = Math.max(0, Math.round(city.wounded || 0));
+    movers.forEach(function (n) {
+      var o = st.officers[n];
+      city.officers = city.officers.filter(function (x) { return x !== n; });
+      o.city = dest.name;
+      if (dest.officers.indexOf(n) < 0) dest.officers.push(n);
+    });
+    if (troops > 0) dest.troops = Math.max(0, Math.round(dest.troops || 0)) + troops;
+    if (wounded > 0) dest.wounded = Math.max(0, Math.round(dest.wounded || 0)) + wounded;
+    city.troops = 0;
+    city.wounded = 0;
+    /* 성을 적에게 넘긴다 — 금·군량은 그대로 적의 손에 들어간다 */
+    city.owner = attacker;
+    city.officers = city.officers.filter(function (n) { var o = st.officers[n]; return o && !(o.status === 'active' && o.faction === owner); });
+    city.gov = st.factions[attacker].ruler || null;
+    city.order = clamp(Math.round(city.order || 0) - 10, 0, 100);
+    dropDelegations(st, city.name);
+    if (st.ambushes && st.ambushes[city.name]) delete st.ambushes[city.name];
+    autoGovernors(st);
+    normalizeCity(st, dest);
+    syncOfficerCities(st);
+    var nName = movers.length ? movers[0] + (movers.length > 1 ? ' 외 ' + (movers.length - 1) + '명' : '') : '수비대';
+    addLog(st, '🏳 ' + city.name + ' 수비군(' + nName + ')이(가) ' + dest.name + '(으)로 후퇴했다 — ' + city.name + '은(는) ' + atkName + '군에 넘어갔다.');
+    addLog(st, '· ' + city.name + '에 남긴 금 ' + gold + '·군량 ' + food + '은(는) ' + atkName + '군이 차지했다.');
+    if (isHumanFaction(st, owner)) {
+      notice(st, '🏳 후퇴 — ' + city.name + '의 장수 ' + movers.length + '명과 병력 ' + troops.toLocaleString() + '명이 ' + dest.name + '(으)로 철수했다.');
+      chronAdd(st, owner, 'battle', city.name + ' 후퇴 — ' + dest.name + '(으)로 철수하고 성을 내주다', 4);
+    }
+    if (isHumanFaction(st, attacker)) {
+      chronAdd(st, attacker, 'capture', city.name + ' 점령 (' + (oldName ? oldName + '군' : '수비군') + ' 후퇴)', 2);
+    }
+    return { ok: true, city: city.name, to: dest.name, attacker: attacker, officers: movers,
+      troops: troops, gold: gold, food: food, wounded: wounded,
+      msg: '🏳 ' + city.name + '을(를) 버리고 ' + dest.name + '(으)로 후퇴했다 — 장수 ' + movers.length + '명 · 병력 ' + troops.toLocaleString() + '명 철수' };
+  }
+
   function handlePrisoner(st, name, choice) {
     var o = st.officers[name];
     if (!o || o.status !== 'prisoner') return fail('포로가 아니다.');
@@ -6288,6 +6373,8 @@ var SG3Engine = (function () {
     applyBattleResult: applyBattleResult,
     endTurn: endTurn,
     resumeAfterBattles: resumeAfterBattles,
+    retreatFromCity: retreatFromCity,
+    recoverPhase: recoverPhase,
     resumeAfterRevolts: resumeAfterRevolts,
     handlePrisoner: handlePrisoner,
     ensureRuler: ensureRuler,

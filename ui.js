@@ -319,6 +319,7 @@
   /* 전투 화면 띄우기 — 시작과 복구가 같은 길을 쓴다 */
   function openBattleScreen(b) {
     battle = b;
+    if (st) st.liveBattle = true;  /* 80차 — 전장 화면이 떠 있는 동안 */
     clearStrikeTimer();          // 새 전투 — 앞 전투의 결과 창 타이머를 물려받지 않는다
     autoClearTimer(); autoBattle = false; autoTicks = 0;   // 56차 — 새 전투는 수동부터
     if (SG3Battle.autoEnd) SG3Battle.autoEnd(b);
@@ -2864,7 +2865,7 @@
   /* ============================================================
      71차 — 손맛 대개편 : 중앙 결과 팝업 · 변동 수치 반짝임 · 월 진행 리듬
      ============================================================ */
-  var ACTIONPOP_MS = 1700;        /* 중앙 결과 팝업이 머무는 시간 (약 1.7초) */
+  var ACTIONPOP_MS = 3000;        /* 80차 — 중앙 결과 팝업이 머무는 시간 (3초 · [× 닫기]로 일찍 닫기) */
   var ACTIONPOP_OUT_MS = 280;     /* 부드럽게 사라지는 꼬리 */
   var MONTHBANNER_MS = 1450;      /* 달 넘김 배너가 머무는 시간 */
   var STATFLASH_MS = 1100;        /* 변동 수치 반짝임 길이 */
@@ -2905,7 +2906,7 @@
     actionPopCur = null;
     return true;
   }
-  /* 명령 실행 직후 화면 중앙에 1.7초 떠오르는 결과 팝업 — 삽화·실행 장수 초상·성/명령명·핵심 수치 변화 */
+  /* 명령 실행 직후 화면 중앙에 3초 떠오르는 결과 팝업 — 삽화·실행 장수 초상·성/명령명·핵심 수치 변화 · [× 닫기] */
   function showActionPop(r) {
     if (!r || !r.ok) return false;
     var el = $('actionpop');
@@ -2946,11 +2947,17 @@
           : '') +
         '<div class="apnote">' + resMsgHtml(r, true) + '</div>' +
       '</div>' +
+      '<button class="apclose" id="actionpop-close" type="button" aria-label="결과 팝업 닫기">× 닫기</button>' +
       '<span class="apbar"></span></div>';
     el.innerHTML = h;
     el.classList.remove('hidden', 'out');
     el.classList.add('show');
     el.onclick = function () { dismissActionPop(true); };
+    var apClose = $('actionpop-close');
+    if (apClose) apClose.onclick = function (ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      dismissActionPop(true);
+    };
     actionPopCur = { act: r.action || '', city: city || '', cmd: cmd, chg: chg, main: main, officer: off,
       ms: ACTIONPOP_MS, text: el.textContent };
     actionPopTimer = setTimeout(function () {
@@ -3097,6 +3104,142 @@
       if (PRISONER_ART[kind]) { prisonerOutcome(kind, p, r.msg, after); return; }
       if (after) after();          /* 노획 등 — 목록을 다시 그려 보여 준다 */
     };
+  }
+
+  /* ---------- 80차 — 전쟁 승리 후 포로 1명씩 순차 처분 창 ----------
+     전투 결과 요약 창의 [확인] 뒤에 포로 한 명당 금테 모달 창이 차례로 뜬다.
+     초상화 · 이름 · 원 소속 · 무력/지력/정치/매력/충성도 · 진행(포로 1 / N) · [등용][석방][처형].
+     선택하면 처리 결과를 짧게 보여 주고 자동으로(약 1.1초) 다음 포로 창으로 넘어간다.
+     마지막 포로까지 끝나면 원래 다음 큐(작위 승격·헌제 옹립·턴 넘김 등)로 이어진다. */
+  var captiveQ = null;
+  var captiveTimer = 0;
+  var CAPTIVE_NEXT_MS = 1100;
+  function clearCaptiveTimer() {
+    if (captiveTimer) { try { clearTimeout(captiveTimer); } catch (e) { /* 무시 */ } captiveTimer = 0; }
+  }
+  function captiveQueueState() {
+    if (!captiveQ) return null;
+    return { idx: captiveQ.idx, total: captiveQ.list.length, name: captiveQ.list[captiveQ.idx] || null };
+  }
+  function prisonerOrigin(p) {
+    var o = (st && st.officers) ? st.officers[p] : null;
+    if (!o) return '';
+    if (o.prisonOrigin) return o.prisonOrigin;
+    if (o.faction && st.factions && st.factions[o.faction]) return st.factions[o.faction].name;
+    return '';
+  }
+  function captiveQueueFrom(res, win) {
+    if (!win || !res || !res.prisoners || !res.prisoners.length) return [];
+    return res.prisoners.filter(function (p) { return st.officers && st.officers[p] && st.officers[p].status === 'prisoner'; });
+  }
+  function prisonerSummaryHtml(p, i, n) {
+    var b = SG3.OFF[p] || {};
+    var tre = SG3Engine.treasuresOf(st, p);
+    var org = prisonerOrigin(p);
+    return '<div class="capsum" data-capsum="' + esc(p) + '">' +
+      '<span class="capno">' + (i + 1) + ' / ' + n + '</span>' + por(p, 'sm') +
+      '<div class="grow"><div class="nm">' + esc(p) + treIcons(tre) + '</div>' +
+      '<div class="sub">' + (org ? '원 소속 ' + esc(org) + '군' : '원 소속 알 수 없음') + ' · 무' + (b.force || 0) + ' 지' + (b.intel || 0) +
+      ' 정' + (b.pol || 0) + ' 매' + (b.charm || 0) + '</div></div></div>';
+  }
+  function captiveStatsHtml(p) {
+    var b = SG3.OFF[p] || {};
+    var o = st.officers[p] || {};
+    var loy = (typeof o.loyalty === 'number') ? Math.round(o.loyalty) : 0;
+    return '<div class="capstats">' +
+      '<div class="capst"><span>무력</span><b>' + (b.force || 0) + '</b></div>' +
+      '<div class="capst"><span>지력</span><b>' + (b.intel || 0) + '</b></div>' +
+      '<div class="capst"><span>정치</span><b>' + (b.pol || 0) + '</b></div>' +
+      '<div class="capst"><span>매력</span><b>' + (b.charm || 0) + '</b></div>' +
+      '<div class="capst loy"><span>충성도</span><b>' + loy + '</b></div>' +
+      '</div>';
+  }
+  function captiveModalHtml(p, idx, total, note) {
+    var b = SG3.OFF[p] || {}, o = st.officers[p] || {};
+    var tre = SG3Engine.treasuresOf(st, p);
+    var tried = !!o.hireTried;
+    var org = prisonerOrigin(p);
+    var tr = (SG3.TRAITS && b.trait && SG3.TRAITS[b.trait]) ? SG3.TRAITS[b.trait] : null;
+    return '<div class="capcard">' +
+      '<div class="capbanner"><span class="capq">⛓ 포로 ' + (idx + 1) + ' / ' + total + '</span>' +
+      '<span class="caporg">' + (org ? '원 소속 · ' + esc(org) + '군' : '원 소속 · 알 수 없음') + '</span></div>' +
+      '<div class="capmain">' + por(p, 'lg') +
+      '<div class="capinfo"><div class="capname">' + esc(p) + '</div>' +
+      '<div class="sub">' + (org ? esc(org) + '군 장수' : '장수') + (tr ? ' · ' + tr.icon + ' ' + esc(tr.name) : '') + '</div>' +
+      (tre.length ? '<div class="sub capter">💎 ' + esc(tre.join('·')) + ' — 등용하면 유지, 처형하면 노획</div>' : '') +
+      '</div></div>' +
+      captiveStatsHtml(p) +
+      '<div class="capnote' + (tried ? ' fail' : '') + '">' +
+      esc(note || (tried ? '✖ 등용에 실패했다! 석방하거나 처형하라.' : '등용은 한 번뿐 — 거절하면 석방하거나 처형해야 한다.')) + '</div>' +
+      '<div class="capacts">' +
+      '<button class="btn capact hire" data-pr="hire" data-pname="' + esc(p) + '"' + (tried ? ' disabled' : '') + '>' + (tried ? '등용 실패' : '등용') + '</button>' +
+      '<button class="btn capact" data-pr="release" data-pname="' + esc(p) + '">석방</button>' +
+      '<button class="btn capact danger" data-pr="execute" data-pname="' + esc(p) + '">처형</button>' +
+      '</div></div>';
+  }
+  function startCaptiveQueue(list, onDone) {
+    clearCaptiveTimer();
+    captiveQ = { list: (list || []).slice(), idx: 0, onDone: onDone || null };
+    showCaptiveAt();
+  }
+  function captiveNext() {
+    if (!captiveQ) return;
+    clearCaptiveTimer();
+    captiveQ.idx++;
+    showCaptiveAt();
+  }
+  function showCaptiveAt(note) {
+    var q = captiveQ;
+    if (!q) return;
+    while (q.idx < q.list.length) {
+      var pn = q.list[q.idx], po = st.officers ? st.officers[pn] : null;
+      if (po && po.status === 'prisoner') break;
+      q.idx++;
+    }
+    if (q.idx >= q.list.length) {
+      var done = q.onDone;
+      captiveQ = null;
+      clearCaptiveTimer();
+      modalLocked = false;
+      if (isModalOpen()) closeModal();   /* 마지막 포로 결과 창을 닫고 다음 큐로 */
+      if (done) done();
+      return;
+    }
+    var p = q.list[q.idx];
+    var h = captiveModalHtml(p, q.idx, q.list.length, note);
+    openModal('포로 처분 (' + (q.idx + 1) + ' / ' + q.list.length + ')', h, [], true);
+    modalLocked = true;          // 반드시 등용·석방·처형 중 하나를 골라야 다음으로 간다 (X·배경 무시)
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-pr]'), function (bt) {
+      bt.onclick = function () { chooseCaptive(bt.getAttribute('data-pr')); };
+    });
+  }
+  function chooseCaptive(kind) {
+    var q = captiveQ;
+    if (!q) return;
+    var p = q.list[q.idx], o = st.officers ? st.officers[p] : null;
+    if (!o || o.status !== 'prisoner') { captiveNext(); return; }
+    var r = SG3Engine.handlePrisoner(st, p, kind);
+    toast(r.msg || '', r.ok ? null : 'warn');
+    if (!r.ok) return;
+    renderAll();
+    saveGame(true);
+    /* 등용 거절 — 같은 포로 창에서 등용만 잠그고 석방·처형을 다시 고르게 한다 */
+    if (kind === 'hire' && r.failed) { showCaptiveAt(r.msg); return; }
+    /* 처리 결과를 짧게 보여 주고 자동으로 다음 포로 창으로 넘어간다 */
+    var key = PRISONER_ART[kind] || null;
+    var last = q.idx + 1 >= q.list.length;
+    var hh = (key ? '<div class="artbar flashart">' + SG3Portrait.art(key) + '</div>' : '') +
+      '<div class="row" style="align-items:center;gap:8px;justify-content:center;margin:2px 0 4px">' + por(p, 'md') +
+      '<div class="nm" style="font-family:var(--f-title);color:#f0d48a">' + esc(p) + '</div></div>' +
+      '<div class="flashline">' + esc(r.msg || '') + '</div>' +
+      '<div class="capauto">' + (last ? '잠시 뒤 결과를 마치고 다음으로 넘어갑니다…' : '잠시 뒤 다음 포로 처분으로 넘어갑니다…') + '</div>';
+    openModal(PRISONER_TITLE[kind] || '포로 처리', hh, [{
+      label: last ? '계속' : '다음 포로 ▸', cls: 'primary', close: false,
+      onClick: function () { captiveNext(); }
+    }], true);
+    modalLocked = true;
+    clearCaptiveTimer();
+    try { captiveTimer = setTimeout(function () { captiveTimer = 0; captiveNext(); }, CAPTIVE_NEXT_MS); } catch (e) { captiveTimer = 0; }
   }
 
   /* ---------- 훈련 · 징병 결과 창 (52차) ----------
@@ -4615,7 +4758,7 @@
     saveGame(true);
     resultSfx(r);
     flashStatChg(r.chg || []);      /* 71차 — 방금 변한 수치 반짝임 */
-    showActionPop(r);               /* 71차 — 중앙 결과 팝업 (약 1.7초, 탭하면 즉시 닫힘) */
+    showActionPop(r);               /* 71차 — 중앙 결과 팝업 (80차 3초 · [× 닫기] 또는 탭하면 즉시 닫힘) */
     /* 이동·수송 — 지도로 돌아온 순간 출발 성 → 도착 성 길목을 따라 아이콘이 달린다 (51차) */
     if (lastMarch) {
       var m = lastMarch;
@@ -4804,7 +4947,12 @@
       /* 59차 — 이동도 목록 위 정렬 체크를 쓴다 (능력치 무관 명령이라 '병력 보유 우선'이 특히 쓸모 있다) */
       var list = base.slice();
       if (pickSort === 'troops') list = troopFirst('move', list);
+      var allOn = list.length > 0 && sel.length >= list.length;
       var h = artBar('move') +
+        /* 80차 — 상단 [전체 선택] / [선택 해제] 토글 · 성을 완전히 비우는 전원 이동도 된다 */
+        '<div class="picktools">' +
+        '<button class="btn mini selall' + (allOn ? ' on' : '') + '" data-allpick="1">' + (allOn ? '선택 해제' : '전체 선택') + '</button>' +
+        '<span class="sub">' + (allOn ? '전원 선택됨 — [선택 해제]로 모두 푼다.' : '이 성의 장수를 모두 고른다 (성을 비우는 이동도 가능).') + '</span></div>' +
         '<div class="sub" style="margin:2px 0 8px;line-height:1.55;color:#d8c9a4">체크한 장수를 <b>한 번에</b> 옮긴다 (명령 1회). 병력은 장수마다 맡은 만큼 따라간다.</div>';
       h += sortBarHtml('move', list);
       h += '<div class="crewpick">';
@@ -4836,6 +4984,13 @@
           var n = b.getAttribute('data-pick');
           var i = sel.indexOf(n);
           if (i >= 0) sel.splice(i, 1); else sel.push(n);
+          stepOfficers();
+        };
+      });
+      Array.prototype.forEach.call($('m-body').querySelectorAll('[data-allpick]'), function (bt) {
+        bt.onclick = function () {
+          var all = list.length > 0 && sel.length >= list.length;
+          sel = all ? [] : list.map(function (o) { return o.name; });
           stepOfficers();
         };
       });
@@ -6331,6 +6486,12 @@
     if (bsel && !bsel.moved && !bsel.acted && b.side === b.playerSide && !b.over) {
       SG3Battle.reachable(b, bsel).forEach(function (p) { reachSet[p.x + ',' + p.y] = 1; });
     }
+    /* 80차 — 등성(성벽 타고 오르기): 성벽 바로 옆 빈 성벽 칸을 사다리로 표시 */
+    var climbSet = {};
+    if (bsel && !bsel.climb && !bsel.acted && b.side === b.playerSide && !b.over &&
+        (bmode === 'climb' || bmode === 'move') && SG3Battle.climbTargets) {
+      SG3Battle.climbTargets(b, bsel).forEach(function (p) { climbSet[p.x + ',' + p.y] = 1; });
+    }
     var h = '';
     var spanCols = b.W + 0.5;                       // 홀수 행 반 칸 오프셋 포함
     var spanRows = 1 + (b.H - 1) * 0.75;            // 육각 높이 1 + (H-1)*0.75
@@ -6338,7 +6499,10 @@
       for (var x = 0; x < b.W; x++) {
         var c = SG3Battle.cell(b, x, y);
         var cls = 'c ' + tcls(c.t) + (c.fire > 0 ? ' fire' : '') + ((c.t === 's' || c.t === 'q') && c.raided ? ' raided' : '');
+        var isClimb = !!climbSet[x + ',' + y];
+        if (isClimb) cls += ' climb';
         var u = SG3Battle.unitAt(b, x, y);
+        var climbTag = (u && u.climb) ? ('🪜 등반 ' + u.climb.stage + '/' + u.climb.total) : '';
         /* 68차 — 인연 시너지가 발동 중인 부대의 칸은 금빛으로 빛난다 */
         var synU = (u && SG3Battle.synergyOf) ? SG3Battle.synergyOf(b, u) : { on: false };
         if (synU.on) cls += ' syn';
@@ -6354,6 +6518,7 @@
           tip = '성문 — 내구도 ' + c.gateHp + (c.gateMax ? ' / ' + c.gateMax : '') + (c.gateHp > 0 ? ' · 옆에서 부숴야 열린다' : ' · 무너져 지나갈 수 있다');
         }
         if (c.t === 'w') tinner = '';
+        if (isClimb) tip = '🪜 등성 — 성벽을 타고 오른다 (3합 소요 · 병력 -15%)';
         if (c.t === 's') {
           tinner = c.raided ? '<span class="sup burnt">🔥</span>' : '<span class="sup">량</span>';
           tip = '수비군 군량고' + (c.raided ? ' — 습격당해 불탔다' : ' — 공격군이 습격하면 수비군 군량·사기가 급락한다 (습격 1회)');
@@ -6365,9 +6530,13 @@
         if (u) {
           var tk = { '보병': 'inf', '기마': 'cav', '노궁': 'bow', '강노': 'hbow' }[u.type] || 'inf';
           var onw = u.side === 'def' && c.t === 'w';      // 성벽 위 수비 — 피해 38% 경감
+          var onwAtk = u.side === 'atk' && c.t === 'w';   // 80차 — 등성으로 올라선 공격군
+          var climbing = !!u.climb;                       // 80차 — 등반 중
           var tpDef = SG3Battle.TYPE[u.type] || { icon: '🛡️', label: '보병' };
-          uhtml = '<div class="u ' + u.side + ' ty-' + tk + (onw ? ' onwall' : '') + (bsel && bsel.id === u.id ? ' sel' : '') + '">' +
+          uhtml = '<div class="u ' + u.side + ' ty-' + tk + (onw ? ' onwall' : '') + (onwAtk ? ' onwallatk' : '') +
+            (climbing ? ' climbing' : '') + (bsel && bsel.id === u.id ? ' sel' : '') + '">' +
             (onw ? '<i class="wallb" title="성벽 위 — 받는 피해 -38%">🛡️</i>' : '') +
+            (onwAtk ? '<i class="wallb atkwallb" title="성벽 위 공격군 — 성안으로 내려와 공격할 수 있다">🪜</i>' : '') +
             (synU.on ? '<i class="synb" title="인연 시너지 — ' + esc(synU.bondName + ' (' + synU.partners.join('·') + ')') + '">✨</i>' : '') +
             /* 병종 아이콘 + 짧은 라벨 — 보병 🛡 · 기마 🐎 · 노궁 🏹 · 강노 🎯 (51차) */
             '<span class="tbadge" title="' + esc(u.type + ' 부대') + '">' + tpDef.icon + '<i>' + esc(tpDef.label || u.type) + '</i></span>' +
@@ -6379,6 +6548,8 @@
             '<span class="ow">' + (SG3Battle.isRanged(u) ? '🏹' + u.shots + ' · ' : '') + '사기' + Math.round(u.morale) + '</span></div>';
           if (ti) tip = u.name + ' · ' + u.type + ' · 지형 ' + ti.n +
             (onw ? ' · 🛡️ 성벽 위 (받는 피해 -38%)' : '') +
+            (onwAtk ? ' · 🪜 성벽 위 공격군 — 성안으로 내려와 싸운다' : '') +
+            (climbing ? ' · 🪜 등반 ' + u.climb.stage + '/' + u.climb.total + ' (3합 소요 · 등반 중 행동 불가)' : '') +
             (synU.on ? ' · ✨ 인연 ' + synU.bondName + ' (' + synU.partners.join('·') + ') 공격 +' + Math.round(synU.atk * 100) + '% · 방어 +' + Math.round(synU.def * 100) + '%' : '') +
             (u.treasures && u.treasures.length ? ' · 💎 ' + u.treasures.join('·') : '');
         }
@@ -6389,7 +6560,9 @@
         h += '<div class="' + cls + '" data-x="' + x + '" data-y="' + y + '" data-t="' + c.t + '" style="left:' + leftPct + '%;top:' + topPct + '%"' +
           (tip ? ' title="' + esc(tip) + '"' : '') + '>' +
           '<div class="hx"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + tinner + fhtml + '</div>' + uhtml +
-          (!u && reachSet[x + ',' + y] ? '<div class="mv"></div>' : '') + '</div>';
+          (!u && reachSet[x + ',' + y] ? '<div class="mv"></div>' : '') +
+          (isClimb && !u ? '<div class="ladder" title="🪜 등성 — 3합 소요 · 병력 -15%">🪜</div>' : '') +
+          (climbTag ? '<div class="climbb" title="등반 ' + (u.climb.stage) + '/' + (u.climb.total) + ' — 이 합은 행동을 마쳤다">' + climbTag + '</div>' : '') + '</div>';
       }
     }
     g.innerHTML = h;
@@ -6991,6 +7164,8 @@
     }
     /* 성벽 위에 서 있으면 높은 곳에서 막는다는 것을 함께 보여 준다 */
     var wline = SG3Battle.wallText && SG3Battle.wallText(b, bsel) ? ' · ' + SG3Battle.wallText(b, bsel) : '';
+    if (bsel.climb) wline += ' · <span style="color:#ffcf72">🪜 등반 ' + bsel.climb.stage + '/' + bsel.climb.total + ' — 3합 소요 · 등반 중에는 행동할 수 없다</span>';
+    else if (SG3Battle.onWallTile && SG3Battle.onWallTile(b, bsel)) wline += ' · <span style="color:#ffcf72">🪜 성벽 위 — 성안으로 내려와 공격할 수 있다</span>';
     el.innerHTML = '<div class="birow">' + por(bsel.officer || bsel.name, 'xs') + '<div class="bitx">' +
       '<b style="color:#f0d48a">' + bsel.name + '</b> · ' + bsel.type + ' · 병력 ' + fmt(bsel.troops) + ' · 사기 ' + Math.round(bsel.morale) +
       ' · 무력 ' + bsel.force + ' · 지력 ' + bsel.intel + tline + wline +
@@ -7008,7 +7183,10 @@
               bmode === 'rockfall' ? ' — <span style="color:#d8c2a0">낙석을 떨어뜨릴 적을 탭 (구릉·성벽 위/옆 · ' + SG3Battle.STRAT_RANGE + '칸 · 지력)</span>' :
                 bmode === 'water' ? ' — <span style="color:#9fd8ff">수계로 휩쓸 적을 탭 (강·늪 옆 · 비 · 수상 전장 · ' + SG3Battle.STRAT_RANGE + '칸 · 지력)</span>' :
                   bmode === 'raid' ? ' — <span style="color:#ffb080">습격할 적 군량고·보급 진영을 탭 (옆에 붙어야 · 1회)</span>' :
-                    ' — 금빛 칸으로 이동, 적을 탭해 공격') + rh + '</div></div>' + extra;
+                  bmode === 'climb' ? ' — <span style="color:#ffcf72">🪜 성벽에 오를 칸을 탭 (3합 소요 · 병력 -15%)</span>' :
+                    ' — 금빛 칸으로 이동, 적을 탭해 공격' +
+                    ((bsel.side === 'atk' && SG3Battle.climbTargets && SG3Battle.climbTargets(b, bsel).length) ?
+                      ' · <span style="color:#ffcf72">🪜 빛나는 성벽 칸을 탭하면 등성 (3합 소요 · 병력 -15%)</span>' : '')) + rh + '</div></div>' + extra;
   }
 
   function onCell(x, y) {
@@ -7023,10 +7201,17 @@
       bsel = u;
       bmode = 'move';
       bgmTheme('battle');
+      if (u.climb) toast('🪜 ' + u.name + ' 부대는 성벽을 오르는 중이다 (등반 ' + u.climb.stage + '/' + u.climb.total + ') — 그 합은 행동을 마친다.');
       renderBattle();
       return;
     }
     if (!bsel) { toast('먼저 우리 부대를 선택하라.'); return; }
+
+    /* 80차 — 등성 모드: 성벽 칸을 탭하면 등반 시작 (3합 소요 · 병력 -15%) */
+    if (bmode === 'climb') {
+      if (doClimb(x, y)) return;
+      return;
+    }
 
     if (bmode === 'fire') {
       var fname = bsel.name;
@@ -7185,8 +7370,27 @@
       if (r4.ok) { clashSync(b); dmgSync(b); }   // 격자를 다시 그린 뒤에 검과 사망 숫자를 띄운다
       return;
     }
+    // 80차 — 이동 모드에서도 성벽 바로 옆 빈 성벽 칸을 탭하면 등성한다
+    if (!u && SG3Battle.climbTargetAt && SG3Battle.climbTargetAt(b, bsel, x, y)) {
+      if (doClimb(x, y)) return;
+    }
     // 이동 — 최단 경로를 한 칸씩(75ms) 밟는다
     playerMove(x, y);
+  }
+
+  /* 80차 — 등성 실행: 병력 15% 손실 + 등반 1/3 시작 (그 합 행동 종료) */
+  function doClimb(x, y) {
+    var b = battle, u = bsel;
+    if (!b || !u) return false;
+    var r = SG3Battle.climb(b, u, x, y);
+    if (!r.ok) { toast(r.msg); blogRender(); return false; }
+    bmode = 'move';
+    sfx('step');
+    blogRender();
+    toast('🪜 ' + u.name + ' — 성벽 등반 1/' + r.total + ' (3합 소요) · 집중포화로 ' + fmt(r.loss) + '명 사상 → ' + fmt(r.remain) + '명');
+    afterBattleAction();
+    if (b.lastClimb && r.loss > 0) dmgPopAt(u.x, u.y, r.loss, true);
+    return true;
   }
 
   /* 아군 이동 — beginMove 로 경로를 잡고 한 칸마다 stepMove + 발걸음 소리 */
@@ -7262,6 +7466,19 @@
       }
       if (animating) { toast('부대가 움직이는 중이다.'); return; }
       if (!bsel) { toast('부대를 먼저 선택하라.'); return; }
+      if (cmd === 'climb') {
+        /* 80차 — 등성: 성벽 바로 바깥에 붙은 공격 부대가 성벽 칸을 고른다 (3합 소요 · 병력 -15%) */
+        var ct = SG3Battle.climbTargets ? SG3Battle.climbTargets(battle, bsel) : [];
+        if (!ct.length) {
+          var cr = SG3Battle.climbReady ? SG3Battle.climbReady(battle, bsel) : { ok: false, msg: '성벽 등반을 할 수 없다.' };
+          toast(cr.ok ? '오를 수 있는 빈 성벽 칸이 없다 — 성벽 바로 옆에 붙어라.' : cr.msg);
+          return;
+        }
+        bmode = 'climb';
+        renderBattle();
+        toast('🪜 등성 — 빛나는 성벽 칸을 탭 (3합 소요 · 병력 -15%)');
+        return;
+      }
       if (cmd === 'encourage') {
         /* 53차 — 사기 독려: 선택 부대(와 인접 아군)의 사기를 회복한다. 행동 1턴 소모 */
         var rec = SG3Battle.encourage(battle, bsel);
@@ -7559,29 +7776,29 @@
     }) : [];
     if (prisoners.length) {
       h += '<div class="bsec">⛓ 포로 ' + prisoners.length + '명</div>';
-      h += '<div class="sub" style="margin-bottom:4px">등용은 한 번뿐 — 거절하면 석방하거나 참수해야 한다.</div>';
-      prisoners.forEach(function (p) { h += prisonerRow(p, { note: true }); });
+      h += '<div class="sub" style="margin-bottom:4px">[확인]을 누르면 포로를 한 명씩 차례로 처분합니다 — 등용은 한 번뿐, 거절하면 석방하거나 처형해야 합니다.</div>';
+      h += '<div class="capsums">';
+      prisoners.forEach(function (p, i) { h += prisonerSummaryHtml(p, i, prisoners.length); });
+      h += '</div>';
     }
     return h;
   }
-  function openBattleResultModal(b, res, rep, win, onConfirm) {
+  function openBattleResultModal(b, res, rep, win, onConfirm, onBeforeCaptives) {
     var h = battleResultHtml(b, res, rep, win);
-    var reopen = function () { openBattleResultModal(b, res, rep, win, onConfirm); };
     openModal('전투 결과', h, [{
       label: '확인', cls: 'primary', close: false,
       onClick: function () {
         closeModal();
-        if (onConfirm) onConfirm();
+        var go = function () { if (onConfirm) onConfirm(); };
+        /* 80차 — 승리로 생포한 포로가 있으면 [확인] 뒤 포로 1명씩 순차 처분 창으로 */
+        var q = captiveQueueFrom(res, win);
+        if (onBeforeCaptives) onBeforeCaptives();
+        if (q.length) startCaptiveQueue(q, go);
+        else go();
       }
     }], true);
     /* 79차 — [확인] 전에는 닫히지 않는다: 배경 클릭·X 버튼 무시 */
     modalLocked = true;
-    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-pr]'), function (bt) {
-      wirePrisonerRow(bt, function () {
-        if (battle && battle === b) showBattleResult();
-        else reopen();
-      });
-    });
   }
   function cacheResultOnBattle(b, res) {
     b._applied = true;
@@ -7614,11 +7831,16 @@
     var res = b._applied ? { prisoners: b._prisoners || [], wounded: b._wounded || null, reinforce: b._reinforce || null, ambush: b._ambush || null } : SG3Battle.toEngine(st, b);
     if (!b._applied) cacheResultOnBattle(b, res);
     var rep = b._report || SG3Battle.battleReport(st, b, res);
-    openBattleResultModal(b, res, rep, win, function () { closeBattle(); });
+    /* 80차 — [확인] 뒤에는 전장 화면을 먼저 닫고(지도 위에서) 포로 순차 처분 → 그다음 큐로 */
+    openBattleResultModal(b, res, rep, win, function () {
+      var f = deferredBattleNext; deferredBattleNext = null;
+      if (f) f(); else closeBattle();
+    }, function () { closeBattle(true); });
   }
 
-  function closeBattle() {
-    if (closingBattle) return;
+  var deferredBattleNext = null;
+  function closeBattle(deferNext) {
+    if (closingBattle) return deferredBattleNext;
     closingBattle = true;
     autoStop(true);                    /* 56차 — 자동전투 타이머도 함께 정리 */
     hideStrikeCard();                 // 전투가 끝나면 결과 창·타이머도 함께 정리
@@ -7629,6 +7851,7 @@
     bgold = false;
     animating = false;
     bgmTheme('map');
+    if (st) st.liveBattle = false;     /* 80차 — 전장 화면이 닫혔다 */
     var wasAI = fromAIQueue;
     fromAIQueue = false;
     renderAll();
@@ -7636,8 +7859,13 @@
     if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.onBattleEnd();
     saveGame(true);
     closingBattle = false;
-    if (wasAI) continueQueue();
-    else showPending68();      /* 68차 — 성 점령으로 작위 승격·헌제 옹립이 있었으면 알린다 */
+    var finishNext = function () {
+      if (wasAI) continueQueue();
+      else showPending68();      /* 68차 — 성 점령으로 작위 승격·헌제 옹립이 있었으면 알린다 */
+    };
+    if (deferNext) { deferredBattleNext = finishNext; return finishNext; }
+    finishNext();
+    return null;
   }
 
   /* 79차 — 출진 화면 [⚡ 자동전투]: 양쪽 다 AI가 싸우고 고른 원군이 실제 합류·정산된다.
@@ -7668,17 +7896,41 @@
   }
 
   function continueQueue() {
+    /* 80차 — 방어전 후퇴 등으로 이미 내 성이 아니게 된 전투는 건넌다 */
     if (pendingQueue.length) {
       var nxt = pendingQueue.shift();
+      if (!nxt || !st.cities[nxt.to] || st.cities[nxt.to].owner !== st.playerFaction) { continueQueue(); return; }
       beginAIBattle(nxt);
-    } else {
-      var rr = SG3Engine.resumeAfterBattles(st);
-      if (rr && rr.revolts && rr.revolts.length) { showRevolts(rr.revolts.slice()); return; }
-      afterTurn();
+      return;
     }
+    var rr = SG3Engine.resumeAfterBattles(st);
+    st.liveBattle = false;
+    if (rr && rr.revolts && rr.revolts.length) { showRevolts(rr.revolts.slice()); return; }
+    /* 80차 — 전투·민란 대응이 끝나면 반드시 플레이어 턴으로 되돌린다 */
+    st.phase = 'player';
+    afterTurn();
   }
 
+  /* 80차 — 후퇴 후보: 방어 성과 도로로 이어진 우리 세력 성 (장수·병력·거리 표시용) */
+  function retreatCandidates(cityName) {
+    var c = st && st.cities ? st.cities[cityName] : null;
+    if (!c || c.owner !== st.playerFaction) return [];
+    var adj = (SG3.city(cityName) || {}).adj || [];
+    var out = [];
+    adj.forEach(function (n) {
+      var d = st.cities[n];
+      if (!d || d.owner !== st.playerFaction) return;
+      var offs = SG3Engine.officersOf(st, n).filter(function (o) { return o.faction === st.playerFaction; });
+      out.push({ name: n, officers: offs.map(function (o) { return o.name; }), officerCount: offs.length,
+        troops: Math.round(d.troops || 0), gold: Math.round(d.gold || 0), food: Math.round(d.food || 0),
+        dist: Math.round(tileDist(cityName, n)) });
+    });
+    out.sort(function (a, c2) { return a.dist - c2.dist || (a.name < c2.name ? -1 : (a.name > c2.name ? 1 : 0)); });
+    return out;
+  }
   function beginAIBattle(pb) {
+    if (!pb || !st.cities[pb.to] || st.cities[pb.to].owner !== st.playerFaction) { continueQueue(); return; }
+    st.liveBattle = true;
     var atkName = st.factions[pb.attacker] ? st.factions[pb.attacker].name : '적';
     var defFid = st.cities[pb.to].owner;
     var defName = (st.factions[defFid] && st.factions[defFid].name) || '수비';
@@ -7693,7 +7945,53 @@
       stat('성 방어', st.cities[pb.to].def) + stat('민충', st.cities[pb.to].order) + '</div>' +
       reinfHtml(cands) +
       '<div class="sub" style="font-size:10.5px;color:#8d8676;margin-top:4px">' +
-      (cands.length ? '원군을 고른 뒤 [자동 전투] 또는 [직접 지휘]를 누르세요.' : '[자동 전투]는 양쪽 다 AI가 싸우고, [직접 지휘]는 전장에서 직접 부대를 움직입니다.') + '</div>';
+      (cands.length ? '원군을 고른 뒤 [자동 전투] · [직접 지휘] · [후퇴] 중 하나를 누르세요.' : '[자동 전투]는 양쪽 다 AI가 싸우고, [직접 지휘]는 전장에서 직접 부대를 움직입니다. [후퇴]는 성을 내주고 인접 아군 성으로 철수합니다.') + '</div>' +
+      '<div class="retnote" id="ret-note"></div>';
+    var retUi = { note: '' };
+    var showRetreatPicker = function () {
+      var opts = retreatCandidates(pb.to);
+      if (!opts.length) {
+        /* 인접 아군 성이 없다 — 경보 창 안에 사유를 보여 준다 (버튼은 그대로) */
+        var note = $('ret-note');
+        var msg = (SG3Engine.citiesOf(st, st.playerFaction).length <= 1)
+          ? '마지막 1성은 후퇴할 수 없습니다 — 이 성을 지켜야 합니다.'
+          : '후퇴할 인접 아군 성이 없습니다.';
+        if (note) { note.textContent = msg; note.className = 'retnote warn'; }
+        toast(msg, 'warn');
+        return;
+      }
+      var hh = '<div class="retpick-hd">🏳 <b>' + esc(pb.to) + '</b>을(를) 버리고 철수할 <b>인접 아군 성</b>을 고르세요.</div>' +
+        '<div class="sub" style="margin:0 0 8px;line-height:1.55;color:#d3c6a4">' +
+        '고른 성으로 <b>장수 전원(군주 포함)·병력·예비병력·부상병</b>이 옮겨 가고, <b>' + esc(pb.to) + '</b>은(는) ' + esc(atkName) +
+        '군에 넘어갑니다. 성의 금·군량은 적의 손에 들어갑니다. 전투 없이 다음으로 넘어갑니다.</div>' +
+        '<div class="retlist">';
+      opts.forEach(function (o) {
+        hh += '<button class="row retopt" data-retreat="' + esc(o.name) + '" style="width:100%;text-align:left">' +
+          '<div class="grow"><div class="nm">' + esc(o.name) + ' <span class="tag">거리 ' + o.dist + '칸</span></div>' +
+          '<div class="sub">장수 <b>' + o.officerCount + '명</b>' + (o.officers.length ? ' (' + esc(o.officers.slice(0, 4).join('·')) + (o.officers.length > 4 ? ' 외' : '') + ')' : '') +
+          ' · 병력 <b>' + fmt(o.troops) + '</b> · 금 ' + fmt(o.gold) + ' · 군량 ' + fmt(o.food) + '</div></div>' +
+          '<span class="retgo">후퇴 ▸</span></button>';
+      });
+      hh += '</div>';
+      openModal('후퇴 — 인접 아군 성 선택', hh, [
+        { label: '뒤로', close: false, onClick: function () { beginAIBattle(pb); } }
+      ], true);
+      modalLocked = true;
+      Array.prototype.forEach.call($('m-body').querySelectorAll('[data-retreat]'), function (bt) {
+        bt.onclick = function () {
+          var dest = bt.getAttribute('data-retreat');
+          var r = SG3Engine.retreatFromCity(st, { city: pb.to, to: dest, attacker: pb.attacker });
+          if (!r.ok) { toast(r.msg || '후퇴할 수 없다.', 'warn'); return; }
+          closeModal();
+          toast(r.msg);
+          bgmTheme('map');
+          renderAll(); saveGame(true);
+          // 80차 — 전투 없이 다음 큐로 (남은 전투·민란 → 플레이어 턴)
+          fromAIQueue = true;
+          continueQueue();
+        };
+      });
+    };
     openModal('방어전', h, [
       {
         label: '자동 전투', close: false, onClick: function () {
@@ -7721,8 +8019,13 @@
           closeModal();
           startBattle(pb.from, pb.to, pb.officers, 'def', pb.attacker, true, null, pick);
         }
+      },
+      {
+        label: '후퇴', cls: 'danger', close: false, onClick: function () { showRetreatPicker(); }
       }
     ], true);
+    /* 80차 — 방어 경보는 X·배경 클릭으로 닫히지 않는다 (닫히면 전투를 건너뛰고 phase 가 묶인다) */
+    modalLocked = true;
     wireReinfPicker(reinfPick);
   }
 
@@ -7743,6 +8046,7 @@
 
   function showRevolts(list) {
     revoltQueue = (list || []).slice();
+    if (st) st.liveBattle = true;
     renderAll();
     renderTop();
     nextRevolt();
@@ -7752,6 +8056,7 @@
     if (!revoltQueue.length) {
       bgmTheme('map');
       SG3Engine.resumeAfterRevolts(st);
+      if (st) { st.phase = 'player'; st.liveBattle = false; }
       afterTurn();
       return;
     }
@@ -7927,6 +8232,8 @@
   };
 
   function afterTurn() {
+    /* 80차 — 전투·민란 대응이 모두 끝나 돌아온 자리: 플레이어 턴으로 반드시 복원 */
+    if (st) { st.phase = 'player'; st.liveBattle = false; }
     renderAll();
     renderLegend();
     saveGame(true);
@@ -9090,7 +9397,12 @@
       autoSortie: autoSortieBattle,
       defenseAlert: beginAIBattle,
       candidates: preBattleCandidates,
-      reinfHtml: reinfHtml
+      reinfHtml: reinfHtml,
+      /* 80차 — 포로 순차 처분 · 방어전 후퇴 (테스트·디버깅용) */
+      captiveState: captiveQueueState,
+      captiveNext: captiveNext,
+      captiveMs: CAPTIVE_NEXT_MS,
+      retreatCandidates: retreatCandidates
     },
     /* 지도 길목 이동 연출 (51차 — 테스트·디버깅용) */
     mapFx: {
