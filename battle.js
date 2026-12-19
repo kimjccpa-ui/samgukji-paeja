@@ -2778,7 +2778,7 @@ var SG3Battle = (function () {
       o.troops = remain;
       home.troops = Math.max(0, Math.round(home.troops || 0) - lost);
       var w = Math.round(lost * (SG3Engine.WOUNDED_RATE || 0.3));
-      if (w > 0) home.wounded = Math.max(0, Math.round(home.wounded || 0)) + w;
+      if (w > 0) { if (SG3Engine.addWounded) SG3Engine.addWounded(home, w); else home.wounded = Math.max(0, Math.round(home.wounded || 0)) + w; }   /* 81차 — 정액법 원금 갱신 */
       if (!byCity[home.name]) byCity[home.name] = { city: home.name, names: [], lost: 0, wounded: 0, ally: !!u.allyReinforce };
       byCity[home.name].names.push(o.name);
       byCity[home.name].lost += lost;
@@ -2825,7 +2825,7 @@ var SG3Battle = (function () {
       o.city = target.name;
       if (target.officers.indexOf(o.name) < 0) target.officers.push(o.name);
       target.troops = Math.max(0, Math.round(target.troops || 0)) + remain;
-      if (w > 0) target.wounded = Math.max(0, Math.round(target.wounded || 0)) + w;
+      if (w > 0) { if (SG3Engine.addWounded) SG3Engine.addWounded(target, w); else target.wounded = Math.max(0, Math.round(target.wounded || 0)) + w; }   /* 81차 — 정액법 원금 갱신 */
     } else {
       o.faction = null; o.status = 'free'; o.found = true; o.loyalty = 40; o.troops = 0;
     }

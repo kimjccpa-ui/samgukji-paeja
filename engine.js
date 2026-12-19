@@ -125,7 +125,7 @@ var SG3Engine = (function () {
   var TAX_DEFAULT = 50;
   var HARVEST_GOLD_MONTH = 1;      // 금(상업) 수확
   var HARVEST_FOOD_MONTH = 9;      // 쌀(군량) 수확
-  var HARVEST_GOLD_K = 0.85;       // 금 수확 계수 (상업 기반)
+  var HARVEST_GOLD_K = 2.6;        // 81차 — 금 수확 계수 (상업 기반) · 0.85 → 2.6 (약 3배, 평원 541·50% 기준 ~500금대)
   var HARVEST_FOOD_K = 4.4;        // 쌀 수확 계수 (농지 기반)
 
   function ri(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
@@ -647,6 +647,7 @@ var SG3Engine = (function () {
         order: c.order, pop: c.pop, troops: 6000 + Math.round(c.land * 9),
         train: ri(40, 60), gold: cityGold(c), food: cityFood(c),
         wounded: 0,          // 53차 — 부상병: 매달 정산 때 일부가 병력으로 회복
+        woundedBase: 0,      // 81차 — 정액법 원금: 최초 발생 부상병 수 (회복은 이 원금 기준 고정량)
         taxRate: null, recentDraft: 0, recentDisaster: 0, lastDisaster: null, revoltLock: 0,
         delegate: 'direct', delegateTarget: null,
         horses: Math.max(10, Math.round(c.land / 14)),
@@ -1529,7 +1530,46 @@ var SG3Engine = (function () {
     var rate = WOUNDED_HEAL_BASE + ((c.order || 0) - 50) / 500 + (gov - 50) / 1000;
     return clamp(rate, 0.15, 0.60);
   }
-  /* 매월 정산 — 성에 주둔한 부상병의 일부(최소 50명)가 실제 병력(예비병력)으로 돌아온다 */
+  /* ============================================================
+     81차 — 부상병 정액법
+     · 정률법(매달 남은 부상병 × 회복률)에서는 부상병이 줄수록 회복량도 줄어 달마다 달라졌다.
+     · 이제 **최초 발생 부상병 원금(c.woundedBase)** 기준의 고정량을 매달 회복한다.
+       heal = min(c.wounded, max(50, round(원금 × 회복률)))
+     · 전투로 부상병이 새로 생기면 원금 = 그 시점의 총 부상병(남은 부상병 + 신규).
+     · c.wounded 가 0이 되면 c.woundedBase 도 0으로 초기화한다.
+     · 옛 세이브는 migrate 에서 c.woundedBase = c.wounded 로 채운다.
+     ============================================================ */
+  function woundedBaseOf(c) {
+    if (!c) return 0;
+    var w = Math.max(0, Math.round(c.wounded || 0));
+    if (w <= 0) return 0;
+    var b = c.woundedBase;
+    if (typeof b !== 'number' || !isFinite(b) || b <= 0) return w;
+    return Math.round(b);
+  }
+  /* 부상병 추가 — 새 원금은 이 시점의 총 부상병(남은 부상병 + 신규) */
+  function addWounded(c, added) {
+    if (!c) return 0;
+    var add = Math.round(Number(added) || 0);
+    if (add <= 0) {
+      if (c.woundedBase === undefined) c.woundedBase = Math.max(0, Math.round(c.wounded || 0));
+      return Math.max(0, Math.round(c.wounded || 0));
+    }
+    var cur = Math.max(0, Math.round(c.wounded || 0));
+    c.wounded = cur + add;
+    c.woundedBase = c.wounded;       // 원금 갱신 — 남은 부상병 + 신규
+    return c.wounded;
+  }
+  /* 이번 달 회복량 — 원금 기준 정액 (최소 50명, 남은 부상병을 넘지 않는다) */
+  function woundedHealAmount(st, c) {
+    if (!c) return 0;
+    var w = Math.max(0, Math.round(c.wounded || 0));
+    if (w <= 0) return 0;
+    var rate = woundedHealRate(st, c);
+    var base = woundedBaseOf(c);
+    return Math.min(w, Math.max(WOUNDED_HEAL_MIN, Math.round(base * rate)));
+  }
+  /* 매월 정산 — 성에 주둔한 부상병이 원금 기준 정액(최소 50명)으로 실제 병력(예비병력)에 돌아온다 */
   function healWounded(st) {
     var out = { healed: 0, cities: [] };
     if (!st || !st.cities) return out;
@@ -1537,11 +1577,11 @@ var SG3Engine = (function () {
       var c = st.cities[cn];
       if (!c || !c.owner) return;
       var w = Math.max(0, Math.round(c.wounded || 0));
-      if (w <= 0) { if (c.wounded) c.wounded = 0; return; }
-      var rate = woundedHealRate(st, c);
-      var heal = Math.min(w, Math.max(WOUNDED_HEAL_MIN, Math.round(w * rate)));
+      if (w <= 0) { if (c.wounded) c.wounded = 0; c.woundedBase = 0; return; }
+      var heal = woundedHealAmount(st, c);
       if (heal <= 0) return;
       c.wounded = w - heal;
+      if (c.wounded <= 0) { c.wounded = 0; c.woundedBase = 0; }   // 다 나으면 원금 초기화
       c.troops = Math.max(0, Math.round(c.troops || 0)) + heal;   // 예비병력으로 합류
       out.healed += heal;
       out.cities.push({ name: cn, healed: heal, left: c.wounded, owner: c.owner });
@@ -3165,7 +3205,7 @@ var SG3Engine = (function () {
     }
     /* 53차 — 부상병: 전투 손실의 일부가 성에 남아 매달 정산 때 병력으로 회복된다 */
     if (atkWounded > 0) {
-      from.wounded = Math.max(0, Math.round(from.wounded || 0)) + atkWounded;
+      addWounded(from, atkWounded);
       addLog(st, '🩹 ' + from.name + ' 부상병 ' + atkWounded.toLocaleString() + '명 — 공격군 손실 ' +
         Math.round(battle.atkLoss).toLocaleString() + '명의 ' + Math.round(WOUNDED_RATE * 100) + '%');
       if (atkFid === st.playerFaction) {
@@ -3173,7 +3213,7 @@ var SG3Engine = (function () {
       }
     }
     if (defWounded > 0) {
-      to.wounded = Math.max(0, Math.round(to.wounded || 0)) + defWounded;
+      addWounded(to, defWounded);
       addLog(st, '🩹 ' + to.name + ' 부상병 ' + defWounded.toLocaleString() + '명 — 수비군 손실 ' +
         Math.round(battle.defLoss).toLocaleString() + '명의 ' + Math.round(WOUNDED_RATE * 100) + '%');
       if (defFid === st.playerFaction) {
@@ -4868,8 +4908,8 @@ var SG3Engine = (function () {
     }
     /* 53차 — AI끼리의 전투에서도 손실의 30%가 부상병으로 남는다 */
     var awAI = Math.round(aiAtkLoss * WOUNDED_RATE), dwAI = Math.round(aiDefLoss * WOUNDED_RATE);
-    if (awAI > 0) from.wounded = Math.max(0, Math.round(from.wounded || 0)) + awAI;
-    if (dwAI > 0) to.wounded = Math.max(0, Math.round(to.wounded || 0)) + dwAI;
+    if (awAI > 0) addWounded(from, awAI);
+    if (dwAI > 0) addWounded(to, dwAI);
     syncOfficerCities(st);
     /* 65차 — applyBattleResult 와 같은 마무리:
        태수 갱신 → 양측 군주 교체(군주가 포로가 됐으면 남은 장수 중에서) → 승자 AI 가 포로를 처리(항복/석방).
@@ -4927,9 +4967,10 @@ var SG3Engine = (function () {
       if (dest.officers.indexOf(n) < 0) dest.officers.push(n);
     });
     if (troops > 0) dest.troops = Math.max(0, Math.round(dest.troops || 0)) + troops;
-    if (wounded > 0) dest.wounded = Math.max(0, Math.round(dest.wounded || 0)) + wounded;
+    if (wounded > 0) addWounded(dest, wounded);   /* 81차 — 합류한 부상병을 새 원금(남은+신규)으로 */
     city.troops = 0;
     city.wounded = 0;
+    city.woundedBase = 0;
     /* 성을 적에게 넘긴다 — 금·군량은 그대로 적의 손에 들어간다 */
     city.owner = attacker;
     city.officers = city.officers.filter(function (n) { var o = st.officers[n]; return o && !(o.status === 'active' && o.faction === owner); });
@@ -5568,6 +5609,9 @@ var SG3Engine = (function () {
       var c = cs[cn];
       if (!c) return;
       if (typeof c.wounded !== 'number' || !isFinite(c.wounded) || c.wounded < 0) c.wounded = 0;
+      /* 81차 — 옛 세이브(정률법): 원금 필드가 없으면 지금 남은 부상병을 원금으로 삼는다 */
+      if (typeof c.woundedBase !== 'number' || !isFinite(c.woundedBase) || c.woundedBase < 0) c.woundedBase = c.wounded;
+      if (c.wounded <= 0) c.woundedBase = 0;
       if (typeof c.horses !== 'number') c.horses = Math.max(10, Math.round((c.land || 400) / 14));
       if (typeof c.crossbows !== 'number') c.crossbows = Math.max(8, Math.round((c.comm || 400) / 20));
       if (typeof c.heavyCrossbows !== 'number') c.heavyCrossbows = Math.max(3, Math.round((c.comm || 400) / 55));
@@ -6514,6 +6558,9 @@ var SG3Engine = (function () {
     factionsBorder: factionsBorder,
     chooseAttack: chooseAttack,
     woundedHealRate: woundedHealRate,
+    woundedBaseOf: woundedBaseOf,
+    addWounded: addWounded,
+    woundedHealAmount: woundedHealAmount,
     healWounded: healWounded,
     WOUNDED_RATE: WOUNDED_RATE,
     WOUNDED_HEAL_MIN: WOUNDED_HEAL_MIN,
