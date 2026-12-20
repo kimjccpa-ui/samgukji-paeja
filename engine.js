@@ -2440,6 +2440,10 @@ var SG3Engine = (function () {
         cost = C.GOLD_PLOT;
         var ec = p.targetCity ? st.cities[p.targetCity] : null;
         if (!ec || ec.owner === null || ec.owner === st.playerFaction) return fail('적 성을 골라라.');
+        /* 88차 — 밀정을 보내지 않은 적 성은 이간할 수 없다 (등용과 같은 밀정 안개 규칙) */
+        if (!spyVisible(st, ec.name)) {
+          return fail(ec.name + '의 장수 정보가 없다 — 모략 → 밀정으로 성 내 장수를 먼저 파악하라.');
+        }
         /* 53차 — 이간 대상 장수를 직접 고른다(군주 제외). targetOfficerId 가 없으면 기존처럼 무작위 폴백 */
         var foeRuler = st.factions[ec.owner] ? st.factions[ec.owner].ruler : null;
         var foes = officersOf(st, ec.name).filter(function (o) { return o.name !== foeRuler; });
@@ -2448,6 +2452,7 @@ var SG3Engine = (function () {
         if (p.targetOfficerId) {
           for (var pv = 0; pv < foes.length; pv++) if (foes[pv].name === p.targetOfficerId) victim = foes[pv];
           if (!victim && p.targetOfficerId === foeRuler) return fail('군주는 이간 대상이 될 수 없다.');
+          if (!victim) return fail('그 성에 없는 장수는 이간 대상이 될 수 없다.');
         }
         if (!victim) victim = foes[ri(0, foes.length - 1)];
         if (!pay(st, cost, 0)) return fail('금이 부족하다.');
@@ -3040,6 +3045,26 @@ var SG3Engine = (function () {
         if (st.factions[ec.owner] && st.factions[ec.owner].ruler === on) return;
         out.push({ name: on, kind: 'enemy', city: n, loyalty: o.loyalty, owner: ec.owner });
       });
+    });
+    return out;
+  }
+  /* 88차 — 이간 후보 — 87차 등용(hireCandidates)과 같은 밀정 안개 규칙.
+     밀정을 보내 정찰이 유효한 적 성(spyVisible)만 군주를 뺀 장수 정보를 돌려주고,
+     미정찰 적 성은 잠금 항목 하나만 돌려준다 (이름·충성·능력치 비공개). */
+  function alienateCandidates(st, cityName) {
+    var out = [];
+    var c = st && st.cities ? st.cities[cityName] : null;
+    if (!c || !c.owner || c.owner === st.playerFaction) return out;
+    if (!spyVisible(st, cityName)) {
+      out.push({ kind: 'enemyHidden', city: cityName, owner: c.owner, locked: true });
+      return out;
+    }
+    var ruler = st.factions[c.owner] ? st.factions[c.owner].ruler : null;
+    (c.officers || []).forEach(function (on) {
+      var o = st.officers[on];
+      if (!o || o.status !== 'active' || o.faction !== c.owner) return;
+      if (on === ruler) return;
+      out.push({ kind: 'enemy', name: on, city: cityName, owner: c.owner, loyalty: o.loyalty });
     });
     return out;
   }
@@ -7837,6 +7862,7 @@ var SG3Engine = (function () {
     spyMonthsLeft: spyMonthsLeft,
     scoutChance: scoutChance,
     hireCandidates: hireCandidates,
+    alienateCandidates: alienateCandidates,
     prisonersOf: prisonersOf,
     /* 보물 (명물) */
     HIRE_GOLD_BONUS: HIRE_GOLD_BONUS,

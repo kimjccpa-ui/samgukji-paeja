@@ -3094,7 +3094,7 @@
     },
     plot: {
       t: '적중작적 · 이간', e: '☯', cost: '금 ' + SG3Engine.COSTS.GOLD_PLOT + ' · 명령 1',
-      d: '적 성의 장수 한 명(군주 제외)을 골라 충성을 깎는다. 충성이 20 이하로 떨어지면 45% 확률로 그 장수가 우리에게 투항한다.',
+      d: '적 성의 장수 한 명(군주 제외)을 골라 충성을 깎는다. 충성이 20 이하로 떨어지면 45% 확률로 그 장수가 우리에게 투항한다. 밀정을 보내 정찰한 적 성만 장수 정보가 공개된다.',
       c: '성공률 = 40 + 아군 지력÷3 − 대상 지력÷4 (+모략 특기 +25 · 삼고초려 보너스 · 동맹 상대 −25)'
     },
     rumor: {
@@ -4794,7 +4794,8 @@
       return;
     }
     if (act === 'plot') {
-      /* 53차 — 적 성 → 이간 대상 장수 선택(군주 제외) → 우리 계략 장수 → 실행 */
+      /* 53차 — 적 성 → 이간 대상 장수 선택(군주 제외) → 우리 계략 장수 → 실행
+         88차 — 밀정을 보내 정찰한 적 성만 장수 정보 공개·선택 가능 (등용과 같은 밀정 안개) */
       var pInfo = schemeInfoHtml('plot');
       listEnemyCities('이간할 적 성', function (ec) {
         pickAlienateTarget(ec, function (target) {
@@ -4803,7 +4804,7 @@
             toast(r.msg); afterAction(r);
           }, 'plot', pInfo);
         });
-      }, pInfo);
+      }, pInfo, { lockFog: true });
       return;
     }
     if (act === 'rumor') {
@@ -5393,20 +5394,22 @@
     }
   }
 
-  function listEnemyCities(title, cb, info) {
+  function listEnemyCities(title, cb, info, opts) {
     var list = [];
     Object.keys(st.cities).forEach(function (n) {
       var c = st.cities[n];
       if (c.owner && c.owner !== st.playerFaction) list.push(c);
     });
     list.sort(function (a, b) { return tileDist(selCity, a.name) - tileDist(selCity, b.name); });
-    /* 81차 — 안내/설명(info)이 있으면 왼쪽 안내 · 오른쪽 성 목록으로 나눈다 (예: 모략 설명 + 적 성 목록) */
+    /* 81차 — 안내/설명(info)이 있으면 왼쪽 안내 · 오른쪽 성 목록으로 나눈다 (예: 모략 설명 + 적 성 목록)
+       88차 — opts.lockFog(이간)이면 미정찰 적 성을 ??? · 🔒 미정찰 로 표시한다 */
+    var fogTagTxt = (opts && opts.lockFog) ? '??? · 🔒 미정찰' : '???';
     var rowsHtml = list.slice(0, 30).map(function (c) {
       var fg = fogOf(c.name);
       var q = function (v) { return fogVal(v, fg); };
       return '<button class="row" style="width:100%;text-align:left" data-e="' + c.name + '"><div class="grow"><div class="nm">' + c.name +
         ' <span class="tag">' + st.factions[c.owner].name + '</span>' +
-        (fg.hidden ? ' <span class="tag fogtag">???</span>' : ' <span class="tag reltag ally">🔍 ' + fg.months + '개월</span>') +
+        (fg.hidden ? ' <span class="tag fogtag">' + fogTagTxt + '</span>' : ' <span class="tag reltag ally">🔍 ' + fg.months + '개월</span>') +
         (SG3Engine.ambushOf(st, c.name) ? ' <span class="tag hot">🕸 내응 ' + esc(st.ambushes[c.name].officer) + '</span>' : '') +
         '</div><div class="sub">병력 ' + q(fmt(c.troops)) + ' · 민충 ' + q(c.order) + ' · 성문 ' + q(c.def) + '</div></div></button>';
     }).join('');
@@ -5417,28 +5420,40 @@
     });
   }
   /* ---------- 53차 — 이간 대상 장수 선택 창 ----------
-     적 성을 고른 뒤, 그 성에 있는 장수(군주 제외)의 이름·충성·능력치를 보고 누구를 이간질할지 직접 고른다. */
+     적 성을 고른 뒤, 그 성에 있는 장수(군주 제외)의 이름·충성·능력치를 보고 누구를 이간질할지 직접 고른다.
+     88차 — 밀정을 보내지 않은 적 성은 ??? · 🔒 미정찰 잠금 행만 보여 주고 선택할 수 없다. */
   function pickAlienateTarget(ec, cb) {
     var c = st.cities[ec];
+    var locked = !SG3Engine.spyVisible(st, ec);
     var ruler = (c && c.owner && st.factions[c.owner]) ? st.factions[c.owner].ruler : null;
-    var list = SG3Engine.officersOf(st, ec).filter(function (o) { return o.name !== ruler; })
-      .map(function (o) { return SG3Engine.officerObj(st, o.name); }).filter(Boolean);
+    var cands = SG3Engine.alienateCandidates(st, ec);
+    var list = locked ? [] : cands.filter(function (cd) { return cd.kind === 'enemy' && cd.name; })
+      .map(function (cd) { return SG3Engine.officerObj(st, cd.name); }).filter(Boolean);
     /* 57차 — 충성이 낮은(흔들리기 쉬운) 장수가 앞, 같으면 지력이 낮은 쪽 */
     list.sort(function (a, b) { return (a.loyalty - b.loyalty) || (a.intel - b.intel); });
     /* 81차 — 왼쪽: 모략 설명 · 오른쪽: 이간 대상 장수 목록 */
     var lh = schemeInfoHtml('plot');
-    lh += '<div class="sub mnote" style="margin:2px 0 8px;line-height:1.55;color:#d8c9a4">' + esc(ec) +
-      '의 장수 중 <b>누구를 이간질할지</b> 고른다 — 충성이 낮을수록, 지력이 낮을수록 잘 흔들린다. (군주 제외)</div>';
     var rh = '';
-    list.forEach(function (o) {
-      var tr = SG3.TRAITS[o.trait] || { icon: '', name: '' };
-      rh += '<button class="row pick" style="width:100%;text-align:left" data-io="' + esc(o.name) + '">' +
-        por(o.name, 'md') + '<div class="grow"><div class="nm">' + esc(o.name) +
-        ' <span class="tag">' + tr.icon + ' ' + tr.name + '</span>' +
-        '<span class="tag ' + (o.loyalty <= 40 ? 'hot' : '') + '">충성 ' + o.loyalty + '</span>' +
-        statTagsFor(['intel'], o) + '</div></div></button>';
-    });
-    if (!list.length) rh += '<div class="empty">이 성에는 이간할 수 있는 장수가 없다 (군주 제외).</div>';
+    if (locked) {
+      lh += '<div class="sub mnote" style="margin:2px 0 8px;line-height:1.55;color:#d8c9a4">' + esc(ec) +
+        '은 아직 <b>정찰하지 않은 적 성</b>이다 — 밀정을 보내 성 내 장수 정보를 먼저 파악해야 한다.</div>';
+      lh += '<div class="sub mnote" style="margin:6px 0 0;color:#d8a06a">🔒 <b>???</b> 적 성은 모략 → 밀정으로 파견해 성 내 장수 정보를 먼저 파악해야 이간할 수 있습니다.</div>';
+      rh += '<div class="row pick plotpick locked" data-locked="' + esc(ec) + '" style="width:100%;text-align:left;opacity:.72">' +
+        '<div class="grow"><div class="nm">??? <span class="tag">⚔ ' + esc(ec) + ' 소속</span> <span class="tag">🔒 미정찰</span></div>' +
+        '<div class="sub">밀정을 파견해 성 내 장수 정보를 먼저 파악해야 합니다.</div></div></div>';
+    } else {
+      lh += '<div class="sub mnote" style="margin:2px 0 8px;line-height:1.55;color:#d8c9a4">' + esc(ec) +
+        '의 장수 중 <b>누구를 이간질할지</b> 고른다 — 충성이 낮을수록, 지력이 낮을수록 잘 흔들린다. (군주 제외)</div>';
+      list.forEach(function (o) {
+        var tr = SG3.TRAITS[o.trait] || { icon: '', name: '' };
+        rh += '<button class="row pick" style="width:100%;text-align:left" data-io="' + esc(o.name) + '">' +
+          por(o.name, 'md') + '<div class="grow"><div class="nm">' + esc(o.name) +
+          ' <span class="tag">' + tr.icon + ' ' + tr.name + '</span>' +
+          '<span class="tag ' + (o.loyalty <= 40 ? 'hot' : '') + '">충성 ' + o.loyalty + '</span>' +
+          statTagsFor(['intel'], o) + '</div></div></button>';
+      });
+      if (!list.length) rh += '<div class="empty">이 성에는 이간할 수 있는 장수가 없다 (군주 제외).</div>';
+    }
     openModal('이간 대상 장수 — ' + ec, msplitHtml(lh, rh, { cls: 'plot' }), [{ label: '취소' }]);
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-io]'), function (b) {
       b.onclick = function () { closeModal(); cb(b.getAttribute('data-io')); };
