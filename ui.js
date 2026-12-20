@@ -1934,6 +1934,24 @@
         ? '이번 달 행동 가능 장수 없음 (모든 장수 행동 완료)'
         : '이번 달 남은 행동 가능 장수 ' + left + ' / 전체 ' + maxN + '명';
     }
+    /* 86차 — 상단 고정 📋 위임 배지 (세로 성 바 · 가로 상단 띠)
+       우리 성을 보고 있으면 그 성의 위임 상태(직할/내정/군사/보조→목표)를, 다른 성을 보고 있으면
+       누르자마자 우리 성의 위임 창이 열리도록 「📋 전체 성 위임」으로 바꿔 보여 준다. */
+    var pd = $('p-deleg');
+    if (pd) {
+      var dc = selCity && st.cities ? st.cities[selCity] : null;
+      var dOwn = !!(dc && dc.owner === st.playerFaction);
+      if (dOwn) {
+        var dm = SG3Engine.delegOf(dc);
+        pd.className = 'pdeleg ' + dm;
+        pd.innerHTML = '<span class="ic">📋</span><span class="lb">위임</span><b>' + esc(delegBadgeTxt(dc)) + '</b><span class="arrow">›</span>';
+        pd.title = '태수 위임 — ' + SG3Engine.delegTag(st, dc) + ' · 누르면 이 성과 우리 성 전체의 위임 현황을 연다';
+      } else {
+        pd.className = 'pdeleg total';
+        pd.innerHTML = '<span class="ic">📋</span><span class="lb">전체 성 위임</span><span class="arrow">›</span>';
+        pd.title = '우리 성 전체 위임 현황 — 누르면 우리 성 기준으로 위임 창을 연다';
+      }
+    }
     /* 하단 [다음 달로 ▶] — 행동 가능 장수가 없으면 눈에 띄게 (83차 M4: 모든 모드 이름 통일) */
     var tbtn = $('turnbtn');
     if (tbtn) {
@@ -2310,6 +2328,15 @@
       var ay = o.t ? o.t.cy : p.y;
       var w = o.n.length * fs * 1.02 + 5;
       var hgt = fs * (sp0Badge ? 1.85 : 1.5);
+      /* 86차 — 위임 중인 우리 성은 이름표 아래 위임 태그(내정·군사·보조→성)만큼 자리를 더 잡는다 */
+      var dcl = st.cities[o.n];
+      if (dcl && dcl.owner === st.playerFaction && SG3Engine.delegOf(dcl) !== 'direct') {
+        hgt = fs * (sp0Badge ? 2.66 : 2.05);
+        var dtxt0 = mapDelegTxt(o.n);
+        var df0 = Math.max(8.2, fs * 0.5);
+        var tw0 = dtxt0.length * df0 * 1.04 + df0 * 1.3;
+        if (tw0 > w) w = tw0;
+      }
       var cand = [];
       var dyy = [0, 0.75, -0.75, 1.5, -1.5, 2.25, -2.25];
       var dxx = [0, -0.5, 0.5, -1.0, 1.0];
@@ -2468,16 +2495,32 @@
       if (own) {
         canCmd = SG3Engine.playableOfficersOf(st, n).length > 0;
       }
+      /* 86차 — 위임 중인 우리 성은 핀 테두리 색으로도 구분(내정=녹 · 군사=주홍 · 보조=청) */
+      var dgm = own ? SG3Engine.delegOf(c) : 'direct';
+      var dvCls = dgm !== 'direct' ? ' dv-' + dgm : '';
       var pinCls = 'city' + sel + (own ? (canCmd ? ' cancmd' : ' nocmd') : '');
+      if (dvCls) pinCls += dvCls;
       var sp = spots[n] || { x: p.x, y: p.y - 20, fs: fs };
       hLbl += '<text class="nm" x="' + sp.x.toFixed(1) + '" y="' + sp.y.toFixed(1) +
         '" font-size="' + sp.fs.toFixed(1) + '">' + esc(n) + '</text>';
       /* 70차 — 성 이름 아래 병력 숫자는 아군 성이거나 밀정 시야가 있는 타국 성만 보인다.
          밀정 없이 들여다보는 타국 성은 병력 숫자를 아예 그리지 않는다(지도만 보고 적 병력을 알 수 없게). */
       var showTroops = own || SG3Engine.spyVisible(st, n);
+      var trShown = sp.fs >= 12.5 && showTroops;
       if (sp.fs >= 12.5 && showTroops) {
         hLbl += '<text class="tb" x="' + sp.x.toFixed(1) + '" y="' + (sp.y + sp.fs * 0.86).toFixed(1) +
           '" font-size="' + Math.max(7.5, sp.fs * 0.42).toFixed(1) + '">' + fmt(c.troops) + '</text>';
+      }
+      /* 86차 — 지도 위 우리 성 이름표에 작은 위임 태그(내정·군사·보조→목표). 직할은 기본 생략 */
+      if (dgm !== 'direct') {
+        var dgt = mapDelegTxt(n);
+        var df = Math.max(8.2, sp.fs * 0.5);
+        var dh = df * 1.52;
+        var dtw = dgt.length * df * 1.04 + df * 1.3;
+        var dcy = sp.y + sp.fs * (trShown ? 1.0 : 0.25) + dh / 2;
+        hLbl += '<g class="mapdg ' + dgm + '" data-dg="' + esc(n) + '" transform="translate(' + sp.x.toFixed(1) + ',' + dcy.toFixed(1) + ')">' +
+          '<rect x="' + (-dtw / 2).toFixed(1) + '" y="' + (-dh / 2).toFixed(1) + '" width="' + dtw.toFixed(1) + '" height="' + dh.toFixed(1) + '" rx="' + (dh / 2).toFixed(1) + '"/>' +
+          '<text y="' + (df * 0.36).toFixed(1) + '" font-size="' + df.toFixed(1) + '">' + esc(dgt) + '</text></g>';
       }
       /* 현재 명령을 내리는 성은 지형 텍스처 위에서도 확 띄게 — 금빛 파동 링·깃발·화살표 (51차) */
       var curMark = sel
@@ -2965,7 +3008,9 @@
       /* 63차 — 내정은 금을 3단계(소·보통·집중)로 골라 낸다. 버튼에는 그 범위를 적는다 */
       var dS = SG3Engine.playerCost(st, SG3Engine.devGoldCost('devLand', 1, 'small')), dB = SG3Engine.playerCost(st, SG3Engine.devGoldCost('devLand', 1, 'big'));
       var pS = SG3Engine.playerCost(st, SG3Engine.devGoldCost('patrol', 1, 'small')), pB = SG3Engine.playerCost(st, SG3Engine.devGoldCost('patrol', 1, 'big'));
-      return wbtn('cmd', 'devLand', '개간', '금 ' + dS + '~' + dB + ' · 3단계') + wbtn('cmd', 'devComm', '상업', '금 ' + dS + '~' + dB + ' · 3단계') +
+      /* 86차 — 내정을 맡기려고 들어온 길에 바로 보이게 내정 탭 맨 위에도 위임 설정 (인사 탭의 위임 설정은 그대로 둔다) */
+      return wbtn('act', 'delegate', '📋 위임 설정', delegShort(c), 'full dgc') +
+        wbtn('cmd', 'devLand', '개간', '금 ' + dS + '~' + dB + ' · 3단계') + wbtn('cmd', 'devComm', '상업', '금 ' + dS + '~' + dB + ' · 3단계') +
         wbtn('cmd', 'devFlood', '치수', '금 ' + dS + '~' + dB + ' · 3단계') +
         wbtn('cmd', 'fortify', '보수', '금 ' + dS + '~' + dB + ' · 성벽') +
         wbtn('cmd', 'patrol', '순찰', '금 ' + pS + '~' + pB + '·량 ' + fmt(SG3Engine.playerFoodCost(st, SG3Engine.patrolFood(c)))) +
@@ -3085,6 +3130,39 @@
     if (m === 'supply') return '보조 → ' + (SG3Engine.delegTargetOf(st, c) || '?');
     return SG3Engine.DELEG_LABEL[m] + ' 위임';
   }
+  /* 86차 — 상단 위임 배지 문구(짧게): 직할 / 내정 / 군사 / 보조→목표성 */
+  function delegBadgeTxt(c) {
+    var m = SG3Engine.delegOf(c);
+    if (m === 'direct') return '직할';
+    if (m === 'supply') return '보조→' + (SG3Engine.delegTargetOf(st, c) || '?');
+    return SG3Engine.DELEG_LABEL[m];
+  }
+  /* 86차 — 지도 위임 태그 문구: 내정 / 군사 / 보조→목표성 (직할은 표시하지 않는다) */
+  function mapDelegTxt(n) {
+    var c = st && st.cities ? st.cities[n] : null;
+    if (!c) return '';
+    var m = SG3Engine.delegOf(c);
+    if (m === 'direct') return '';
+    if (m === 'supply') return '보조→' + (SG3Engine.delegTargetOf(st, c) || '?');
+    return SG3Engine.DELEG_LABEL[m];
+  }
+  /* 86차 — 어느 화면에서 위임 창을 열어도 편집할 성: 지금 고른 우리 성 → 마지막 우리 성 → 치소 → 첫 보유 성 */
+  function ownCityForDeleg() {
+    if (!st || !st.cities) return null;
+    var mine = function (n) { return !!(n && st.cities[n] && st.cities[n].owner === st.playerFaction); };
+    if (mine(selCity)) return selCity;
+    if (mine(lastOwnCity)) return lastOwnCity;
+    var f = st.factions[st.playerFaction];
+    if (f && mine(f.capital)) return f.capital;
+    var cs = SG3Engine.citiesOf(st, st.playerFaction);
+    return cs.length ? cs[0].name : null;
+  }
+  function showDelegationFromAnywhere() {
+    if (!st) return;
+    var cn = ownCityForDeleg();
+    if (!cn) { toast('내정할 우리 성이 없다.'); return; }
+    showDelegation(cn);
+  }
   function dgTagHtml(c) {
     var m = SG3Engine.delegOf(c);
     return '<span class="dgtag ' + m + '">' + esc(SG3Engine.delegTag(st, c)) + '</span>';
@@ -3092,7 +3170,8 @@
   /* 위임 설정 창 — 이 성의 방식을 고르고, 우리 성 전체 현황을 한자루에서 바꿘다 */
   function showDelegation(cityName) {
     if (!st) return;
-    var name = cityName || selCity;
+    var name = cityName || ownCityForDeleg();
+    if (!name) { toast('우리 성이 없다.'); return; }
     var c = st.cities[name];
     if (!c || c.owner !== st.playerFaction) { toast('우리 성에서만 위임을 정할 수 있다.'); return; }
     if (dgEdit !== name) dgPend = false;
@@ -9203,6 +9282,12 @@
   if ($('tb-emp')) $('tb-emp').onclick = function () { if (st) showFactionInfo(); };
   $('btn-helps').onclick = showHelp;
   $('p-close').onclick = function () { $('panel').classList.add('hidden'); };
+  /* 86차 — 상단 고정 📋 위임 배지 → 위임 창 (우리 성이면 그 성, 다른 성을 보고 있으면 우리 성 기준) */
+  var pdBtn = $('p-deleg');
+  if (pdBtn) pdBtn.onclick = function (ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (st) showDelegationFromAnywhere();
+  };
   /* [종료] — 상단바·빠른바·전투 상단 모두 같은 곳으로 */
   wire('exit-btn', askExit);
   wire('qb-exit', askExit);
@@ -9262,6 +9347,12 @@
     var h = '';
     /* 84차 — ⑨ 처음 화면으로: 메뉴 맨 위에 한눈에 보이게 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="home" id="menu-home"><div class="grow"><div class="nm" style="color:#f0d48a">🏠 처음 화면으로 (다른 시나리오)</div><div class="sub">자동 저장하고 타이틀·시나리오 선택 화면으로 나간다</div></div></button>';
+    /* 86차 — 📋 전체 성 위임 바로가기: 어느 화면에 있든 메뉴에서 한 번에 우리 성 전체 위임 현황으로 */
+    var dgList = st ? SG3Engine.delegationsOf(st) : [];
+    var dgCnt = dgList.filter(function (x) { return x.mode !== 'direct'; }).length;
+    h += '<button class="row" style="width:100%;text-align:left" data-m="delegation" id="menu-deleg"><div class="grow"><div class="nm" style="color:#cfe6c9">📋 전체 성 위임</div><div class="sub">' +
+      (dgList.length ? '우리 성 ' + dgList.length + '곳 중 위임 ' + dgCnt + '곳 — 직할·내정·군사·보조를 한 화면에서 바꾼다' : '우리 성 전체 위임 현황') +
+      '</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="save"><div class="grow"><div class="nm">저장하기</div><div class="sub">수동 슬롯 1~5 중 골라 저장 — 매달 자동 저장은 🔄 자동저장 칸에 따로</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="load"><div class="grow"><div class="nm">불러오기</div><div class="sub">🔄 자동저장 · 수동 슬롯 1~5 중에서 고른다</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="officers"><div class="grow"><div class="nm">아군 장수 목록</div></div></button>';
@@ -9280,6 +9371,7 @@
       b.onclick = function () {
         var m = b.getAttribute('data-m');
         closeModal();
+        if (m === 'delegation') { showDelegationFromAnywhere(); return; }
         if (m === 'save') showSlotPicker('save');
         if (m === 'load') showSlotPicker('load');
         if (m === 'officers') showOfficerList();
