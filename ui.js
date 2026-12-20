@@ -384,8 +384,10 @@
     }).join('') + '</div>';
   }
 
+  var modalSeq = 0;                     /* 87차 — 버튼 안에서 다른 창을 열었으면 바깥 창의 자동 닫기를 건너뛴다 */
   function openModal(title, bodyHtml, footBtns, center, onDismiss) {
     dismissActionPop(true);            /* 71차 — 결과 팝업이 떠 있으면 큰 창과 겹치지 않게 먼저 닫는다 */
+    modalSeq++;
     modalLocked = false;
     $('m-title').textContent = title;
     $('m-body').innerHTML = bodyHtml;
@@ -407,8 +409,10 @@
       el.className = 'btn ' + (b.cls || '');
       el.textContent = b.label;
       el.onclick = function () {
+        var seq0 = modalSeq;
         if (b.onClick) b.onClick();
-        if (b.close !== false) closeModal();
+        /* 87차 — onClick 안에서 결과 창 같은 새 창을 열었으면(퇴각→전투 결과) 바깥 창이 그것을 닫아 버리지 않게 한다 */
+        if (b.close !== false && modalSeq === seq0) closeModal();
       };
       f.appendChild(el);
     });
@@ -596,6 +600,7 @@
     animating = false;
     bgmTheme('battle');
     $('battle').classList.remove('hidden');
+    if (document.documentElement && document.documentElement.classList) document.documentElement.classList.add('inbattle');
     $('bt-title').textContent = b.from + ' → ' + b.to + ' 공략전';
     renderBattle();
     blogRender();
@@ -3507,6 +3512,7 @@
       '<div class="apbody">' +
         '<div class="aphead"><span class="apcmd">' + esc(cmd) + '</span>' +
           '<span class="apcity">' + esc(city || '') + '</span>' +
+          '<span class="apdate">' + esc(ymNow()) + '</span>' +
           (off ? '<span class="apwho">' + por(off, 'sm') + '<b>' + esc(off) + '</b></span>' : '') + '</div>' +
         (main
           ? '<div class="apmain"><span class="apk">' + esc(main.k) + '</span>' +
@@ -3852,7 +3858,7 @@
     if (!d || (d.kind !== 'train' && d.kind !== 'recruit')) return false;
     var isTrain = d.kind === 'train';
     var h = '<div class="artbar flashart">' + SG3Portrait.art(isTrain ? '훈련' : '징병') + '</div>';
-    h += '<div class="trhd">' + (isTrain ? '조련 완료' : '징병 완료') + '</div>';
+    h += '<div class="trhd">' + (isTrain ? '조련 완료' : '징병 완료') + ' <span class="trdate">' + esc(ymNow()) + '</span></div>';
     h += '<div class="trgrid">';
     if (isTrain) {
       var crewN = (d.officers || []).length;
@@ -3886,12 +3892,15 @@
     return true;
   }
 
+  /* 87차 — 결과·사건 카드에 현재 연월을 일관되게 붙인다 */
+  function ymNow() { return st ? (st.year + '년 ' + st.month + '월') : ''; }
   function resCard(r) {
     var key = SG3Portrait.artOf(r.act);
     return '<div class="rescard" id="rescard">' +
       '<div class="resart">' + SG3Portrait.art(key) + '</div>' +
       (r.officer && SG3.OFF[r.officer] ? '<div class="respor">' + por(r.officer, 'md') + '</div>' : '') +
-      '<div class="restxt"><div class="hd">' + (ART_LABEL[key] || '명령 결과') + ' · 결과</div>' + resMsgHtml(r) + '</div>' +
+      '<div class="restxt"><div class="hd">' + (ART_LABEL[key] || '명령 결과') + ' · 결과' +
+      ' <span class="resdate">' + esc(ymNow()) + '</span></div>' + resMsgHtml(r) + '</div>' +
       '</div>';
   }
   /* ---------- 71차 — 결과 문구를 읽기 좋게 구조화 (engine r.msg 문자열은 그대로 두고 UI 에서만 줄/칩으로) ----------
@@ -4408,7 +4417,9 @@
         (isDev
           ? '체크박스로 <b>최대 ' + maxN + '명</b>까지 함께 투입한다. 첫 사람이 주 담당(100%), 나머지는 보조(50%씩)로 힘을 보탠다.'
           : '체크박스로 여러 명을 골라 <b>한 번에 조련</b>한다. 고른 장수는 모두 이번 달 행동을 마친다.') +
-        ' · 금 ' + fmt(isDev ? pl.gold : 0) + (isDev ? ' (' + pl.label + ')' : '') + ' · 명령 1' + '</div>';
+        ' · 금 ' + fmt(isDev ? pl.gold : 0) + (isDev ? ' (' + pl.label + ')' : '') +
+        /* 87차 — 여러 장수를 고르면 그만큼(1인 1행동) 소모된다는 것을 선택 수에 맞춰 정확히 보여 준다 */
+        ' · 선택 장수 <b class="crewsel">' + sel.length + '명</b> · 행동 <b class="crewap">' + sel.length + '</b> 소모' + '</div>';
       rh += '<div class="crewpick">';
       list.forEach(function (o) {
         var on = sel.indexOf(o.name) >= 0;
@@ -5064,6 +5075,13 @@
       '타국 장수는 <b>충성이 낮을수록</b> 마음이 움직인다(군주는 제외). <b>지력</b>이 높은 인재일수록 잘 버틴다.</div>';
     var rh = '';
     cands.forEach(function (cd) {
+      if (cd.kind === 'enemyHidden') {
+        /* 87차 — 밀정을 보내지 않은 적 성: 장수 이름·충성·능력치를 가리고 ??? 로 보여 준다 */
+        rh += '<div class="row pick hirepick locked" data-locked="' + esc(cd.city) + '" style="width:100%;text-align:left;opacity:.72">' +
+          '<div class="grow"><div class="nm">??? <span class="tag">⚔ ' + esc(cd.city) + ' 소속</span> <span class="tag">🔒 미정찰</span></div>' +
+          '<div class="sub">밀정을 파견해 성 내 장수 정보를 먼저 파악해야 합니다.</div></div></div>';
+        return;
+      }
       var b = SG3.OFF[cd.name] || {};
       var tr = SG3.TRAITS[b.trait] || { icon: '', name: '' };
       rh += '<button class="row pick hirepick" style="width:100%;text-align:left" data-p="' + esc(cd.name) + '">' +
@@ -5075,6 +5093,9 @@
         (cd.kind === 'enemy' ? '<span class="tag ' + (cd.loyalty <= 50 ? 'hot' : '') + '">충성 ' + cd.loyalty + '</span>' : '') +
         statTagsFor(['intel'], b) + '</div></div></button>';
     });
+    if (cands.some(function (cd) { return cd.kind === 'enemyHidden'; })) {
+      lh += '<div class="sub mnote" style="margin:6px 0 0;color:#d8a06a">🔒 <b>???</b> 적 성은 모략 → 밀정으로 파견해 성 내 장수 정보를 먼저 파악해야 등용할 수 있습니다.</div>';
+    }
     var h = msplitHtml(lh, rh, { cls: 'hire' });
     openModal('등용할 인재', h, [
       { label: '뒤로', close: false, onClick: function () { closeModal(); renderPanel(); } },
@@ -5842,13 +5863,14 @@
       var h = '<div class="supbox">' +
         '<div class="suph">🎒 지참 물자 — 전쟁에 가져갈 몫 <i>(성 금 ' + fmt(c.gold) + ' · 군량 ' + fmt(c.food) + ')</i></div>' +
         '<div class="suprow"><span class="k">💰 군자금</span>' +
-        '<input id="sup-gold" type="range" min="0" max="' + Math.max(0, s.maxGold) + '" step="10" value="' + s.gold + '">' +
+        '<input id="sup-gold" type="range" min="0" max="' + Math.max(0, s.maxGold) + '" step="1" value="' + s.gold + '">' +
         '<b id="sup-gold-v">' + fmt(s.gold) + '</b></div>' +
         '<div class="supq" data-q="gold"><button data-qg="0">0</button><button data-qg="0.25">25%</button>' +
         '<button data-qg="0.5">50%</button><button data-qg="1">최대</button>' +
         '<span class="pct">' + pctGold + '% · 반란 +' + Math.round(SG3Engine.C.REVOLT_GOLD / 8) + ' / 회유 ' + SG3Engine.C.BRIBE_GOLD + '금</span></div>' +
         '<div class="suprow"><span class="k">🍚 군량</span>' +
-        '<input id="sup-food" type="range" min="0" max="' + Math.max(0, s.maxFood) + '" step="500" value="' + s.food + '">' +
+        /* 87차 — 슬라이더 단위를 1석으로 맞춰 표시값·슬라이더값·실제 지참량을 정확히 일치시킨다 */
+        '<input id="sup-food" type="range" min="0" max="' + Math.max(0, s.maxFood) + '" step="1" value="' + s.food + '">' +
         '<b id="sup-food-v">' + fmt(s.food) + '</b></div>' +
         '<div class="supq" data-q="food"><button data-qf="0">0</button><button data-qf="0.25">25%</button>' +
         '<button data-qf="0.5">50%</button><button data-qf="1">최대</button>' +
@@ -5950,14 +5972,14 @@
       if (gi) {
         gi.oninput = function () {
           supTouched = true;
-          sup.gold = Math.max(0, parseInt(gi.value, 10) || 0);
+          sup.gold = Math.max(0, Math.min(sup.maxGold, parseInt(gi.value, 10) || 0));
           if (gl) gl.textContent = fmt(sup.gold);
         };
       }
       if (fi) {
         fi.oninput = function () {
           supTouched = true;
-          sup.food = Math.max(0, parseInt(fi.value, 10) || 0);
+          sup.food = Math.max(0, Math.min(sup.maxFood, parseInt(fi.value, 10) || 0));
           if (fl) fl.textContent = fmt(sup.food);
         };
       }
@@ -8219,7 +8241,9 @@
     openModal('퇴각', '<div class="sub">정말 퇴각하시겠습니까? 이 전투는 패배로 기록됩니다.</div>', [
       { label: '계속 싸운다' },
       {
-        label: '퇴각', cls: 'danger', onClick: function () {
+        label: '퇴각', cls: 'danger', close: false, onClick: function () {
+          /* 87차 — 먼저 확인 창을 닫고, 퇴각 결과 요약 창이 반드시 뜨게 한다 (전에는 바깥 버튼이 결과 창을 닫아 전장에 고착) */
+          closeModal();
           SG3Battle.retreat(battle);
           blogRender();
           showBattleResult();
@@ -8372,6 +8396,7 @@
     var h = '';
     /* 상단 — 기마 돌진 삽화 + 큰 승패 헤더 + 상황 한 줄 */
     h += '<div class="artbar chargebar">' + SG3Portrait.art('charge') + '</div>';
+    h += '<div style="text-align:right;margin:-4px 0 2px"><span class="trdate">' + esc(ymNow()) + '</span></div>';
     h += '<div class="bheadline ' + (win ? 'win' : 'lose') + '">' + esc(battleHeadline(rep, win, side)) + '</div>';
     h += '<div class="boutline">' + esc(battleOutcomeLine(rep, win, side)) + '</div>';
     h += '<div class="bsubline">' + esc(r.reason || rep.reason || '') + ' · ' + rep.turn + '합</div>';
@@ -8537,6 +8562,7 @@
     autoStop(true);                    /* 56차 — 자동전투 타이머도 함께 정리 */
     hideStrikeCard();                 // 전투가 끝나면 결과 창·타이머도 함께 정리
     $('battle').classList.add('hidden');
+    if (document.documentElement && document.documentElement.classList) document.documentElement.classList.remove('inbattle');
     battle = null;
     bsel = null;
     bmode = 'move';
@@ -8547,6 +8573,11 @@
     if (typeof renderAdvisorGuide === 'function') renderAdvisorGuide();   /* 84차 — 전장 카드 내리기 */
     var wasAI = fromAIQueue;
     fromAIQueue = false;
+    /* 87차 — 수동 전투(퇴각 포함) 뒤에는 진행 단계를 플레이어 차례로 안전하게 돌려놓는다 */
+    if (st && !wasAI && st.phase !== 'player') {
+      try { SG3Engine.recoverPhase(st); } catch (eR) { /* 무시 */ }
+      if (st.phase !== 'player' && !(st.pendingBattles || []).length && !(st.pendingRevolts || []).length) st.phase = 'player';
+    }
     renderAll();
     /* 77차 — 같이하기: 전투 결과를 방에 반영하고 잠금을 푼다 */
     if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.onBattleEnd();
@@ -8878,9 +8909,9 @@
     renderAll();
     saveGame(true);
     if (r.player && r.lines && r.lines.length) {
-      var h = '<div class="histeff"><div class="hh">' + esc(r.cn) + ' ' + esc(r.name) + '</div></div>' +
+      var h = '<div class="histeff"><div class="hh">' + esc(r.cn) + ' ' + esc(r.name) + ' <span class="trdate">' + esc(ymNow()) + '</span></div></div>' +
         '<div class="histres">' + r.lines.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>';
-      openModal('역사의 기록', h, [{
+      openModal('역사의 기록 · ' + ymNow(), h, [{
         label: '계속', cls: 'primary', close: false,
         onClick: function () { closeModal(); nextHistoryEvent(); }
       }], true, function () { nextHistoryEvent(); });
@@ -9301,6 +9332,7 @@
     autoStop(true);                    /* 56차 — 자동전투 타이머 정리 */
     hideStrikeCard();
     if (battle) { $('battle').classList.add('hidden'); battle = null; bsel = null; }
+    if (document.documentElement && document.documentElement.classList) document.documentElement.classList.remove('inbattle');
     animating = false;
     st = null;
     startScreen = 'menu';
@@ -9320,6 +9352,7 @@
     autoStop(true);
     hideStrikeCard();
     if (battle) { $('battle').classList.add('hidden'); battle = null; bsel = null; }
+    if (document.documentElement && document.documentElement.classList) document.documentElement.classList.remove('inbattle');
     animating = false;
     st = null;
     startScreen = 'newgame';

@@ -1846,6 +1846,11 @@ html[data-rot="1"] #advguide{top:6px;right:calc(34% + 8px);left:8px}
 html[data-rot="1"] #advguide.in-battle{top:6px;right:calc(33% + 8px)}
 /* 회전 모드에서는 카드 버튼이 터치를 받도록 */
 html[data-rot="1"] #advguide,html[data-rot="1"] #advguide *{touch-action:auto}
+/* 87차 — 1024×768 PC(가로) 전투: 토스트(군사의 조언)가 전장 격자·부대를 가리지 않고 오른쪽 패널 위에 뜨게 */
+html.is-wide.inbattle #toast{left:auto;right:8px;transform:none;width:calc(clamp(226px,33%,340px) - 16px);max-width:none;bottom:calc(62px + env(safe-area-inset-bottom));align-items:stretch}
+html.is-wide.inbattle #toast .toastmsg{max-width:none}
+/* 87차 — 결과·사건·전투 카드의 연월 배지 */
+.rescard .resdate,.aphead .apdate,.trhd .trdate,.histeff .hh .trdate{font-family:var(--f-num);font-size:10px;color:#c9b98a;border:1px solid rgba(201,162,75,.45);border-radius:6px;padding:0 5px;margin-left:5px;white-space:nowrap}
 /* 84차 — 불온한 기운(태수 충성 경고) 줄 */
 .govwarn{display:flex;align-items:center;gap:5px;padding:4px 8px;margin:4px 0 0;border-radius:8px;border:1px solid rgba(220,120,70,.65);
   background:rgba(120,40,20,.28);color:#ffd0a6;font-family:var(--f-title);font-size:10.5px;line-height:1.4}
@@ -2225,7 +2230,24 @@ html[data-rot="1"] #start .mpbtn{padding:4px 8px;font-size:12.5px;letter-spacing
 html[data-rot="1"] #start .mpbtn em{font-size:8px}
 html[data-rot="1"] #start .savelink{margin-top:5px;padding:4px 12px;font-size:10px}
 html[data-rot="1"] #start .stfoot{margin-top:5px;padding:5px 10px;font-size:9px;line-height:1.45}
-html[data-rot="1"] #start .stpage{max-width:700px}
+html[data-rot="1"] #start .stpage{max-width:min(820px,calc(var(--rw,100vh) - 44px))}
+/* 87차 — 회전(가로) 모드 시나리오 선택: 미디어 쿼리는 세로 화면(390×844) 기준이라 1열·700px 카드가 세로로 쏟아져
+   돌린 화면의 절반만 보이고 잘렸다. 회전 스테이지(844×390)에 맞춰 3열·2줄로 배치해 한 화면에 들어오게 한다. */
+html[data-rot="1"] .sgrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;grid-auto-rows:1fr}
+html[data-rot="1"] .scard{padding:4px 7px;border-radius:8px}
+html[data-rot="1"] .scard .y{font-size:8.5px;letter-spacing:.5px}
+html[data-rot="1"] .scard .ti{font-size:12.5px;line-height:1.18;margin:0;padding-right:12px}
+html[data-rot="1"] .scard .ds{font-size:8.8px;line-height:1.32;margin-top:1px}
+html[data-rot="1"] .scard .sn{font-size:8px;margin:2px 0 0}
+html[data-rot="1"] .scard .go{font-size:9px;padding-top:2px}
+html[data-rot="1"] .scard .chk{right:6px;top:4px;font-size:11px}
+html[data-rot="1"] #start .brand{margin-bottom:2px}
+html[data-rot="1"] #start .brand .cn{font-size:17px;letter-spacing:5px}
+html[data-rot="1"] #start .brand .sub{font-size:9px;margin-top:0}
+html[data-rot="1"] .secline{margin:4px 0 3px}
+html[data-rot="1"] .secline .t{font-size:11px}
+/* 87차 — 회전 시나리오 화면은 3열 2줄로 한 화면에 넣고, 아래 안내문은 자리 절약을 위해 숨긴다 */
+html[data-rot="1"] .s1foot{display:none}
 html[data-rot="1"] .secline{margin:8px 0 5px}
 /* 56차 — 회전(가로) 모드에서 시나리오·군주 2단계 화면을 한 화면에 */
 html[data-rot="1"] .rhead{padding:6px 10px 7px}

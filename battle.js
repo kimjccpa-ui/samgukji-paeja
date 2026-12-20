@@ -1153,7 +1153,7 @@ var SG3Battle = (function () {
     var wg = wallGuard(b, t);
     var raw = t.troops * (0.03 + 0.11 * k) * (crit ? 1 + CRIT_BOOST : 1);
     var dmg = Math.round(raw * wg);
-    var mdmg = Math.round(4 + 14 * k);
+    var mdmg = moraleLoss(b, t, 4 + 14 * k);
     var tBefore = t.troops, uBefore = u.troops;
     t.troops = Math.max(0, t.troops - dmg);
     t.morale = clamp(t.morale - mdmg, 0, 120);
@@ -1171,11 +1171,11 @@ var SG3Battle = (function () {
         /* 84차 — 전선에 불화살이 꽂혀 배가 탄다 */
         tc.fire = Math.max(tc.fire || 0, isRaining(b) ? 1 : 2);
         lit = tc.fire;
-        t.morale = clamp(t.morale - ri(8, 14), 0, 120);
+        t.morale = clamp(t.morale - moraleLoss(b, t, ri(8, 14)), 0, 120);
         log(b, '🔥 ' + t.name + '의 전선에 불이 옮겨 붙었다! (배 위 · ' + (isRaining(b) ? '비 — 1턴' : '맑음 — 2턴') + ')');
       } else if (tc && (tc.t === 'f' || tc.fire > 0)) {
         lit = ignite(b, tc);
-        t.morale = clamp(t.morale - ri(6, 12), 0, 120);
+        t.morale = clamp(t.morale - moraleLoss(b, t, ri(6, 12)), 0, 120);
         log(b, '🔥 ' + t.name + ' 부대에 불이 붙었다! (' + (isRaining(b) ? '비 — 1턴' : '맑음 — 3턴') + ')');
       }
     }
@@ -1187,7 +1187,7 @@ var SG3Battle = (function () {
       var k2 = av2 / (av2 + dv2);
       counter = Math.round(u.troops * (0.015 + 0.06 * k2));
       u.troops = Math.max(0, u.troops - counter);
-      u.morale = clamp(u.morale - Math.round(2 + 6 * k2), 0, 120);
+      u.morale = clamp(u.morale - moraleLoss(b, u, 2 + 6 * k2), 0, 120);
       log(b, '↩ ' + t.name + '의 반격 : ' + u.name + ' ' + counter + '명 사상');
     }
     u.acted = true;
@@ -1244,7 +1244,7 @@ var SG3Battle = (function () {
     var crit = roll(critChance(u));
     var wg = wallGuard(b, t);
     var dmg = Math.round(t.troops * (0.045 + 0.17 * k) * (crit ? 1 + CRIT_BOOST : 1) * wg);
-    var mdmg = Math.round(6 + 20 * k);
+    var mdmg = moraleLoss(b, t, 6 + 20 * k);
     var tBefore = t.troops, uBefore = u.troops;
     t.troops = Math.max(0, t.troops - dmg);
     t.morale = clamp(t.morale - mdmg, 0, 120);
@@ -1261,7 +1261,7 @@ var SG3Battle = (function () {
       var k2 = av2 / (av2 + dv2);
       counter = Math.round(u.troops * (0.03 + 0.10 * k2));
       u.troops = Math.max(0, u.troops - counter);
-      u.morale = clamp(u.morale - Math.round(4 + 9 * k2), 0, 120);
+      u.morale = clamp(u.morale - moraleLoss(b, u, 4 + 9 * k2), 0, 120);
       log(b, '↩ 돌격의 반동 — ' + t.name + '의 맞불에 ' + u.name + ' ' + counter + '명 사상');
     }
     u.acted = true;
@@ -1477,7 +1477,7 @@ var SG3Battle = (function () {
       var shipV = onShip(b, v);
       var dmg = Math.round(v.troops * (0.10 + Math.random() * 0.08) * (shipV ? SHIP_FIRE_BONUS : 1));
       v.troops = Math.max(0, v.troops - dmg);
-      v.morale = clamp(v.morale - ri(shipV ? 22 : 18, shipV ? 34 : 30), 0, 120);
+      v.morale = clamp(v.morale - moraleLoss(b, v, ri(shipV ? 22 : 18, shipV ? 34 : 30)), 0, 120);
       total += dmg;
       log(b, '🔥 화계! ' + v.name + ' 부대 ' + dmg + '명 소사, 사기 격감!' + (shipV ? ' (전선이 불탔다)' : ''));
       if (shipV) { var vc = cell(b, v.x, v.y); if (vc) vc.fire = Math.max(vc.fire || 0, isRaining(b) ? 1 : 2); }
@@ -1517,7 +1517,7 @@ var SG3Battle = (function () {
     }
     var turns = ri(1, 2);
     t.confused = turns;
-    t.morale = clamp(t.morale - ri(8, 18), 0, 120);
+    t.morale = clamp(t.morale - moraleLoss(b, t, ri(8, 18)), 0, 120);
     log(b, '☯ 혼란! ' + t.name + ' 부대가 ' + turns + '턴간 진을 못 가눈다. (지력 ' + u.intel + ' vs ' + t.intel +
       ' · 성공률 ' + ch + '%)');
     b.stratSeq = (b.stratSeq || 0) + 1;
@@ -1949,6 +1949,8 @@ var SG3Battle = (function () {
       res.loser = loser.name;
       loser.morale = clamp(loser.morale - 28, 0, 120);
       loser.troops = Math.max(0, loser.troops - Math.round(loser.troops * 0.05));
+      /* 87차 — 일기토에서 군주가 패하면 그 충격으로 군주 부대가 곧장 무너진다 (기존 규칙 유지) */
+      if (isRulerUnit(b, loser)) loser._duelLost = true;
       winner.troops = Math.max(0, winner.troops - Math.round(winner.troops * 0.02));
       log(b, '🏆 일기토 ' + ds.round + '합 — ' + ds.winner + ' 승리! ' + loser.name + ' 부대 사기 -28');
       /* 승자의 한 마디를 전투 기록에 남긴다 (자동전투·AI 일기토도 대사가 보이게) */
@@ -1971,6 +1973,67 @@ var SG3Battle = (function () {
     return duelResolve(b, ds);
   }
 
+  /* ---------- 87차 — 군주 부대 보호 (자동전투 군주 무모한 돌진·사기 붕괴 방지) ----------
+     · 군주 부대는 사기 타격을 절반만 받는다.
+     · 군주 부대는 병력이 출전 시의 40% 초과면 사기가 바닥나도 궤주하지 않고 버틴다. */
+  var RULER_MORALE_TAKEN = 0.5;
+  var RULER_HOLD_RATIO = 0.4;
+  function isRulerUnit(b, u) {
+    return !!(b && b.rulers && u && u.officer && !u.reinforce && u.side && b.rulers[u.side] === u.officer);
+  }
+  function moraleLoss(b, t, amount) {
+    var d = Math.max(1, Math.round(amount));
+    if (isRulerUnit(b, t)) d = Math.max(1, Math.round(d * RULER_MORALE_TAKEN));
+    return d;
+  }
+  /* AI의 표적 우선순위 — 병력이 적은 적부터, 군주 부대는 뒤로 미룬다 */
+  function aiTargetRank(b, v) {
+    var s = v.troops || 0;
+    if (isRulerUnit(b, v)) s *= 3;
+    if (isRanged(v)) s *= 1.15;
+    return s;
+  }
+  /* 군주 부대의 안전한 이동 목표 — 공격군은 아군 뒤에 머물며 적과 거리를 두고, 수비군은 성 안에 남는다 */
+  function rulerSafeDest(b, u) {
+    var allies = b.units.filter(function (v) { return v.alive && v.side === u.side && v !== u; });
+    var foes = b.units.filter(function (v) { return v.alive && v.side !== u.side; });
+    if (!foes.length) return null;
+    var reach = reachable(b, u);
+    if (!reach.length) return null;
+    function dEnemy(p) { var m = 99; for (var i = 0; i < foes.length; i++) { var d = dist(p.x, p.y, foes[i].x, foes[i].y); if (d < m) m = d; } return m; }
+    function dAlly(p) { var m = 99; for (var i = 0; i < allies.length; i++) { var d = dist(p.x, p.y, allies[i].x, allies[i].y); if (d < m) m = d; } return m; }
+    var curE = dEnemy({ x: u.x, y: u.y });
+    if (u.side === 'def') {
+      /* 수비 군주 — 성 안(0·1행)에 남는다. 적이 가까이 오지 않았으면 자리를 지킨다 */
+      var inside = reach.filter(function (p) { return p.y <= WALL_Y - 1; });
+      if (!inside.length) return null;
+      if (u.y <= WALL_Y - 1 && curE >= 3) return null;
+      inside.sort(function (a, c) { return (dEnemy(c) - dEnemy(a)) || (dAlly(a) - dAlly(c)) || (a.y - c.y); });
+      var bi = inside[0];
+      if (bi.x === u.x && bi.y === u.y) return null;
+      return bi;
+    }
+    /* 공격 군주 — 아군 본대 한 칸 뒤에 머물며, 가능하면 적과 3칸 이상 떨어진 자리를 고른다 */
+    var ax = 0, ay = 0;
+    if (allies.length) {
+      allies.forEach(function (v) { ax += v.x; ay += v.y; });
+      ax = Math.round(ax / allies.length); ay = Math.round(ay / allies.length);
+    }
+    var anchor = allies.length ? { x: clamp(ax, 0, W - 1), y: Math.min(H - 1, ay + 1) } : { x: 4, y: H - 2 };
+    var far = reach.filter(function (p) { return dEnemy(p) >= 3; });
+    var pool = far.length ? far : reach;
+    pool.sort(function (a, c) {
+      if (far.length) {
+        var da = dist(a.x, a.y, anchor.x, anchor.y), dc = dist(c.x, c.y, anchor.x, anchor.y);
+        return da - dc || dEnemy(c) - dEnemy(a) || c.y - a.y;
+      }
+      return (dEnemy(c) - dEnemy(a)) || (dist(a.x, a.y, anchor.x, anchor.y) - dist(c.x, c.y, anchor.x, anchor.y));
+    });
+    var bp = pool[0];
+    if (bp.x === u.x && bp.y === u.y) return null;
+    return bp;
+  }
+
   /* ---------- 사기/전멸 처리 ---------- */
   function checkRout(b) {
     b.units.forEach(function (u) {
@@ -1978,7 +2041,21 @@ var SG3Battle = (function () {
       if (u.troops <= 0) { u.alive = false; log(b, '☠ ' + u.name + ' 부대 전멸'); }
       else if (u.morale <= Math.max(0, 8 - 2 * (u.retreat || 0))) {
         /* 적토마·적로 — 사기가 바닥나도 주인이 버티게 해 준다 (퇴각 보정) */
-        u.alive = false; log(b, '🏳 ' + u.name + ' 부대가 사기를 잃고 궤주했다.');
+        /* 87차 — 군주 부대는 다른 아군 부대가 남아 있고 병력이 넉넉하면 사기가 바닥나도 버틴다.
+           (도주는 군주 부대만 외로이 남았을 때, 또는 병력이 출전 시의 40% 이하로 줄었을 때만 — 전쟁이 2턴 만에 끝나지 않는다) */
+        var allyStanding = false;
+        if (isRulerUnit(b, u)) {
+          for (var ai = 0; ai < b.units.length; ai++) {
+            var av = b.units[ai];
+            if (av !== u && av.alive && av.side === u.side) { allyStanding = true; break; }
+          }
+        }
+        if (isRulerUnit(b, u) && !u._duelLost && allyStanding && (u.startTroops ? (u.troops / u.startTroops) : 1) > RULER_HOLD_RATIO) {
+          u.morale = 12;
+          if (!u._rulerHeld) { u._rulerHeld = true; log(b, '⚔ ' + u.name + ' 부대가 크게 흔들렸으나 군주 곁을 지켜 버텼다. (사기 12)'); }
+        } else {
+          u.alive = false; log(b, '🏳 ' + u.name + ' 부대가 사기를 잃고 궤주했다.');
+        }
       }
     });
     checkRulerFate(b);
@@ -2312,19 +2389,21 @@ var SG3Battle = (function () {
     if (u.climb) return null;                  // 80차 — 등성 중에는 다른 행동을 하지 않는다
     var enemies = b.units.filter(function (v) { return v.alive && v.side !== u.side; });
     if (!enemies.length) return null;
+    var rulerU = isRulerUnit(b, u);            /* 87차 — 군주 부대는 무모하게 돌격하지 않는다 */
 
     // 1) 사거리 내 적 → 공격 (궁병은 화계 우선)
     var inRange = enemies.filter(function (v) { return canAttack(b, u, v); });
     if (inRange.length) {
-      var target = inRange.sort(function (a, c) { return a.troops - c.troops; })[0];
+      var target = inRange.slice().sort(function (a, c) { return aiTargetRank(b, a) - aiTargetRank(b, c); })[0];
       if (isRanged(u) && u.intel >= 70 && cell(b, target.x, target.y).t === 'f' && roll(50)) {
         return { kind: 'fire', target: target };
       }
-      /* 56차 — 플레이어 자동전투(autoMode)일 때만 맞닿은 적에게 돌격을 섞는다 (적 AI 는 그대로) */
-      if (autoMode && canCharge(b, u, target) && roll(35)) {
+      /* 56차 — 플레이어 자동전투(autoMode)일 때만 맞닿은 적에게 돌격을 섞는다 (적 AI 는 그대로)
+         87차 — 군주 부대는 돌격·일기토를 하지 않는다 */
+      if (!rulerU && autoMode && canCharge(b, u, target) && roll(35)) {
         return { kind: 'charge', target: target };
       }
-      if (u.force >= 85 && target.officer && dist(u.x, u.y, target.x, target.y) === 1 && roll(18)) {
+      if (!rulerU && u.force >= 85 && target.officer && dist(u.x, u.y, target.x, target.y) === 1 && roll(18)) {
         return { kind: 'duel', target: target };
       }
       return { kind: 'attack', target: target, ranged: dist(u.x, u.y, target.x, target.y) > 1 };
@@ -2337,6 +2416,15 @@ var SG3Battle = (function () {
         var c = cell(b, gnb[i].x, gnb[i].y);
         if (c && c.t === 'g' && c.gateHp > 0) return { kind: 'gate' };
       }
+    }
+
+    /* 87차 — 군주 부대 전용 이동: 아군 본대 뒤·성 안에 머물며 무리한 돌진을 피한다 */
+    if (rulerU) {
+      var rd = rulerSafeDest(b, u);
+      if (!rd) return null;
+      var rpath = pathTo(b, u, rd.x, rd.y) || [];
+      if (!rpath.length) return null;
+      return { kind: 'move', dest: rd, path: rpath };
     }
 
     // 3) 접근 이동
@@ -2423,7 +2511,7 @@ var SG3Battle = (function () {
       }
       var after = b.units.filter(function (v) { return v.alive && v.side !== u.side && canAttack(b, u, v); });
       if (after.length) {
-        var t2 = after.sort(function (a, c) { return a.troops - c.troops; })[0];
+        var t2 = after.slice().sort(function (a, c) { return aiTargetRank(b, a) - aiTargetRank(b, c); })[0];
         attack(b, u, t2);
         return '⚔ ' + u.name + '이(가) 이동 후 ' + t2.name + '을(를) 공격';
       }
@@ -3251,6 +3339,12 @@ var SG3Battle = (function () {
     phaseBegin: phaseBegin,
     phaseStep: phaseStep,
     aiDecide: aiDecide,
+    isRulerUnit: isRulerUnit,
+    moraleLoss: moraleLoss,
+    aiTargetRank: aiTargetRank,
+    rulerSafeDest: rulerSafeDest,
+    RULER_MORALE_TAKEN: RULER_MORALE_TAKEN,
+    RULER_HOLD_RATIO: RULER_HOLD_RATIO,
     aiCommit: aiCommit,
     aiStep: aiStep,
     /* 56차 — 플레이어 자동전투 (전투 화면 ⚡ 자동전투) */
