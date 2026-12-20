@@ -2331,9 +2331,9 @@
       /* 86차 — 위임 중인 우리 성은 이름표 아래 위임 태그(내정·군사·보조→성)만큼 자리를 더 잡는다 */
       var dcl = st.cities[o.n];
       if (dcl && dcl.owner === st.playerFaction && SG3Engine.delegOf(dcl) !== 'direct') {
-        hgt = fs * (sp0Badge ? 2.66 : 2.05);
+        hgt = fs * (sp0Badge ? 2.86 : 2.16);
         var dtxt0 = mapDelegTxt(o.n);
-        var df0 = Math.max(8.2, fs * 0.5);
+        var df0 = Math.max(9.5, fs * 0.5);
         var tw0 = dtxt0.length * df0 * 1.04 + df0 * 1.3;
         if (tw0 > w) w = tw0;
       }
@@ -2514,8 +2514,8 @@
       /* 86차 — 지도 위 우리 성 이름표에 작은 위임 태그(내정·군사·보조→목표). 직할은 기본 생략 */
       if (dgm !== 'direct') {
         var dgt = mapDelegTxt(n);
-        var df = Math.max(8.2, sp.fs * 0.5);
-        var dh = df * 1.52;
+        var df = Math.max(9.5, sp.fs * 0.5);
+        var dh = df * 1.55;
         var dtw = dgt.length * df * 1.04 + df * 1.3;
         var dcy = sp.y + sp.fs * (trShown ? 1.0 : 0.25) + dh / 2;
         hLbl += '<g class="mapdg ' + dgm + '" data-dg="' + esc(n) + '" transform="translate(' + sp.x.toFixed(1) + ',' + dcy.toFixed(1) + ')">' +
