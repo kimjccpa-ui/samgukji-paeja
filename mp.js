@@ -207,9 +207,21 @@ var SG3MP = (function () {
     this.ws = null; this.subbed = false;
     this.tries++;
     this.brokerIdx++;
+    /* 88차(배포용) — 한 번도 연결된 적 없이 브로커 4곳을 두 바퀴 모두 실패하면
+       네트워크가 막힌 환경(피클 미니앱 등)으로 보고 재연결을 멈추고 안내한다 */
+    if (!this.connectedOnce && this.tries >= BROKERS.length * 2) {
+      this.setStatus('offline');
+      return;
+    }
     this.setStatus('reconnecting');
     clearTimeout(this.backTimer);
     this.backTimer = setTimeout(function () { self.connect(); }, this.connectedOnce ? 1500 : 400);
+  };
+  MqttLink.prototype.retry = function () {
+    if (this.dead) return;
+    this.tries = 0;
+    clearTimeout(this.backTimer);
+    this.connect();
   };
   MqttLink.prototype.feed = function (arr) {
     var i;
@@ -673,14 +685,27 @@ var SG3MP = (function () {
   }
   function updateNetUi() {
     var on = S.net === 'connected';
-    var label = on ? '🟢 연결됨' : ((S.net === 'reconnecting' || S.net === 'connecting') ? '🟡 재연결 중' : '⚪ 끊김');
+    var off = S.net === 'offline';
+    var label = on ? '🟢 연결됨' : (S.net === 'closed' ? '⚪ 끊김' : (off ? '⚪ 연결 불가' : '🟡 재연결 중'));
     try {
       var els = document.querySelectorAll('[data-mpnet]');
       for (var i = 0; i < els.length; i++) {
         els[i].textContent = label;
-        els[i].className = els[i].className.replace(/\b(mpnet on|mpnet warn|mpnet off)\b/g, ' ') + ' ' + (on ? 'on' : (S.net === 'closed' ? 'off' : 'warn'));
+        els[i].className = els[i].className.replace(/\b(mpnet on|mpnet warn|mpnet off)\b/g, ' ') + ' ' + (on ? 'on' : ((S.net === 'closed' || off) ? 'off' : 'warn'));
       }
+      var msgs = document.querySelectorAll('[data-mpnetmsg]');
+      for (var j = 0; j < msgs.length; j++) msgs[j].style.display = off ? '' : 'none';
     } catch (e) { /* 무시 */ }
+  }
+  function retryLink() {
+    if (!S.link) { if (S.code) openLink(S.code, S.tok); return; }
+    S.net = 'connecting';
+    S.link.retry();
+    updateNetUi();
+  }
+  function mpNetMsgHtml() {
+    return '<div class="mpnetnote" data-mpnetmsg style="display:none">🌐 인터넷에 연결할 수 없습니다 — 같이하기는 온라인 연결이 필요한 기능입니다. 연결을 확인한 뒤 ' +
+      '<button type="button" class="mpretry" data-mpretry>다시 시도</button></div>';
   }
 
   /* ============================================================
@@ -1318,6 +1343,7 @@ var SG3MP = (function () {
     h += '<div class="mpwrap"><div class="mpcard mp-issued"><div class="mptitle">🚪 방에 연결하는 중…</div>' +
       '<div class="mpcode" id="mp-code-big">' + esc(S.code || '') + '</div>' +
       '<div class="mpsub">방장이 있는 방을 찾고 있습니다… <span data-mpnet class="mpnet warn">🟡 재연결 중</span></div>' +
+      mpNetMsgHtml() +
       '<div class="mpbtns"><button type="button" class="mpbig" id="mp-wait-cancel">← 취소</button></div></div></div>';
     el.innerHTML = h;
     ui.wireStartTop();
@@ -1335,6 +1361,7 @@ var SG3MP = (function () {
     h += '<div class="mpcode" id="mp-code-big">' + esc(r.code || S.code || '') + '</div>';
     h += '<div class="mpsub">최대 ' + (r.max || 2) + '인 · ' + esc(scenName(r.scenario)) + ' · 난이도 ' + esc(diffName(r.difficulty)) +
       ' <span data-mpnet class="mpnet warn">🟡</span></div>';
+    h += mpNetMsgHtml();
     h += '<div class="mplinkbox" id="mp-link">' + esc(shareUrl()) + '</div>';
     h += '<div class="mpbtns">' +
       '<button type="button" class="mpbig" id="mp-copy">🔗 링크 복사</button>' +
@@ -1367,6 +1394,7 @@ var SG3MP = (function () {
       '<div class="mpsub">방 코드 <b class="mpcodeinl" id="mp-room-code">' + esc(r.code) + '</b> · ' + esc(scenName(r.scenario)) +
       ' · 난이도 ' + esc(diffName(r.difficulty)) + ' · 최대 ' + r.max + '인 · ' +
       '<span data-mpnet class="mpnet warn">🟡</span></div></div></div>';
+    h += mpNetMsgHtml();
     h += '<div class="mpbtns"><button type="button" class="mpbig" id="mp-copy">🔗 링크 복사</button>' +
       '<button type="button" class="mpbig" id="mp-copy-code">📋 코드 복사</button></div>';
     h += '<div class="mpsec">👥 참가자 <i>(' + pids.length + ' / ' + r.max + ')</i></div>';
@@ -1734,6 +1762,15 @@ var SG3MP = (function () {
       if (mm) S.forceNet = mm[1];
     } catch (e) { /* 무시 */ }
     startTimers();
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('click', function (ev) {
+        var t = ev && ev.target;
+        while (t && t !== document) {
+          if (t.getAttribute && t.getAttribute('data-mpretry') !== null) { retryLink(); return; }
+          t = t.parentNode;
+        }
+      });
+    }
   }
   function startTimers() {
     if (S.pingTimer) return;

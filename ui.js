@@ -9126,7 +9126,7 @@
     }
     h += '<div class="rsec">제작</div>';
     h += '<div class="rcred">' +
-      '<div>기획 · 총괄 — 김준철</div>' +
+      '<div>기획 · 총괄 — 제작자</div>' +
       '<div>개발 · 아트 · 사운드 — 괴단</div>' +
       '<div>기반 — 90년대 고전 삼국지 3 오마주</div>' +
       '<div>46성 · 600명</div></div>';
