@@ -215,7 +215,7 @@ var SG3Battle = (function () {
     return '보병';
   }
 
-  /* 삼국지 III 정통 병과 4종 — icon 은 전장 부대 토큰에 병종 아이콘으로 찍힌다 (51차) */
+  /* 정통 턴제 전략 병과 4종 — icon 은 전장 부대 토큰에 병종 아이콘으로 찍힌다 (51차) */
   var TYPE = {
     '보병': { mp: 4, atk: 1.00, def: 1.14, range: 1, icon: '🛡️', key: null, label: '보병' },
     '기마': { mp: 8, atk: 1.20, def: 1.02, range: 1, icon: '🐎', key: 'horses', label: '기마' },
@@ -324,7 +324,7 @@ var SG3Battle = (function () {
     /* 훈련도 — 이제 장수마다 따로 있다(o.train). 없으면 성의 훈련도로 대신한다.
        화살 수와 부대 전투력이 모두 이 값에 걸린다. */
     var otr = (typeof o.train === 'number') ? o.train : (typeof cityState.train === 'number' ? cityState.train : 50);
-    otr = clamp(Math.round(otr), 0, 100);
+    otr = clamp(otr, 0, 100);   /* 89차 N9 — 훈련도는 소수 그대로 부대에 싣는다 */
     var shots = TYPE[type].range > 1 ? Math.max(3, Math.round(otr / 8)) : 0;
     var u = {
       id: id, side: side, officer: o.name, name: o.name,
@@ -479,7 +479,7 @@ var SG3Battle = (function () {
   var AMBUSH_GATE_CUT = 0.40;
   var AMBUSH_MORALE_CUT = 20;
   function buildAmbushUnit(o, id, troops, x, y, morale) {
-    var train = clamp(Math.round(typeof o.train === 'number' ? o.train : 50), 0, 100);
+    var train = clamp(typeof o.train === 'number' ? o.train : 50, 0, 100);   /* 89차 N9 — 소수 그대로 */
     return {
       id: id, side: 'atk', officer: o.name, name: o.name,
       troops: troops, startTroops: troops, maxTroops: troops,
@@ -652,7 +652,7 @@ var SG3Battle = (function () {
         id: 'D0', side: 'def', officer: null, name: '수비대',
         troops: defTroops, startTroops: defTroops, maxTroops: defTroops,
         morale: 80, type: '보병', want: '보병', shots: 0, shotsMax: 0,
-        train: clamp(Math.round(typeof to.train === 'number' ? to.train : 50), 0, 100),
+        train: clamp(typeof to.train === 'number' ? to.train : 50, 0, 100),   /* 89차 N9 — 소수 그대로 */
         x: 4, y: 1,
         moved: false, acted: false, alive: true,
         force: 50, intel: 50, land: 50, water: 50, trait: null

@@ -391,7 +391,12 @@ var SG3MP = (function () {
   }
   function safePath(path) {
     if (!Array.isArray(path) || !path.length) return false;
-    for (var i = 0; i < path.length; i++) if (badKey(path[i])) return false;
+    for (var i = 0; i < path.length; i++) {
+      var k = path[i];
+      if (badKey(k)) return false;
+      /* 89차 N10 — 배열 인덱스는 작은 음 아닌 정수만 허용한다(거대한 빈 배열 생성 차단) */
+      if (typeof k === 'number' && (!isFinite(k) || k < 0 || Math.floor(k) !== k || k > 100000)) return false;
+    }
     return true;
   }
   function applyPatch(obj, p) {
@@ -436,6 +441,73 @@ var SG3MP = (function () {
   var GUEST_SCALARS = ['emperorCity', 'emperorFaction', 'pendingTitle', 'pendingEmperor', 'stratBonus', 'commandLeft', 'liveBattle'];
   var GUEST_TOP_ARRAYS = ['log', 'chronicle', 'pendingEvents'];
   var GUEST_MAX_ENTRIES = 20000;
+  /* 89차 N10 — 손님 패치 값의 방어적 상한 검사.
+     친구끼리 정상 멀티플레이를 깨뜨리지 않도록 엔진이 실제로 쓰는 범위보다 넉넉하게 두고,
+     유한수가 아닌 수(NaN·Infinity)·음수 금지 필드의 음수·명백하게 터무니없는 값을 막는다. */
+  var GUEST_MAX_NUM = 1e12;
+  function guestSaneDeep(v, depth, cap) {
+    if (depth > 8) return false;
+    if (v === null || v === undefined) return true;
+    var t = typeof v;
+    if (t === 'number') return isFinite(v) && Math.abs(v) <= GUEST_MAX_NUM;
+    if (t === 'string') return v.length <= 20000;
+    if (t === 'boolean') return true;
+    if (t !== 'object') return false;
+    var cnt = 0;
+    if (Array.isArray(v)) {
+      if (v.length > 20000) return false;
+      for (var i = 0; i < v.length; i++) {
+        if (!guestSaneDeep(v[i], depth + 1)) return false;
+        if (++cnt > 5000) return false;
+      }
+      return true;
+    }
+    for (var k in v) {
+      if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+      if (badKey(k)) return false;
+      if (!guestSaneDeep(v[k], depth + 1)) return false;
+      if (++cnt > cap) return false;
+    }
+    return true;
+  }
+  function guestNumberOk(root, path, v) {
+    if (typeof v !== 'number') return true;
+    if (!isFinite(v)) return false;
+    if (path.length === 1 && (root === 'stratBonus' || root === 'commandLeft')) return v >= 0 && v <= 1e6;
+    if (root === 'cities' && path.length === 3) {
+      var ck = path[2];
+      if (ck === 'order' || ck === 'train') return v >= 0 && v <= 100;
+      if (ck === 'land' || ck === 'comm' || ck === 'flood' || ck === 'def') return v >= 0 && v <= 1000;
+      return v >= 0 && v <= 1e9;
+    }
+    if (root === 'officers' && path.length === 3) {
+      var ok = path[2];
+      if (ok === 'loyalty' || ok === 'train') return v >= 0 && v <= 100;
+      return v >= 0 && v <= 1e9;
+    }
+    if (root === 'factions' && path.length === 3) {
+      if (path[2] === 'taxRate' || path[2] === 'trust') return v >= 0 && v <= 100;
+      return v >= -1e9 && v <= 1e9;
+    }
+    if (root === 'relations' && path.length === 3) return v >= -100 && v <= 100;
+    if (root === 'allies' || root === 'instigated') return v >= 0 && v <= 1e9;
+    return Math.abs(v) <= GUEST_MAX_NUM;
+  }
+  function guestValueSane(root, path, val) {
+    if (val && typeof val === 'object' && path.length === 2 && root === 'log') {
+      /* 기록 한 줄 {y,m,t} — 문자열과 작은 수만 */
+      return guestSaneDeep(val, 0, 100) && (typeof val.y !== 'number' || Math.abs(val.y) <= 1e5) && (typeof val.m !== 'number' || Math.abs(val.m) <= 1e5);
+    }
+    if (!guestSaneDeep(val, 0, 5000)) return false;
+    if (typeof val === 'number') return guestNumberOk(root, path, val);
+    if (val && typeof val === 'object' && !Array.isArray(val) && path.length <= 3) {
+      var keys = Object.keys(val);
+      for (var j = 0; j < keys.length; j++) {
+        if (typeof val[keys[j]] === 'number' && !guestNumberOk(root, path.concat([keys[j]]), val[keys[j]])) return false;
+      }
+    }
+    return true;
+  }
   function guestPatchError(st, patch, fid, pid, lockOverride) {
     if (!patch || typeof patch !== 'object') return 'empty';
     if (!fid) return 'fid';
@@ -534,6 +606,15 @@ var SG3MP = (function () {
       for (i = 0; i < patch.c.length; i++) {
         var cp = patch.c[i];
         if (!cp || !Array.isArray(cp[0])) return 'c';
+        var clen = cp[1];
+        /* 89차 N10 — 자를 길이는 0 이상 정수만, 현재 배열보다 늘리는 cut 은 거부 */
+        if (typeof clen !== 'number' || !isFinite(clen) || clen < 0 || Math.floor(clen) !== clen || clen > 20000) return 'c';
+        var cur = st, okCur = true;
+        for (var ci = 0; ci < cp[0].length; ci++) {
+          if (cur === null || cur === undefined || typeof cur !== 'object') { okCur = false; break; }
+          cur = cur[cp[0][ci]];
+        }
+        if (okCur && Array.isArray(cur) && clen > cur.length) return 'c';
         if (!pathAllowed(cp[0], cp[1], false, true)) return 'c:' + cp[0].join('.');
         if (++n > GUEST_MAX_ENTRIES) return 'size';
       }
@@ -543,6 +624,7 @@ var SG3MP = (function () {
         var sp = patch.s[i];
         if (!sp || !Array.isArray(sp[0])) return 's';
         if (!pathAllowed(sp[0], sp[1], true)) return 's:' + sp[0].join('.');
+        if (!guestValueSane(sp[0][0], sp[0], sp[1])) return 's:val:' + sp[0][0];
         if (++n > GUEST_MAX_ENTRIES) return 'size';
       }
     }

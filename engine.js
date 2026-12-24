@@ -154,7 +154,7 @@ var SG3Engine = (function () {
     buyFood: 1, sellFood: 1, buyHorse: 1, buyCrossbow: 1, buyHeavy: 1
   };
 
-  /* ---------- 세율 (삼국지 III 세금) ----------
+  /* ---------- 세율 ----------
      나라 기본 세율(faction.taxRate) + 성 개별 세율(city.taxRate, null이면 나라 따름)
      세율이 높으면 1월 금·9월 쌀 수입이 비례해 늘고, 매달 민충이 떨어진다. */
   var TAX_STEPS = [30, 50, 75, 100];
@@ -887,23 +887,25 @@ var SG3Engine = (function () {
        병력을 장수에게 맡기거나 거둘 때는 병력 수로 가중 평균해 두 훈련도가 어긋나지 않게 한다. */
   function trainOf(st, name) {
     var o = st && st.officers ? st.officers[name] : null;
-    if (o && typeof o.train === 'number' && isFinite(o.train)) return clamp(Math.round(o.train), 0, 100);
+    /* 89차 N9 — 훈련도는 소수(부동소수점) 그대로 보관한다. 화면 표시에서만 반올림한다. */
+    if (o && typeof o.train === 'number' && isFinite(o.train)) return clamp(o.train, 0, 100);
     if (o && o.city && st.cities && st.cities[o.city] && typeof st.cities[o.city].train === 'number') {
-      return clamp(Math.round(st.cities[o.city].train), 0, 100);
+      return clamp(st.cities[o.city].train, 0, 100);
     }
     return C.TRAIN_DEFAULT;
   }
-  /* 병력 n1(훈련 t1) + n2(훈련 t2) 를 섞었을 때의 훈련도 — 병력 수로 가중 평균 */
+  /* 병력 n1(훈련 t1) + n2(훈련 t2) 를 섞었을 때의 훈련도 — 병력 수로 가중 평균
+     89차 N9 — 반올림하지 않고 소수 그대로 돌려준다(반복 분할·병합의 반올림 오차 누적 방지). */
   function blendTrain(t1, n1, t2, n2) {
     var a = Math.max(0, Number(n1) || 0), b = Math.max(0, Number(n2) || 0);
-    if (a + b <= 0) return clamp(Math.round(Number(t1) || 0), 0, 100);
+    if (a + b <= 0) return clamp(Number(t1) || 0, 0, 100);
     var v = (clamp(Number(t1) || 0, 0, 100) * a + clamp(Number(t2) || 0, 0, 100) * b) / (a + b);
-    return clamp(Math.round(v), 0, 100);
+    return clamp(v, 0, 100);
   }
   function setTrain(st, name, v) {
     var o = st && st.officers ? st.officers[name] : null;
     if (!o) return null;
-    o.train = clamp(Math.round(v), 0, 100);
+    o.train = clamp(Number(v) || 0, 0, 100);
     return o.train;
   }
   /* o.train 이 없는 장수(옛 세이브·새로 합류한 장수)를 소속 성의 훈련도로 채운다 */
@@ -984,7 +986,7 @@ var SG3Engine = (function () {
     val = Math.max(0, Math.round(val));
     if (val === before) { o.troops = val; return val; }
     var rsvN = Math.max(0, reserveOf(st, c.name));      // 내 병력은 이미 배치된 것으로 계산된다
-    var rsvT = clamp(Math.round(typeof c.train === 'number' ? c.train : C.TRAIN_DEFAULT), 0, 100);
+    var rsvT = clamp(typeof c.train === 'number' ? c.train : C.TRAIN_DEFAULT, 0, 100);   // 89차 N9 — 소수 그대로
     if (val > before) {
       /* 예비에서 데려온 병력의 훈련도가 섞인다 (남은 예비의 훈련도는 그대로) */
       var add = val - before;
@@ -1446,7 +1448,7 @@ var SG3Engine = (function () {
     return officerObj(st, f.ruler) || { name: f.ruler, charm: 70, pol: 60, force: 60, intel: 60 };
   }
   function commandPoints(st) {
-    /* 74차 — 원작 삼국지 3 방식: 행정력 한도 없이 우리 세력의 현역 장수 전원이
+    /* 74차 — 정통 턴제 전략 방식: 행정력 한도 없이 우리 세력의 현역 장수 전원이
        한 달에 한 번씩 행동한다(1명당 월 1회). commandPoints 는 화면·호환용
        '우리 세력 전체 현역 장수 수'를 돌려준다(최소 1). */
     var n = factionOfficers(st, st.playerFaction).length;
@@ -2116,10 +2118,10 @@ var SG3Engine = (function () {
           var b0 = trainOf(st, n);
           var b1 = setTrain(st, n, b0 + g);
           oUp.push({ name: n, before: b0, after: b1, gain: b1 - b0, lead: i === 0 });
-          oUpTxt.push(n + ' ' + b0 + '→' + b1);
+          oUpTxt.push(n + ' ' + Math.round(b0) + '→' + Math.round(b1));
         });
         msg = city.name + ' 훈련 — ' + crewLabel + '의 조련으로 장수 부대 훈련도 ' + oUpTxt.join(' · ') +
-          ', 예비병력 훈련도 +' + (city.train - trBefore) + ' (현재 ' + city.train + ')' +
+          ', 예비병력 훈련도 +' + Math.round(city.train - trBefore) + ' (현재 ' + Math.round(city.train) + ')' +
           (crew.length > 1 ? ' · ' + crew.length + '명 일괄 훈련' : '');
         detail = { kind: 'train', city: city.name, officers: oUp,
           train: [trBefore, city.train], trainGain: city.train - trBefore };
@@ -2133,6 +2135,8 @@ var SG3Engine = (function () {
         var g = Math.max(0, Math.floor(p.gold || 0));
         var f = Math.max(0, Math.floor(p.food || 0));
         var tr = Math.max(0, Math.floor(p.troops || 0));
+        /* 89차 N8 — 금·군량·병력이 모두 0이면 수송을 거절한다 */
+        if (g + f + tr <= 0) return fail('보낼 금·군량·병력을 하나 이상 정하라.');
         if (g > city.gold || f > city.food) return fail('가진 것보다 많이 보낼 수 없다.');
         if (tr > reserveOf(st, city.name)) return fail('예비병력보다 많은 병력을 보낼 수 없다. (예비 ' + reserveOf(st, city.name).toLocaleString() + ')');
         city.gold -= g; city.food -= f;
@@ -3912,18 +3916,18 @@ var SG3Engine = (function () {
     });
     var trainUp = 0, troopsUp = 0;
     if (c) {
-      trainUp = Math.min(10, Math.max(0, 100 - Math.round(c.train)));
-      c.train = clamp(Math.round(c.train) + 10, 0, 100);
+      trainUp = Math.min(10, Math.max(0, 100 - c.train));
+      c.train = clamp(c.train + 10, 0, 100);
       c.troops = Math.round(c.troops) + 1500;
       troopsUp = 1500;
     }
     if (isPlayer) {
       if (loy.length) lines.push('· ' + loy.join(' · ') + '의 충성 100 — 한번 맺은 의는 흔들리지 않는다.');
-      if (c) lines.push('· ' + c.name + ' 훈련 +' + trainUp + ' (현재 ' + c.train + ') · 병력 +' + fmtNum(troopsUp));
+      if (c) lines.push('· ' + c.name + ' 훈련 +' + Math.round(trainUp) + ' (현재 ' + Math.round(c.train) + ') · 병력 +' + fmtNum(troopsUp));
     }
     return { player: isPlayer, city: c ? c.name : null, troops: troopsUp, train: trainUp, loyalty: loy,
       log: '유비 · 관우 · 장비가 복숭아꽃 아래에서 의를 맺었다' +
-        (isPlayer ? (c ? ' — ' + c.name + ' 훈련 +' + trainUp + ' · 병력 +1,500 · 관우·장비 충성 100' : '') : '') };
+        (isPlayer ? (c ? ' — ' + c.name + ' 훈련 +' + Math.round(trainUp) + ' · 병력 +1,500 · 관우·장비 충성 100' : '') : '') };
   }
 
   function applyDiaochan(st, lines, choice) {
@@ -4522,7 +4526,7 @@ var SG3Engine = (function () {
   }
 
   /* ---------- 연도별 재야 인물 등장 ----------
-     삼국지 III처럼, 게임을 시작할 때 아직 어리던(만 15세 미만) 장수가
+     정통 턴제 전략처럼, 게임을 시작할 때 아직 어리던(만 15세 미만) 장수가
      세월이 흘러 15세가 되면 자기 연고 성의 재야에 나타난다.
      · 시작할 때 이미 15세 이상이었는데 그 시나리오에 배치되지 않은 장수는
        '이미 세상에 나왔거나 세상을 떠난 인물'로 보고 새로 등장시키지 않는다.
@@ -5611,7 +5615,8 @@ var SG3Engine = (function () {
     try { aiConcentrate(st, f); } catch (eC) { /* 집결 오류는 건너뛴다 */ }
     // 3) 공격 판단 — 행동 횟수만큼, 서로 다른 출발 성에서 여러 방면으로 공세를 펼친다
     var atkCap = Math.min(actions, 4);
-    /* 87차 — 패자는 한 달 공세를 2방면으로 줄여 다른 세력이 따라잡을 틈을 준다 */
+    /* 87차 — 패자는 한 달 공세를 2방면으로 줄여 다른 세력이 따라잡을 틈을 준다
+       (89차 N4 — 과반(50% 초과) 패자의 추가 억제는 chooseAttack 의 공격 확률에서 건다) */
     var heg87 = aiHegemon(st);
     if (heg87 && heg87.id === f.id && atkCap > 2) atkCap = 2;
     var usedFrom = {}, usedTo = {};
@@ -5770,9 +5775,12 @@ var SG3Engine = (function () {
 
   /* 83차 — opts: { usedFrom: {성:1}, usedTo: {성:1} } 이면 그 성은 이번 달에 이미 출진했거나
      공격 대상으로 삼은 것이라 건너뛴다 (대세력이 여러 방면에서 동시에 공세를 펼치게). */
-  /* ---------- 87차 — 대세력 견제 (독주 완화) ----------
+  /* ---------- 87차 → 89차 — 대세력 견제 (독주 완화) ----------
      살아 있는 세력 중 성이 12개 이상이면서 2위의 1.4배를 넘는 세력을 '패자(hegemon)'로 본다.
-     패자는 공격 의욕이 줄고(다른 세력이 협공·견제), 주변 세력은 패자를 노릴 때 더 적극적이다. */
+     패자는 공격 의욕이 줄고(다른 세력이 협공·견제), 주변 세력은 패자를 노릴 때 더 적극적이다.
+     89차 N4 — 후반 시나리오(207·211·221)에서 1위 세력이 일방적으로 독주하던 문제를 줄이기 위해
+     · 견제를 끄는 세력 수 조건을 4개 이하 → 2개 이하로 낮춘다(세력이 3개일 때도 견제한다).
+     · 1위 세력이 전체 성의 50%를 넘으면 공격 확률을 한 번 더 줄인다(share > 0.5). */
   function aiHegemon(st) {
     var alive = aliveFactions(st);
     var list = [];
@@ -5782,15 +5790,15 @@ var SG3Engine = (function () {
       if (n > 0) { list.push({ id: f.id, cities: n }); total += n; }
     });
     if (list.length < 2) return null;
-    /* 87차 보정 — 세력이 4개 이하로 줄면 최후의 결전이다: 견제를 풀어 천하통일까지 갈 수 있게 한다 */
-    if (list.length <= 4) return null;
+    /* 89차 N4 — 세력이 2개 이하로 줄면 최후의 결전이다: 견제를 풀어 천하통일까지 갈 수 있게 한다 */
+    if (list.length <= 2) return null;
     list.sort(function (a, b) { return b.cities - a.cities; });
     var top = list[0], second = list[1];
     /* 87차 보정 — 194년 유표(9성)처럼 처음부터 앞선 세력도 바로 견제 대상에 든다 */
     if (top.cities < 8) return null;
     if (top.cities < second.cities * 1.25) return null;
     if (total > 0 && top.cities / total < 0.18) return null;
-    return top;
+    return { id: top.id, cities: top.cities, total: total, share: total > 0 ? top.cities / total : 0 };
   }
   function chooseAttack(st, f, opts) {
     opts = opts || {};
@@ -5869,7 +5877,7 @@ var SG3Engine = (function () {
         /* 87차 — 패자(이미 크게 앞선 세력)는 새 영토를 넓히는 데 소극적이고,
            패자를 노리는 세력은 더 적극적으로 협공한다 */
         if (heg) {
-          if (f.id === heg.id) score *= 0.5;
+          if (f.id === heg.id) score *= (heg.share > 0.5 ? 0.35 : 0.5);   /* 89차 N4 — 과반(50% 초과) 패자는 더 소극적으로 */
           else if (t.owner === heg.id) score *= 1.5;
         }
         if (score > 0 && score > bestScore) {
@@ -5882,7 +5890,11 @@ var SG3Engine = (function () {
     /* 76차 — 난이도: 하 −18 · 상 +22 (상은 적극 출진) */
     var chance = clamp(42 + Math.min(40, Math.floor(bestScore / 3500)) + dm.aiAttack, 5, 96);
     if (heg) {
-      if (f.id === heg.id) chance -= 38;
+      if (f.id === heg.id) {
+        chance -= 38;
+        /* 89차 N4 — 1위 세력이 전체 성의 50%를 넘으면 공격 확률을 한 번 더 줄인다 */
+        if (heg.share > 0.5) chance -= 20;
+      }
       else if (st.cities[best.to] && st.cities[best.to].owner === heg.id) chance += 18;
       chance = clamp(chance, 5, 96);
     }
@@ -7135,6 +7147,44 @@ var SG3Engine = (function () {
   }
   function clearSave(slot) { return deleteSave(slot); }
 
+  /* 89차 N2 — 저장 파일 백업(JSON) 검사·복원. 내보내기 파일 {app,kind,version,exportedAt,meta,state} 또는
+     옛 형식의 세이브 JSON 그대로도 받는다. 손상·다른 파일은 ok:false 와 사유를 돌려준다. */
+  function parseBackup(text) {
+    if (typeof text !== 'string' || !text.length) return { ok: false, msg: '빈 파일이다.' };
+    if (text.length > 5 * 1024 * 1024) return { ok: false, msg: '파일이 너무 크다 (5MB 초과).' };
+    var obj;
+    try { obj = JSON.parse(text); } catch (e) { return { ok: false, msg: 'JSON 파일이 아니다.' }; }
+    if (!obj || typeof obj !== 'object') return { ok: false, msg: '저장 파일이 아니다.' };
+    var s = obj.state || obj.save || obj;
+    if (!s || typeof s !== 'object' || !s.cities || typeof s.cities !== 'object' || !s.officers || typeof s.officers !== 'object' || !s.factions || typeof s.factions !== 'object') {
+      return { ok: false, msg: '삼국지 : 패자의 길 저장 파일이 아니다 (도시·장수·세력 정보가 없다).' };
+    }
+    if (!SG3.scenario(s.scenario)) return { ok: false, msg: '알 수 없는 시나리오 번호다: ' + s.scenario };
+    if (!s.factions[s.playerFaction]) return { ok: false, msg: '플레이어 세력 정보가 없다.' };
+    if (!isFinite(Number(s.year)) || !isFinite(Number(s.month)) || Number(s.year) < 180 || Number(s.year) > 400) {
+      return { ok: false, msg: '연도·월 정보가 올바르지 않다.' };
+    }
+    var names = Object.keys(s.cities);
+    if (!names.length) return { ok: false, msg: '도시가 하나도 없다.' };
+    var bad = null;
+    for (var i = 0; i < names.length && !bad; i++) {
+      var c = s.cities[names[i]];
+      if (!c || typeof c !== 'object') { bad = names[i]; break; }
+      for (var k in c) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') { bad = names[i]; break; }
+      }
+    }
+    if (bad) return { ok: false, msg: '도시 정보가 손상됐다: ' + bad };
+    var mig;
+    try { mig = migrate(JSON.parse(JSON.stringify(s))); } catch (e2) { return { ok: false, msg: '저장을 되살리는 중 오류가 났다: ' + e2 }; }
+    if (!mig || !mig.factions || !mig.factions[mig.playerFaction]) return { ok: false, msg: '플레이어 세력이 없다.' };
+    var sc = SG3.scenario(mig.scenario);
+    var mm = metaOf(mig, 1);
+    mm.title = sc ? sc.title : mm.title;
+    mm.savedAt = (obj && obj.exportedAt) ? obj.exportedAt : new Date().toISOString();
+    return { ok: true, state: mig, meta: mm };
+  }
+
   /* ============================================================
      68차 — ② 헌제 옹립 · 세력 작위 · 관직 / ③ 인연·원수 / ⑤ 설전 3합
      ============================================================ */
@@ -7706,6 +7756,7 @@ var SG3Engine = (function () {
     checkFactionAlive: checkFactionAlive,
     save: save,
     load: load,
+    parseBackup: parseBackup,
     meta: meta,
     metaOf: metaOf,
     slotMeta: slotMeta,
