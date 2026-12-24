@@ -1068,6 +1068,13 @@
     else if (startScreen === 'custom') renderStartCustom();
     else if (startScreen === 'slots') renderStartSlots();
     else renderStartMenu();
+    /* 91차 — 회전 모드에서 #start 는 스크롤하지 않는 스테이지(고정·90° 회전)가 되고 스크롤은 안쪽 .stin 이 맡는다.
+       (안드로이드 Chrome 이 '고정 + 90° 회전 + 스스로 스크롤 상자'인 요소의 내용을 돌리기 전 좌표계의 화면 폭에서
+        잘라 시작 화면 오른쪽 절반이 잘리던 문제의 근본 수정 — index.html html[data-rot="1"] #start 참고) */
+    var inner = document.createElement('div');
+    inner.className = 'stin'; inner.id = 'stin';
+    while (el.firstChild) inner.appendChild(el.firstChild);
+    el.appendChild(inner);
     /* 넘치는 화면이면 ▲▼ — 그리기 직후와 한 박자 뒤(글꼴·그림 반영) 두 번 맞춘다 */
     syncRotScroll();
     setTimeout(syncRotScroll, 120);
@@ -10297,7 +10304,7 @@
   var tsDrag = null;
   var tsBlockUntil = 0;
   /* 알려진 스크롤 상자 — 계산된 스타일을 못 읽거나 flex quirks 로 overflowY 를 못 찾을 때의 마지막 확인 */
-  var TS_KNOWN = ['start', 'm-body', 'm-left', 'm-right', 'p-body', 'blog'];
+  var TS_KNOWN = ['stin', 'start', 'm-body', 'm-left', 'm-right', 'p-body', 'blog'];
 
   function overflowYOf(el) {
     var v = '';
@@ -10437,7 +10444,7 @@
       vis: function () { var w = $('modalwrap'); return !!w && !w.classList.contains('hidden'); } },
     { key: 'panel', sel: 'p-body', host: 'panel', cls: 'pair-panel',
       vis: function () { var p = $('panel'); return !!p && (wide || !p.classList.contains('hidden')); } },
-    { key: 'start', sel: 'start', host: 'stscroll', cls: 'pair-start',
+    { key: 'start', sel: 'stin', host: 'stscroll', cls: 'pair-start',
       vis: function () { var s = $('start'); return !!s && !s.classList.contains('hidden'); } }
   ];
   var pairCache = {};
