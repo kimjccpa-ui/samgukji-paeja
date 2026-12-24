@@ -3,7 +3,7 @@
      다음 방문에 곧바로 최신 파일을 받는다(네트워크 실패 시 캐시로 오프라인 동작).
    · 이미지(png/webp/jpg/svg/ico) · 폰트(woff/woff2) · 음원(mp3) : 캐시 우선 — 한 번 받은 자원은 캐시에서.
    · 그 밖의 요청 : 네트워크 우선, 실패 시 캐시. */
-var CACHE_NAME = 'samgukji-paeja-v89';
+var CACHE_NAME = 'samgukji-paeja-v90';
 var CORE = [
   './', './index.html', './manifest.webmanifest',
   './data.js', './territory.js', './engine.js', './battle.js', './bgm.js', './portrait.js', './mp.js', './ui.js',

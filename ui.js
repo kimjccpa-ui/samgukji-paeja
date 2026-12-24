@@ -695,6 +695,7 @@
      custom  : 신무장 생성 */
   var startScreen = 'menu';
   var newGameStep = 1;      /* 56차 — 새로하기 2단계 흐름: 1 = 시나리오 선택, 2 = 군주 선택 */
+  var scTab = 'history';    /* 90차 — 시나리오 선택 탭: history(역사, 기본) | virtual(가상) */
   var mpEndedShown = null;  /* 77차 — 같이하기: 게임 종료(통일·멸망) 안내를 한 번만 */
   var gal = { tab: 'por', grp: '전체' };
   var cdraft = null;
@@ -1161,31 +1162,60 @@
   }
 
   /* ── 새로하기 1단계 — 시나리오 선택 (56차: 시나리오·군주 2단계 분리) ──
-     시나리오 목록만 깔끔히 보여 주고, 카드를 누르면 2단계 군주 선택으로 넘어간다. */
+     시나리오 목록만 깔끔히 보여 주고, 카드를 누르면 2단계 군주 선택으로 넘어간다.
+     90차 — 역사 (6) / 가상 (6) 탭. 기본 탭은 역사. 가상 카드에는 IF · Vol.1 / IF · Vol.2 배지. */
+  function scYearLabel(s) { return (s.yearLabel || (s.year + '년')) + ' ' + s.month + '월'; }
+  function scPackBadge(s) {
+    if (!s.isVirtual) return '';
+    if (s.packId === 'if_vol1') return 'IF · Vol.1';
+    if (s.packId === 'if_vol2') return 'IF · Vol.2';
+    return 'IF';
+  }
+  function scCardHtml(s) {
+    var offs = 0;
+    s.factions.forEach(function (f) { offs += f.officers.length; });
+    var isV = !!s.isVirtual;
+    var badge = scPackBadge(s);
+    return '<button class="scard pick' + (isV ? ' ifcard' : '') + '" data-sc="' + s.id + '">' +
+      (badge ? '<span class="ifb">' + badge + '</span>' : '') +
+      '<div class="y">' + esc(scYearLabel(s)) + '</div>' +
+      '<div class="ti">' + esc(s.title.replace(/^\d+년 · /, '')) + '</div>' +
+      '<div class="ds">' + esc(s.desc) + '</div>' +
+      '<div class="sn">세력 ' + s.factions.length + ' · 장수 ' + offs + ' · 성 ' + SG3.CITIES.length + '</div>' +
+      '<div class="go">군주 고르기 ▸</div></button>';
+  }
   function renderStartNewGame() {
     var el = $('start');
+    var hist = SG3.SCENARIOS.filter(function (s) { return !s.isVirtual; });
+    var virt = SG3.SCENARIOS.filter(function (s) { return !!s.isVirtual; });
+    if (scTab === 'virtual' && !virt.length) scTab = 'history';
+    var isV = scTab === 'virtual';
+    var list = isV ? virt : hist;
     var h = startTop('← 이전');
-    h += '<div class="stpage s1">';
+    h += '<div class="stpage s1" data-sctab-cur="' + scTab + '">';
     h += '<div class="brand sm"><div class="cn">삼국지 : 패자의 길</div><div class="en">SCENARIO · STEP 1 / 2</div>' +
-      '<div class="sub">시대를 고르세요 — 다음 화면에서 그 시대의 군주를 고릅니다</div></div>';
-    h += '<div class="secline"><span class="l"></span><span class="t">시나리오 선택 (' + SG3.SCENARIOS.length + '종)</span><span class="l"></span></div>';
+      '<div class="sub">' + (isV ? '가상 시나리오 — 역사와 다른 세계선에서 군주를 고릅니다' : '시대를 고르세요 — 다음 화면에서 그 시대의 군주를 고릅니다') + '</div></div>';
+    h += '<div class="sctabs" role="tablist" aria-label="시나리오 구분">' +
+      '<button type="button" class="sctab' + (isV ? '' : ' on') + '" data-sctab="history" role="tab" aria-selected="' + (isV ? 'false' : 'true') + '">역사 <span class="n">(' + hist.length + ')</span></button>' +
+      '<button type="button" class="sctab' + (isV ? ' on' : '') + '" data-sctab="virtual" role="tab" aria-selected="' + (isV ? 'true' : 'false') + '">가상 <span class="n">(' + virt.length + ')</span></button>' +
+      '</div>';
+    h += '<div class="secline"><span class="l"></span><span class="t">' + (isV ? '가상 시나리오' : '역사 시나리오') + ' (' + list.length + '종)</span><span class="l"></span></div>';
     h += '<div class="sgrid">';
-    SG3.SCENARIOS.forEach(function (s) {
-      var offs = 0;
-      s.factions.forEach(function (f) { offs += f.officers.length; });
-      h += '<button class="scard pick" data-sc="' + s.id + '">' +
-        '<div class="y">' + s.year + '년 ' + s.month + '월</div>' +
-        '<div class="ti">' + esc(s.title.replace(/^\d+년 · /, '')) + '</div>' +
-        '<div class="ds">' + esc(s.desc) + '</div>' +
-        '<div class="sn">세력 ' + s.factions.length + ' · 장수 ' + offs + ' · 성 ' + SG3.CITIES.length + '</div>' +
-        '<div class="go">군주 고르기 ▸</div></button>';
-    });
+    list.forEach(function (s) { h += scCardHtml(s); });
     h += '</div>';
     h += '<div class="s1foot">시나리오를 누르면 2단계 · 군주 선택으로 넘어갑니다<br>' +
       '삼국지 : 패자의 길 — 정통 턴제 전략 시뮬레이션 · 모든 수치는 게임 밸런스를 위한 창작값입니다</div>';
     h += '</div>';
     el.innerHTML = h;
     wireStartTop();
+    Array.prototype.forEach.call(el.querySelectorAll('.sctab'), function (t) {
+      t.onclick = function () {
+        var tab = t.getAttribute('data-sctab');
+        if (tab === scTab) return;
+        scTab = tab;
+        renderStart();
+      };
+    });
     Array.prototype.forEach.call(el.querySelectorAll('.scard'), function (c) {
       c.onclick = function () {
         UI.tmpScenario = parseInt(c.getAttribute('data-sc'), 10);
@@ -1353,7 +1383,7 @@
     h += '<div class="rhead r2head">';
     h += '<div class="rtop"><button class="rback" id="btn-back-scn">← 시나리오 다시 고르기</button>' +
       '<span class="rstep">STEP 2 / 2 · 군주 선택</span></div>';
-    h += '<div class="rr">' + sc.year + '년 ' + sc.month + '월</div>';
+    h += '<div class="rr">' + esc(scYearLabel(sc)) + '</div>';
     h += '<div class="rti">' + esc(sc.title.replace(/^\d+년 · /, '')) + '</div>';
     h += '<div class="rsum">세력 ' + sc.factions.length + ' · 장수 ' + offs + ' · 성 ' + SG3.CITIES.length + ' — 군주를 고르세요</div>';
     h += '</div>';
@@ -10212,7 +10242,7 @@
       '· <b>정액법(81차)</b> — 회복량은 매달 <b>최초 발생 부상병(원금) × 회복률</b>로 고정된다. 부상병이 줄어도 회복량이 줄지 않아, 3,000명이면 매달 같은 수(예: 30%면 900명)씩 빠르게 낫는다. 부상병이 더 생기면 그 시점의 남은 부상병+신규가 새 원금이고, 0명이 되면 원금도 0으로 돌아간다.<br>' +
       '· 성 정보 창에는 성마다 값이 달라지는 <b>부상병·월 회복</b> 두 칸만 두고, 고정 규칙(손실의 30% · 최소 50명)은 부상병이 있을 때 안내 줄로 보여 준다. 자세한 쓰임은 <b>정보 → 도시 정보</b>의 부상병·월 회복 칸을 누르면 나온다.<br><br>' +
       '<b style="color:#f0d48a">헌제 · 작위 · 관직 (68차)</b><br>' +
-      '· <b>헌제</b>는 시나리오마다 다른 성에 있다(190 낙양 · 194 장안 · 201·207·211 허창 · 221은 없음). 그 성을 점령한 세력이 <b>헌제를 옹립</b>해 매달 등용 +10% · 세입 +5% · 민충 +1/월 · 다른 세력 호감도 +2/월을 얻는다.<br>' +
+      '· <b>헌제</b>는 시나리오마다 다른 성에 있다(190 낙양 · 194 장안 · 201·207·211 허창 · 221·234는 없음). 가상 시나리오는 Vol.1의 190이 낙양·200이 허창, Vol.2의 영웅집결은 장안에 있다. 그 성을 점령한 세력이 <b>헌제를 옹립</b>해 매달 등용 +10% · 세입 +5% · 민충 +1/월 · 다른 세력 호감도 +2/월을 얻는다.<br>' +
       '· 세력 <b>작위</b>는 보유 성 수와 세력 규모(병력+방어)로 오른다 — 자사 → 주목(3성·2만) → 대장군(5성·5만) → 승상(9성·10만) → 왕(14성·20만) → 황제(20성·35만). 승격하면 세력 전체 버프(전 성 민충 +5 · 전 장수 충성 +5)와 함께 등용·세입·전투 사기가 영구히 오른다.<br>' +
       '· <b>인사 → 🎖 관직 수여</b>(또는 장수 정보창)에서 작위로 해금되는 관직(표기장군·거기장군·진동장군·군사·태위·대장군)을 맡긴다(무료). 수여받은 장수는 <b>최대 병력 상한</b>(기본 ' + fmt(SG3Engine.OFFICER_CAP_BASE) + ' + 관직 증원)과 <b>충성</b>이 오른다.<br>' +
       '· 상단 배지(자사·헌제)를 누르면 <b>세력 정보</b>에서 다음 승격 조건과 버프를 볼 수 있다.<br><br>' +

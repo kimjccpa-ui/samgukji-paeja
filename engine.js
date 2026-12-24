@@ -723,6 +723,10 @@ var SG3Engine = (function () {
       });
     }
 
+    /* 90차 — 가상 시나리오 규칙: 어린 나이 허용 · 제외 장수 · 지정 충성/성/군사/우호 */
+    var scAllowYoung = sc.allowYoung || [];
+    var scExclude = sc.excludeOfficers || [];
+    var scIgnoreAge = !!sc.ignoreAge;
     sc.factions.forEach(function (f) {
       f.cities.forEach(function (cn) {
         st.cities[cn].owner = f.id;
@@ -733,7 +737,8 @@ var SG3Engine = (function () {
       f.officers.forEach(function (on, i) {
         var o = SG3.OFF[on];
         if (!o) return;
-        if (st.year - o.birth < 15) return;         // 아직 어리다
+        if (scExclude.indexOf(on) >= 0) return;     // 90차 — 가상 시나리오 제외 장수
+        if (!scIgnoreAge && st.year - o.birth < 15 && scAllowYoung.indexOf(on) < 0) return;   // 아직 어리다
         var cn2 = i === 0 ? cap : cityList[i % cityList.length];
         st.officers[on] = {
           name: on, faction: f.id, city: cn2,
@@ -741,14 +746,17 @@ var SG3Engine = (function () {
           status: 'active', acted: false, weapon: null, troops: 0,
           train: st.cities[cn2].train          // 소속 성의 훈련도로 시작한다
         };
+        if (sc.officerLoyalty && typeof sc.officerLoyalty[on] === 'number') st.officers[on].loyalty = sc.officerLoyalty[on];
         st.cities[cn2].officers.push(on);
       });
+      if (sc.factionTrust && typeof sc.factionTrust[f.id] === 'number') st.factions[f.id].trust = sc.factionTrust[f.id];
     });
 
     (sc.free || []).forEach(function (fr) {
       var o = SG3.OFF[fr.name];
       if (!o) return;
-      if (st.year - o.birth < 15) return;
+      if (scExclude.indexOf(fr.name) >= 0) return;
+      if (!scIgnoreAge && st.year - o.birth < 15 && scAllowYoung.indexOf(fr.name) < 0) return;
       if (st.officers[fr.name]) return;
       st.officers[fr.name] = {
         name: fr.name, faction: null, city: fr.city,
@@ -757,6 +765,28 @@ var SG3Engine = (function () {
       };
       st.cities[fr.city].officers.push(fr.name);
     });
+
+    /* 90차 — 가상 시나리오: 특정 장수를 지정한 성으로 옮긴다 (예: 제갈량=한중, 관우=허창) */
+    if (sc.officerCity) {
+      Object.keys(sc.officerCity).forEach(function (on) {
+        var o = st.officers[on], to = st.cities[sc.officerCity[on]];
+        if (!o || !to || o.status !== 'active') return;
+        if (o.faction && to.owner !== o.faction) return;
+        var prev = st.cities[o.city];
+        if (prev && prev !== to) prev.officers = prev.officers.filter(function (x) { return x !== on; });
+        o.city = to.name;
+        if (to.officers.indexOf(on) < 0) to.officers.push(on);
+      });
+    }
+    /* 90차 — 가상 시나리오: 시작부터 임명된 군사(軍師) (예: id 7·11 제갈량) */
+    if (sc.strategistByFaction) {
+      Object.keys(sc.strategistByFaction).forEach(function (fid) {
+        var sn = sc.strategistByFaction[fid];
+        if (st.factions[fid] && st.officers[sn] && st.officers[sn].faction === fid && st.officers[sn].status === 'active') {
+          st.factions[fid].strategist = sn;
+        }
+      });
+    }
 
     /* 사용자가 만든 신무장 — 고른 성에 재야(또는 우리 세력 장수)로 세운다 */
     var addedCustom = applyCustoms(st);
@@ -803,6 +833,11 @@ var SG3Engine = (function () {
     tickHistoryEvents(st);
     /* 78차 — 세력 연대기: 거병 */
     chronAddStart(st, factionId);
+    /* 90차 — 가상 시나리오 도입 연대기 기록 */
+    if (sc.chronicleIntro) {
+      chronAdd(st, factionId, 'virtual', sc.chronicleIntro, 9);
+      addLog(st, '📜 ' + sc.chronicleIntro);
+    }
     /* 84차 — 장수마다 수명(자연사 시점)을 정해 둔다 (결정론적 — 이름 해시 기반) */
     ensureOfficerLifeAll(st, true);
     return st;
@@ -3835,6 +3870,8 @@ var SG3Engine = (function () {
   }
   function diaochanReady(st) {
     if (!st || st.year < 191 || st.year > 192) return false;
+    var scD = SG3.scenario(st.scenario);
+    if (scD && scD.noLianhuan) return false;               // 90차 — 연환계가 없는 가상 시나리오
     var f = activeFactionOf(st, '동탁');
     if (!f) return false;
     if (activeFactionOf(st, '여포') !== f) return false;
@@ -3869,6 +3906,8 @@ var SG3Engine = (function () {
   }
   function historyReady(st, id) {
     if (!st || histDone(st)[id]) return false;
+    var scH = SG3.scenario(st.scenario);
+    if (scH && scH.noLianhuan && id === 'diaochan') return false;   // 90차 — 연환계 차단
     if (id === 'peach') return peachReady(st);
     if (id === 'diaochan') return diaochanReady(st);
     if (id === 'guandu') return guanduReady(st);
@@ -4560,6 +4599,8 @@ var SG3Engine = (function () {
   function canDebut(st, name) {
     if (!SG3.OFF[name]) return false;
     if (st.officers[name]) return false;                  // 이미 소속·재야·포로·사망
+    var scC = SG3.scenario(st.scenario);
+    if (scC && scC.excludeOfficers && scC.excludeOfficers.indexOf(name) >= 0) return false;   // 90차 — 가상 시나리오 제외 장수(초선 등)
     var y = debutYearOf(name);
     if (y === null || st.year < y) return false;           // 아직 어리다
     if (y < debutStartYear(st)) return false;              // 시작할 때 이미 어른이었다
@@ -4610,7 +4651,12 @@ var SG3Engine = (function () {
      · 사망 1~2개월 전 '건강이 나빠졌다' 예고 → 사망 시 연대기·기록·알림 창(st.pendingDeaths).
      · 군주가 죽으면 혈연(가문·인연) → 공적·충성 높은 장수 순으로 승계, 후계자가 없으면 세력이 흩어진다.
      ============================================================ */
-  function lifeEnabled(st) { return !(st && st.lifespan === false); }
+  function lifeEnabled(st) {
+    if (st && st.lifespan === false) return false;
+    var scLf = (st && st.scenario !== undefined) ? SG3.scenario(st.scenario) : null;
+    if (scLf && scLf.noAgeDeath) return false;      // 90차 — 영웅집결: 자연사 없음
+    return true;
+  }
   function lifeHash(name) {
     var h = 7, s = String(name || '');
     for (var i = 0; i < s.length; i++) h = (h * 131 + s.charCodeAt(i) * 17 + 3) % 1000003;
@@ -4631,6 +4677,8 @@ var SG3Engine = (function () {
     if (!b || !b.birth) { o.deathTurn = null; return o; }
     var h = lifeHash(name);
     var L = lifespanYearsOf(name);
+    var scL = SG3.scenario(st.scenario);
+    if (scL && scL.lifespanOverride && typeof scL.lifespanOverride[name] === 'number') L += scL.lifespanOverride[name];   // 90차 — 가상 시나리오 수명 연장
     var deathYear = b.birth + L;
     var deathMonth = 1 + (h % 12);
     var sy = (typeof st.startYear === 'number') ? st.startYear : ((SG3.scenario(st.scenario) || {}).year || 190);
@@ -4918,6 +4966,17 @@ var SG3Engine = (function () {
     if (!o) return null;
     fid = fid || st.playerFaction;
     if (!fid || fid === o.faction) return null;
+    /* 90차 — 위의 무신(noGuanYuReturn): 이 세계선의 관우는 유비에게 돌아가지 않는다 */
+    var scR = SG3.scenario(st.scenario);
+    if (scR && scR.noGuanYuReturn && name === '관우') {
+      var rft = st.factions[fid];
+      if (rft && rft.alive && rft.ruler === '유비') {
+        return { kind: 'flag', bond: null, against: '유비', partner: '유비',
+          label: '가상 시나리오 — 위의 무신',
+          why: '이 세계선의 관우는 조조의 위나라 무신으로 남는다',
+          msg: name + ' 등용에 실패했다 — 이 세계선의 관우는 유비에게 돌아가지 않는다.' };
+      }
+    }
     /* ① 원수 관계 세력 — 그 세력의 군주나 장수 중 원수가 있으면 거부 */
     var rf = st.factions[fid];
     var foe = null, foeName = null;
@@ -5381,7 +5440,10 @@ var SG3Engine = (function () {
       if (o.loyalty < 100 && chang !== 0) o.loyalty = clamp(o.loyalty + chang, 0, 100);
       // 충성이 바닥나면 재야로
       if (o.loyalty <= 12 && st.factions[o.faction].ruler !== on) {
-        if (roll(20)) {
+        var scG = SG3.scenario(st.scenario);
+        if (scG && scG.noGuanYuReturn && on === '관우') {
+          /* 90차 — 위의 무신: 관우는 끝까지 위에 남는다 */
+        } else if (roll(20)) {
           o.faction = null; o.status = 'free'; o.loyalty = 40; o.found = true; o.troops = 0;
           addLog(st, '✕ ' + on + '이(가) 등을 돌려 떠났다.');
         }
