@@ -76,6 +76,12 @@
     if (v === undefined || v === null) return '-';
     return (typeof v === 'number' && isFinite(v)) ? Math.round(v) : v;
   }
+  /* 92차 — 성의 '표시용' 훈련도: 배정 병력+예비병력 가중평균 (병력이 없으면 '—') */
+  function cityTrainTxt(cityName) {
+    var v = null;
+    try { v = SG3Engine.cityTrainAvg(st, cityName); } catch (e) { v = null; }
+    return (v === null || v === undefined) ? '—' : String(v);
+  }
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
@@ -217,7 +223,7 @@
     { t: '인사 · 군사 — 사람과 군',
       x: '장수는 한 명당 한 달에 한 번 행동하옵니다. [군사]에서 징병·훈련으로 군을 기르고, [인사]의 임명으로 태수·참모를 앉히며, 포상으로 충성을 달래시오. 충성이 낮은 태수는 등을 돌리니 주의하시오.' },
     { t: '달 넘김 — 수확과 세대교체',
-      x: '할 일을 마쳤으면 [다음 달로 ▶]를 누르시오. 1월에는 금, 9월에는 쌀이 들어오고, 해가 바뀌면 15세가 된 인재가 재야에 나타나옵니다. 장수도 나이를 먹어 수명을 다하면 세상을 떠나오니 뒤를 이을 자를 챙기시오.' },
+      x: '할 일을 마쳤으면 [다음 달로 ▶]를 누르시오. 1월에는 금, 7월에는 쌀이 들어오고, 해가 바뀌면 15세가 된 인재가 재야에 나타나옵니다. 장수도 나이를 먹어 수명을 다하면 세상을 떠나오니 뒤를 이을 자를 챙기시오.' },
     { t: '외교 · 출진 — 천하로',
       x: '[외교]로 동맹·정전을 맺으면 등 뒤가 든든하옵니다. 국경의 적 성은 [군사] → 출진으로 치시오. 첫 출전에 나서시면 전장에서 다시 뵙겠나이다.' },
     { t: '전장 — 첫 전투',
@@ -2998,7 +3004,7 @@
       stat('군량', fogVal(fmt(c.food), fog)) + stat('행동력', actN) +
       '</div>';
     html += '<div class="stats">' +
-      stat('훈련', fogVal(trDisp(c.train), fog)) + stat('민충', fogVal(c.order, fog)) +
+      stat('훈련', fogVal(cityTrainTxt(selCity), fog), fog.hidden ? '배정 병력+예비병력 가중평균' : '병력 가중평균(배정 병력+예비병력) · 예비 ' + fmt(reserve) + '명 · 예비 훈련도 ' + trDisp(c.train)) + stat('민충', fogVal(c.order, fog)) +
       stat('예비', c.owner === st.playerFaction ? fmt(reserve) : '—') + stat('방어', fogVal(c.def, fog)) +
       '</div>';
     html += '<div class="stats">' +
@@ -3049,7 +3055,7 @@
         '<span class="lb">세율</span><b>' + trate + '%</b>' +
         '<span class="tg ' + (trate >= 75 ? 'hot' : (trate <= 30 ? 'low' : '')) + '">' + SG3Engine.taxLabel(trate) + '</span>' +
         '<span class="sub">' + (c.taxRate === null || c.taxRate === undefined ? '나라 따름' : '성 개별') +
-        ' · 1월 금 ' + fmt(tpv.gold) + ' · 9월 쌀 ' + fmt(tpv.food) +
+        ' · 1월 금 ' + fmt(tpv.gold) + ' · 7월 쌀 ' + fmt(tpv.food) +
         ' · 인구 ' + fmtPop(tpv.pop) + '×' + tpv.popFactor +
         ' · 민충 ' + (tpv.order > 0 ? '+' : (tpv.order < 0 ? '' : '±')) + tpv.order + '/달</span>' +
         '<span class="arrow">›</span></button>';
@@ -3122,8 +3128,8 @@
     });
     syncRotScroll();
   }
-  function stat(k, v) {
-    return '<div class="stat" data-k="' + esc(k) + '"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+  function stat(k, v, tip) {
+    return '<div class="stat" data-k="' + esc(k) + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
   }
   /* 84차 — 불온한 기운: 태수 충성이 55 이하면 경고, 45 이하면 반란 위험 */
   function govWarnHtml(cn) {
@@ -3140,16 +3146,18 @@
   function keyStatsHtml(c, fog, isOwn) {
     var q = function (v) { return fog.hidden ? '???' : v; };
     var act = isOwn ? (noPlayable() ? 0 : playableAll()) + '/' + cmdMaxOf() : '—';
+    var trTip = fog.hidden ? '배정 병력+예비병력 가중평균' :
+      ('병력 가중평균(배정 병력+예비병력) · 예비 ' + fmt(SG3Engine.reserveOf(st, c.name)) + '명 · 예비 훈련도 ' + trDisp(c.train));
     var items = [
       ['병력', q(fmt(c.troops))],
       ['금', q(fmt(c.gold))],
       ['군량', q(fmt(c.food))],
       ['행동력', act],
-      ['훈련', q(trDisp(c.train))],
+      ['훈련', q(cityTrainTxt(c.name)), trTip],
       ['민충', q(c.order)]
     ];
     return '<div class="keystrip" data-act="cityDetail" title="도시 정보 크게 보기">' + items.map(function (it) {
-      return '<span class="ks" data-ks="' + it[0] + '"><i>' + it[0] + '</i><b>' + it[1] + '</b></span>';
+      return '<span class="ks" data-ks="' + it[0] + '"' + (it[2] ? ' title="' + esc(it[2]) + '"' : '') + '><i>' + it[0] + '</i><b>' + it[1] + '</b></span>';
     }).join('') + '</div>';
   }
 
@@ -3183,8 +3191,8 @@
   function wrow(k, v, cls) {
     return '<div class="wrow ' + (cls || '') + '"><span class="k">' + k + '</span><span class="v">' + esc(v) + '</span></div>';
   }
-  function wnum(k, v, key) {
-    return '<div class="wnum' + (key ? ' tap' : '') + '" data-k="' + esc(k) + '"' + (key ? ' data-cdc="' + key + '" title="누르면 관련 명령으로"' : '') +
+  function wnum(k, v, key, tip) {
+    return '<div class="wnum' + (key ? ' tap' : '') + '" data-k="' + esc(k) + '"' + (key ? ' data-cdc="' + key + '" title="' + esc(tip || '누르면 관련 명령으로') + '"' : (tip ? ' title="' + esc(tip) + '"' : '')) +
       '><span class="k">' + k + '</span><span class="v">' + v + '</span></div>';
   }
   function wbtn(cmdKind, key, label, cost, cls) {
@@ -3207,7 +3215,7 @@
         wbtn('act', 'tax', '세율', '이 성 ' + SG3Engine.taxRateOf(st, selCity) + '%', 'full');
     }
     if (cat === 'mil') {
-      /* 65차 — 라벨 금액은 상수에서 (74차 징병 200→50금 · 82차 군량 50→500석 · 금 75 · 량 500) */
+      /* 65차 — 라벨 금액은 상수에서 (92차 징병 금 75 · 군량 125석 — FOOD_RECRUIT 500→125) */
       return wbtn('cmd', 'recruit', '징병', '금' + SG3Engine.playerCost(st, SG3Engine.COSTS.GOLD_RECRUIT) + '·량' + SG3Engine.playerFoodCost(st, SG3Engine.COSTS.FOOD_RECRUIT)) + wbtn('cmd', 'train', '훈련', '무료 · 다중') +
         wbtn('act', 'sortie', '출진', '인접 적성', 'primary') +
         wbtn('act', 'assign', '병력 배치', '장수별', 'gold full') + wbtn('act', 'equip', '병과 편제', '무기 배분', 'gold full');
@@ -3263,7 +3271,7 @@
     if (cat === 'info') return '참모 조언은 지력 75 이상의 참모가 있을 때 들을 수 있다(무료). 도시 정보는 항목을 눌러 관련 명령으로 바로 갈 수 있다.';
     if (cat === 'hr') return '수색·훈련은 금이 들지 않고, 맡은 장수 1명이 이번 달 행동을 쓴다. <b>임명</b>을 누르면 <b>[참모 임명]·[태수 임명]·[장군 임명]·[군사 임명]</b> 네 버튼이 함께 뜨다(영토가 1개면 태수는 군주 고정 · 장군·군사는 세력 전체에서 고른다). 직위별 병력 상한 — 일반 10,000 · 참모 12,000 · 장군 14,000 · 태수 15,000 · 군사 15,000 · 군주 20,000. 등용은 이 성의 재야 인재뿐 아니라 <b>도로로 이어진 타국 성의 장수</b>도 충성·매력으로 빼내올 수 있다(설득·금·보물 · 💬 설전 도전). <b>관직 수여</b>는 세력 작위로 해금되는 조정 관직을 맡겨 직위 상한에 병력 증원과 충성을 더한다. 포상 창에서는 금 포상과 보물 수여·회수를 함께 할 수 있다.';
     if (cat === 'plot') return '모략 5종 — <b>매복의 독·내응 · 적중작적·이간 · 위서의심·유언비어 · 구호탄랑·이간전 · 세작 파견·밀정</b>. 누르기 전에 아래 <b>설명 칸</b>에서 무엇을 하는지·성공 조건·소모 비용을 확인하라. 모두 명령 1을 쓴다.';
-    if (cat === 'mil') return '징병은 금·병량을 쓰고 민충을 떨어뜨린다. 훈련은 무료이며 여러 장수를 한 번에 조련할 수 있다.';
+    if (cat === 'mil') return '징병은 금·병량을 쓰고 민충을 떨어뜨린다. 훈련은 무료이며 여러 장수를 한 번에 조련할 수 있다 — 병력이 없는 장수는 예비병력 훈련도만 올린다.';
     return '개간·상업·치수·보수·순찰로 성을 키운다. 내정에는 최대 3명을 함께 투입할 수 있다(첫 사람 100%·보조 50%). 세율은 나라 전체와 이 성만 따로 정할 수 있다.';
   }
   /* ---------- 53차 — 모략 설명 칸 (무엇을 · 성공 조건 · 소모 비용) ----------
@@ -3500,7 +3508,8 @@
     h += '<div class="wnums" data-act="cityDetail" title="도시 정보 크게 보기">' +
       wnum('인구', q(fmtPop(SG3Engine.cityPop(c))), 'pop') +
       wnum('금', q(fmt(c.gold)), isOwn ? 'gold' : null) + wnum('쌀', q(fmt(c.food)), isOwn ? 'food' : null) +
-      wnum('병력', q(fmt(c.troops)), isOwn ? 'troops' : null) + wnum('훈련', q(trDisp(c.train)), isOwn ? 'train' : null) +
+      wnum('병력', q(fmt(c.troops)), isOwn ? 'troops' : null) + wnum('훈련', q(cityTrainTxt(selCity)), isOwn ? 'train' : null,
+        fog.hidden ? '배정 병력+예비병력 가중평균' : '병력 가중평균(배정 병력+예비병력) · 예비 ' + fmt(SG3Engine.reserveOf(st, selCity)) + '명 · 예비 훈련도 ' + trDisp(c.train)) +
       wnum('민충', q(c.order), isOwn ? 'order' : null) + '</div>';
     if (isOwn) h += govWarnHtml(selCity);   /* 84차 — 불온한 기운 경고 */
     /* 52차 → 74차 — 이번 달 남은 행동 가능 장수 / 전체 현역 장수 : 굵은 배지 + 점(남은 비율, 최대 12개) */
@@ -4056,11 +4065,22 @@
         var names = d.officers.map(function (o) { return o.name; });
         h += '<div class="trsub">' + esc(names[0]) + ' 외 ' + (crewN - 1) + '명 일괄 조련</div>';
       }
-      h += trRow('예비병력 훈련도', d.train[0], d.train[1], '', 100);
+      /* 92차 — 예비병력이 0명이면 예비병력 훈련도 막대 대신 '예비병력 없음' 한 줄로 */
+      if (d.noReserve) {
+        h += '<div class="trrow sub notroop" data-noreserve="1"><span class="lbl">예비병력 없음</span><span class="trno">예비병력이 없어 예비병 훈련도는 오르지 않는다</span></div>';
+      } else {
+        h += trRow('예비병력 훈련도', d.train[0], d.train[1], '', 100);
+      }
       (d.officers || []).forEach(function (o) {
+        /* 92차 — 배정 병력이 0명인 장수는 부대 훈련도 막대 대신 한 줄 라벨로 (예비병력도 없으면 '훈련할 병력 없음') */
+        var noTr = !!(o.noTroops || o.troops === 0);
         h += '<div class="trrow of">' + por(o.name, 'xs') +
           '<span class="lbl">' + esc(o.name) + (o.lead ? ' <i class="lead">주 담당</i>' : ' <i>보조</i>') + '</span></div>' +
-          '<div class="trrow sub"><span class="lbl">부대 훈련도</span>' + trPair(o.before, o.after, '', 100) + '</div>';
+          (noTr
+            ? (d.noReserve
+              ? '<div class="trrow sub notroop" data-notroop="1"><span class="lbl">훈련할 병력 없음</span><span class="trno">배정 병력 0명 · 예비병력도 없다</span></div>'
+              : '<div class="trrow sub notroop" data-notroop="1"><span class="lbl">예비병 조련 참여</span><span class="trno">병력 0명 · 부대 훈련도 그대로</span></div>')
+            : '<div class="trrow sub"><span class="lbl">부대 훈련도</span>' + trPair(o.before, o.after, '', 100) + '</div>');
       });
     } else {
       h += '<div class="trbig">+' + fmt(d.added) + '<i>명</i></div>';
@@ -4127,9 +4147,15 @@
     var h = '<div class="rs-head">' + esc((d.city || '') + ' 훈련') +
       (offs.length > 1 ? ' · ' + offs.length + '명 일괄' : '') + '</div><div class="rs-grid">';
     offs.forEach(function (o) {
+      /* 92차 — 병력 0명 장수는 예비병 조련 참여(예비병력도 없으면 훈련할 병력 없음) */
+      if (o.noTroops || o.troops === 0) {
+        h += '<span class="rs-chip notroop" data-notroop="1"><b>' + esc(o.name) + '</b> ' + (d.noReserve ? '훈련할 병력 없음' : '예비병 조련 참여') + '</span>';
+        return;
+      }
       h += '<span class="rs-chip' + (o.lead ? ' lead' : '') + '"><b>' + esc(o.name) + '</b> 훈련도 <em>+' + Math.round(o.gain) +
         '</em> · 현재 ' + Math.round(o.after) + '</span>';
     });
+    if (d.noReserve) h += '<span class="rs-chip notroop" data-noreserve="1"><b>예비병력</b> 없음</span>';
     if (d.train && d.train[0] !== d.train[1]) {
       var dg = Math.round(d.train[1]) - Math.round(d.train[0]);
       h += '<span class="rs-chip res"><b>예비병력</b> <em>' + (dg > 0 ? '+' : '') + dg + '</em> · 현재 ' + Math.round(d.train[1]) + '</span>';
@@ -4658,13 +4684,17 @@
       if (!sel.length) { toast('장수를 한 명 이상 골라라.', 'warn'); return; }
       var params = { city: selCity, officers: sel.slice() };
       if (isDev) params.level = lv;                    /* 63차 — 고른 금 투입 단계 */
-      var r = SG3Engine.perform(st, act, params);
-      toast(r.msg, r.ok ? null : 'warn');
-      if (!r.ok) { sfx('fail'); return; }
-      closeModal();
-      afterAction(r);
-      /* 52차 — 훈련은 삽화와 함께 오른 훈련도를 결과 창으로 크게 보여 준다 */
-      if (r.ok && act === 'train') trainRecruitWin(r);
+      var goCrew = function () {
+        var r = SG3Engine.perform(st, act, params);
+        toast(r.msg, r.ok ? null : 'warn');
+        if (!r.ok) { sfx('fail'); return; }
+        closeModal();
+        afterAction(r);
+        /* 52차 — 훈련은 삽화와 함께 오른 훈련도를 결과 창으로 크게 보여 준다 */
+        if (r.ok && act === 'train') trainRecruitWin(r);
+      };
+      /* 92차 — '주요'에서는 내정·훈련이 곧바로 실행되고, '전체'에서만 조언 확인 창이 뜬다 */
+      advConfirm(act, { city: selCity, officers: sel.slice(), level: lv, title: shortNameOf(act) + ' — ' + sel.slice().join('·'), onCancel: draw }, goCrew);
     }
     draw();
   }
@@ -4781,8 +4811,11 @@
       showAppointBlocked(title || '임명', ax.why, '임명은 그 성에 주둔한 군주나 태수가 이번 달에 한다. 둘 다 이미 행동했으면 다음 달에 다시 시도하라.');
       return;
     }
-    var r = SG3Engine.perform(st, act, { city: selCity, officer: ax.name, target: target });
-    toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
+    /* 92차 — 실행 전 조언 확인 */
+    advConfirm(act, { city: selCity, officer: ax.name, target: target, actor: ax.name, title: (title || '임명') + ' — ' + target }, function () {
+      var r = SG3Engine.perform(st, act, { city: selCity, officer: ax.name, target: target });
+      toast(r.msg, r.ok ? null : 'warn'); afterAction(r);
+    });
   }
   /* 72차 — 장군 임명: 나라의 현역 장수(군주 제외) 중 무력 80↑ 또는 무력+지력 155↑ */
   function pickGeneralTarget() {
@@ -4893,6 +4926,646 @@
       (ax.ok ? ' 이번 임명은 <b>(' + esc(ax.label) + ')</b>.' : ' <b style="color:#e0a070">⚑ ' + esc(ax.why) + '</b>'), null, 'advTgt');
   }
 
+  /* ============================================================
+     92차 — 명령 실행 전 군사·참모 조언 확인
+     · ☰ 메뉴: 조언 확인 — 주요(기본) / 전체 / 끔  (localStorage: samgukji3_advisor_confirm)
+     · 조언자 우선순위 — 세력의 군사(strategistOf) → 그 성의 참모(advisorOf) → 둘 다 없으면 모달 없이 바로 실행
+     · 실제 성공률·병력 비교·자원을 미리 계산만 해 보여 주고(난수·공식 불변), [실행] 시 기존 실행 함수를 그대로 탄다
+     · [취소] 는 상태·금·행동 변화 0
+     ============================================================ */
+  var ADVC_KEY = 'samgukji3_advisor_confirm';
+  var ADVC_MODES = ['major', 'all', 'off'];
+  var ADVC_LABEL = { major: '주요', all: '전체', off: '끔' };
+  var ADVC_DESC = {
+    major: '등용·수색·외교·모략·출진·징병처럼 확률과 전략이 걸린 명령 전에만 조언을 묻는다',
+    all: '내정·훈련·수송·이동·포상 등 모든 실행 명령 전에 조언을 묻는다',
+    off: '조언 확인 없이 예전처럼 곧바로 실행한다'
+  };
+  /* 주요 — 확률·전략 명령 (임명·내정·포상 등 일반 명령은 '전체'에만 포함) */
+  var ADVC_MAJOR = ['recruit', 'search', 'hire', 'plot', 'rumor', 'scout', 'ambush', 'instigate',
+    'ally', 'truce', 'surrender', 'break', 'declare', 'gift', 'aid', 'joint', 'sortie'];
+  var advConfLast = null;
+
+  function advConfMode() {
+    try {
+      var v = localStorage.getItem(ADVC_KEY);
+      if (v === 'major' || v === 'all' || v === 'off') return v;
+    } catch (e) { /* 무시 */ }
+    return 'major';
+  }
+  function advConfSetMode(m) {
+    if (ADVC_MODES.indexOf(m) < 0) return advConfMode();
+    try { localStorage.setItem(ADVC_KEY, m); } catch (e) { /* 무시 */ }
+    return m;
+  }
+  function advConfCycle() {
+    var cur = advConfMode();
+    return advConfSetMode(ADVC_MODES[(ADVC_MODES.indexOf(cur) + 1) % ADVC_MODES.length]);
+  }
+  function advConfEnabled(kind) {
+    var m = advConfMode();
+    if (m === 'off') return false;
+    if (m === 'major') return ADVC_MAJOR.indexOf(kind) >= 0;
+    return true;
+  }
+  function advConfIntOf(name) {
+    try { return SG3Engine.effStat(st, name, 'intel'); } catch (e) { /* 무시 */ }
+    var b = SG3.OFF[name] || {};
+    return b.intel || 0;
+  }
+  /* 조언자 — 세력의 군사 → 그 성의 참모 → 없으면 null (모달을 띄우지 않고 바로 실행) */
+  function advConfSpeaker(cityName) {
+    if (!st || !st.factions) return null;
+    var s = null;
+    try { s = SG3Engine.strategistOf(st, st.playerFaction); } catch (e) { s = null; }
+    if (s && s.name) return { name: s.name, title: '군사', post: '군사', intel: advConfIntOf(s.name) };
+    var cn = null;
+    var own = function (n) { return !!(n && st.cities[n] && st.cities[n].owner === st.playerFaction); };
+    if (own(cityName)) cn = cityName;
+    else if (own(selCity)) cn = selCity;
+    if (!cn) {
+      var cs = SG3Engine.citiesOf(st, st.playerFaction);
+      if (cs.length) cn = cs[0].name;
+    }
+    var a = cn ? SG3Engine.advisorOf(st, cn) : null;
+    if (a && a.name) return { name: a.name, title: '참모', post: '참모', intel: advConfIntOf(a.name), city: cn };
+    return null;
+  }
+  function advConfHash(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+    return h >>> 0;
+  }
+  /* 지력 88↑ 이면 성공률을 그대로, 83~87은 드물게(12%), 그 아래는 가끔(28%) 낙관·비관이 엇갈린다.
+     같은 달·같은 명령에서는 해시가 같아 창을 다시 열어도 같은 말이 나온다. */
+  function advConfAdjust(sp, kind, p, sig) {
+    if (!sp || typeof p !== 'number') return p;
+    if (sp.intel >= 88) return p;
+    var rate = sp.intel >= 83 ? 12 : 28;
+    var h = advConfHash(sp.name + '|' + kind + '|' + (sig || '') + '|' + st.year + '-' + st.month + '-' + st.turn);
+    if ((h % 100) < rate) {
+      var amt = 8 + ((h >>> 8) % 9);
+      var dir = ((h >>> 16) & 1) ? 1 : -1;
+      return Math.max(3, Math.min(97, p + dir * amt));
+    }
+    return p;
+  }
+  function advConfBand(p) { return p >= 65 ? 'good' : (p >= 35 ? 'mid' : 'bad'); }
+
+  function advConfTitle(kind, ctx) {
+    var T = {
+      recruit: '징병', search: '수색', hire: '등용', plot: '이간', rumor: '유언비어', scout: '밀정', ambush: '내응',
+      instigate: '이간전', ally: '동맹', truce: '정전', surrender: '항복 권고', 'break': '동맹 파기', declare: '선전포고',
+      gift: '선물', aid: '원조 요청', joint: '공동 공격', sortie: '출진',
+      devLand: '개간', devComm: '상업', devFlood: '치수', fortify: '보수', patrol: '순찰', train: '훈련',
+      transport: '수송', move: '이동', reward: '포상', tax: '세율', equip: '병과 편제',
+      buyFood: '군량 매입', sellFood: '군량 매출', buyHorse: '군마 매입', buyCrossbow: '노궁 매입', buyHeavy: '강노 매입',
+      appoint: '태수 임명', appointAdvisor: '참모 임명', appointGeneral: '장군 임명', appointStrategist: '군사 임명',
+      office: '관직 수여', assign: '병력 배치'
+    };
+    return (T[kind] || '명령') + (ctx && ctx.city ? ' — ' + ctx.city : '');
+  }
+
+  /* 조언 미리보기 한 벌 — { title, band, badge, say, facts, pct, adjPct, critical } */
+  function advConfBuild(kind, ctx, sp) {
+    ctx = ctx || {};
+    var C = SG3Engine.C || {};
+    var R = { icon: '🧭', band: 'mid', badge: '', say: '', facts: [], pct: null, critical: false,
+      title: ctx.title || advConfTitle(kind, ctx) };
+    var c = (ctx.city && st.cities) ? st.cities[ctx.city] : null;
+    var fGold = 0, fFood = 0;
+    try {
+      SG3Engine.citiesOf(st, st.playerFaction).forEach(function (x) { fGold += x.gold; fFood += x.food; });
+    } catch (e) { /* 무시 */ }
+    var fname = function (fid) { var f = st.factions[fid]; return f ? f.name : '그 세력'; };
+    var off = ctx.officer ? (SG3Engine.officerObj(st, ctx.officer) || {}) : null;
+    var db = ctx.debate || null;
+    var adjDeb = function (p) {
+      if (!db) return p;
+      if (db.instant) return 100;
+      if (typeof db.chance === 'number') return Math.max(5, Math.min(95, p + db.chance));
+      return p;
+    };
+    var crit = [];
+    switch (kind) {
+      case 'recruit': {
+        var o = off || {};
+        var cost = SG3Engine.playerCost(st, C.GOLD_RECRUIT);
+        var fcost = SG3Engine.playerFoodCost(st, C.FOOD_RECRUIT);
+        var cap = SG3Engine.maxTroops(c);
+        var ppl = SG3Engine.cityPop(c);
+        var popR = Math.max(0.55, Math.min(1.5, ppl / SG3Engine.POP_DRAFT_REF));
+        var base = (900 + (o.pol || 0) * 16 + (o.charm || 0) * 8) * (c.order / 100) * popR;
+        var lo = Math.max(0, Math.round(base * 0.8)), hi = Math.max(0, Math.round(base * 1.3));
+        var room = Math.max(0, cap - c.troops);
+        if (ppl < SG3Engine.POP_DRAFT_MIN) crit.push('백성이 너무 적어(인구 ' + fmtPop(ppl) + ') 징병할 수 없사옵니다.');
+        if (room <= 0) crit.push('병력이 이미 한계(' + fmt(cap) + ')에 닿아 더 징병할 수 없사옵니다.');
+        if (fGold < cost || fFood < fcost) crit.push('금·군량이 모자라 이뤄지지 않으리이다 (필요 금 ' + fmt(cost) + '·군량 ' + fmt(fcost) + ').');
+        R.say = '주공, ' + esc(String(ctx.officer || '')) + '에게 징병을 맡기시면 대략 ' + fmt(lo) + '~' + fmt(hi) + '명을 모으리이다' +
+          ' (병력 한계까지 ' + fmt(room) + '명 여유). 금 ' + fmt(cost) + '·군량 ' + fmt(fcost) + '이 들고 민충이 2 내리오며, 새로 뽑힌 병사만큼 훈련도가 희석되옵니다.';
+        if (c.order < 40) R.facts.push('민충이 ' + c.order + '으로 낮사옵니다 — 징병 직후에는 민란이 일어나기 쉬우니 순찰을 함께 권하옵니다.');
+        if (typeof c.recentDraft === 'number' && c.recentDraft > 0) R.facts.push('최근 징병으로 백성의 마음이 서운해하옵니다(민란 위험).');
+        if (!crit.length) {
+          R.band = c.order >= 60 ? 'good' : (c.order >= 40 ? 'mid' : 'bad');
+          R.badge = c.order >= 60 ? '병력 증강 충분' : (c.order >= 40 ? '무난' : '민심 주의');
+        }
+        break;
+      }
+      case 'search': {
+        var found = null;
+        (c.officers || []).forEach(function (on) {
+          var oo = st.officers[on];
+          if (!found && oo && oo.status === 'free' && !oo.found) found = on;
+        });
+        var unf = [];
+        try { unf = SG3Engine.unfoundTreasures(st) || []; } catch (e) { unf = []; }
+        if (found) {
+          R.band = 'good'; R.badge = '인재 발견';
+          R.say = '주공, 이 성에 재야의 인재 <b>' + esc(found) + '</b>이(가) 숨어 있사옵니다 — 수색하면 반드시 찾아내리이다. 금과 병량은 들지 않고 명령 1만 쓰옵니다.';
+        } else {
+          R.band = unf.length ? 'mid' : 'bad'; R.badge = unf.length ? '기대 작음' : '이득 적음';
+          R.say = '주공, 이 성에는 아직 드러나지 않은 인재가 없어 보이옵니다. 다만 수색하면 간혹 금(십중 이삼)을 얻거나, 아직 세상에 숨은 보물' +
+            (unf.length ? ' ' + unf.length + '점' : '') + '을 발견할 수 있사옵니다(백에 육). 금은 들지 않소이다.';
+        }
+        break;
+      }
+      case 'hire': {
+        var tgt = ctx.target;
+        var tgo = st.officers[tgt] || {};
+        var method = ctx.method === 'gold' ? 'gold' : (ctx.method === 'treasure' ? 'treasure' : 'persuade');
+        var mtext = method === 'gold' ? ('금 ' + fmt(C.GOLD_HIRE_GOLD) + ' 제공') : (method === 'treasure' ? ('보물 ' + esc(String(ctx.treasure || '')) + ' 증정') : '설득');
+        var ch = 0;
+        try { ch = SG3Engine.hireChance(st, ctx.city, ctx.officer, tgt, method, method === 'treasure' ? ctx.treasure : null); } catch (e) { ch = 0; }
+        if (method === 'gold' && fGold < C.GOLD_HIRE_GOLD) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(C.GOLD_HIRE_GOLD) + '금).');
+        if (method === 'treasure' && !ctx.treasure) crit.push('증정할 보물이 없사옵니다.');
+        var foreign = !!(tgo.status === 'active' && tgo.faction && tgo.faction !== st.playerFaction);
+        R.facts.push(foreign
+          ? '적장의 충성이 ' + tgo.loyalty + '이니 마음이 흔들리기 쉬우옵니다 — 빼내오면 그 나라와의 사이가 나빠지고(호감도 −12), 실패하면 그 장수의 충성이 4 오르옵니다.'
+          : '상대의 지력이 ' + advConfIntOf(tgt) + '이(가) 높을수록 고개를 세게 젓사옵니다.');
+        R.pct = crit.length ? 0 : adjDeb(ch);
+        R.say = function (pp) {
+          return '주공, ' + esc(tgt) + '을(를) ' + mtext + '으로 청하시면 성공 가망이 약 ' + pp + '% 되옵니다. 사신 ' + esc(String(ctx.officer || '')) +
+            '의 매력 ' + (off ? (off.charm || 0) : 0) + '·정치 ' + (off ? (off.pol || 0) : 0) + '이(가) 말발을 받치옵니다.';
+        };
+        break;
+      }
+      case 'plot': {
+        var ec = ctx.targetCity ? st.cities[ctx.targetCity] : null;
+        var v = ctx.targetOfficerId ? SG3Engine.officerObj(st, ctx.targetOfficerId) : null;
+        if (fGold < C.GOLD_PLOT) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(C.GOLD_PLOT) + '금).');
+        if (!v) crit.push('이간할 장수를 알 수 없사옵니다.');
+        var chp = 40 + Math.floor((off ? off.intel || 0 : 0) / 3) - (v ? Math.floor(advConfIntOf(v.name) / 4) : 0) +
+          (off && off.trait === '모략' ? 25 : 0) + (st.stratBonus || 0);
+        var allied = !!(ec && ec.owner && SG3Engine.isAlly(st, st.playerFaction, ec.owner));
+        if (allied) chp -= 25;
+        chp = Math.max(5, Math.min(95, chp));
+        R.pct = crit.length ? 0 : chp;
+        if (allied) R.facts.push('동맹국이라 성공률이 25% 깎이옵니다.');
+        R.say = function (pp) {
+          var s = '주공, ' + esc(v ? v.name : '그 장수') + '의 충성을 흔드시면 성공 가망이 약 ' + pp + '% 되옵니다';
+          if (v) s += ' (지금 충성 ' + v.loyalty + ', 지력 ' + advConfIntOf(v.name) + ')';
+          s += '. ';
+          if (v && v.loyalty <= 20) s += '충성이 이미 낮아, 이루면 십중 사오로 그대로 투항해 오리이다.';
+          else s += '충성을 20 이하로 떨어뜨리면 그 뒤 십중 사오로 투항하리이다. 금 ' + fmt(C.GOLD_PLOT) + '이 드옵니다.';
+          return s;
+        };
+        break;
+      }
+      case 'rumor': {
+        if (fGold < C.GOLD_PLOT) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(C.GOLD_PLOT) + '금).');
+        var chr = 40 + Math.floor((off ? off.intel || 0 : 0) / 3) + (off && off.trait === '모략' ? 20 : 0) + (st.stratBonus || 0);
+        chr = Math.max(5, Math.min(95, chr));
+        R.pct = crit.length ? 0 : chr;
+        R.say = function (pp) {
+          return '주공, ' + esc(String(ctx.targetCity || '적 성')) + '에 소문을 퍼뜨리시면 성공 가망이 약 ' + pp + '% 되옵니다. ' +
+            '이루면 민충이 14까지, 훈련이 3까지 주저앉지만 성을 얻지는 못하옵니다. 금 ' + fmt(C.GOLD_PLOT) + '이 드옵니다.';
+        };
+        break;
+      }
+      case 'scout': {
+        if (fGold < C.GOLD_SCOUT) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(C.GOLD_SCOUT) + '금).');
+        var chs = 0;
+        try { chs = SG3Engine.scoutChance(st, ctx.city, ctx.officer, ctx.targetCity); } catch (e) { chs = 0; }
+        R.pct = crit.length ? 0 : chs;
+        R.say = function (pp) {
+          return '주공, ' + esc(String(ctx.targetCity || '적 성')) + '에 첩자를 들이시면 성공 가망이 약 ' + pp + '% 되옵니다. ' +
+            '이루면 ' + C.SPY_MONTHS + '개월간 그 성의 병력·금·군량·장수가 드러나, 그 뒤 출진과 모략이 수월해지옵니다. 금 ' + fmt(C.GOLD_SCOUT) + '이 드옵니다.';
+        };
+        var left = 0;
+        try { left = SG3Engine.spyMonthsLeft(st, ctx.targetCity); } catch (e) { left = 0; }
+        if (left > 0) R.facts.push('이미 이 성의 시야가 ' + left + '개월 남아 있사옵니다 — 서두르지 않으셔도 되옵니다.');
+        break;
+      }
+      case 'ambush': {
+        if (fGold < C.GOLD_AMBUSH) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(C.GOLD_AMBUSH) + '금).');
+        try { if (SG3Engine.ambushOf(st, ctx.targetCity)) crit.push(ctx.targetCity + '에는 이미 내응 첩자가 숨어 있사옵니다.'); } catch (e) { /* 무시 */ }
+        var cha = 0;
+        try { cha = SG3Engine.ambushChance(st, ctx.officer, ctx.targetCity); } catch (e) { cha = 0; }
+        var tr = 0;
+        try { tr = SG3Engine.troopsOf(st, ctx.officer); } catch (e) { tr = 0; }
+        R.pct = crit.length ? 0 : cha;
+        R.say = function (pp) {
+          return '주공, ' + esc(String(ctx.officer || '')) + '을(를) 이끄는 병력 ' + fmt(tr) + '명과 함께 ' + esc(String(ctx.targetCity || '적 성')) +
+            '에 잠입시키시면 성공 가망이 약 ' + pp + '% 되옵니다. 이루면 ' + C.AMBUSH_MONTHS + '개월 안에 그 성을 칠 때 성문이 열리고 적의 사기가 꺾이옵니다.';
+        };
+        R.facts.push('다만 실패하면 십중 사는 붙잡혀 장수를 잃거나 그 성의 재야로 흩어지옵니다 — 잃어도 아쉽지 않은 장수와 병력으로 거시기를 권하옵니다.');
+        break;
+      }
+      case 'instigate': {
+        if (fGold < C.GOLD_INSTIGATE) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(C.GOLD_INSTIGATE) + '금).');
+        var chi = 0;
+        try { chi = SG3Engine.instigateChance(st, ctx.officer, ctx.factionA, ctx.factionB); } catch (e) { chi = 0; }
+        var wasAlly = SG3Engine.isAlly(st, ctx.factionA, ctx.factionB);
+        R.pct = crit.length ? 0 : chi;
+        R.say = function (pp) {
+          return '주공, ' + esc(fname(ctx.factionA)) + '군과 ' + esc(fname(ctx.factionB)) + '군을 이간하시면 성공 가망이 약 ' + pp + '% 되옵니다. ' +
+            '이루면 두 나라가 ' + C.INSTIGATE_MONTHS + '개월 안에 서로 치옵니다' + (wasAlly ? ' — 지금 동맹 중이라 즉시 깨지옵니다' : '') + '. ' +
+            '금 ' + fmt(C.GOLD_INSTIGATE) + '이 들고, 실패하면 두 나라가 모두 우리를 의심하여 호감도가 12씩 내리옵니다.';
+        };
+        break;
+      }
+      case 'ally': {
+        var fidA = ctx.faction;
+        var myPowA = SG3Engine.power(st, st.playerFaction), thPowA = SG3Engine.power(st, fidA);
+        var pA = 45 + Math.floor((off ? off.charm || 0 : 0) / 3) + (off && off.trait === '설전' ? 20 : 0) -
+          Math.floor(thPowA / (myPowA + 1) * 15) + SG3Engine.diffMods(st).diploBonus;
+        pA = Math.max(10, Math.min(92, pA));
+        if (fGold < C.GOLD_ALLY) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(C.GOLD_ALLY) + '금).');
+        if (SG3Engine.isAlly(st, st.playerFaction, fidA)) crit.push(fname(fidA) + '과는 이미 동맹 중이옵니다.');
+        R.pct = crit.length ? 0 : adjDeb(pA);
+        R.say = function (pp) {
+          return '주공, ' + esc(fname(fidA)) + '과 24개월 동맹을 맺으시면 성공 가망이 약 ' + pp + '% 되옵니다. 우리 전력 ' + fmt(myPowA) + ' vs 상대 ' + fmt(thPowA) +
+            ' — 상대가 강할수록 사신의 말이 통하기 어렵사옵니다(사신 ' + esc(String(ctx.officer || '')) + ' 매력 ' + (off ? off.charm || 0 : 0) + '). 금 ' + fmt(C.GOLD_ALLY) + '이 들고, 실패하면 호감도가 3 내리옵니다.';
+        };
+        break;
+      }
+      case 'truce': {
+        var fidT = ctx.faction;
+        var chT = SG3Engine.truceChance(st, off || {}, fidT, C.TRUCE_MONTHS);
+        if (fGold < C.GOLD_TRUCE) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(C.GOLD_TRUCE) + '금).');
+        if (SG3Engine.isAlly(st, st.playerFaction, fidT)) crit.push(fname(fidT) + '과는 동맹국이라 정전을 맺을 필요가 없사옵니다.');
+        try { if (SG3Engine.isTruce(st, st.playerFaction, fidT)) crit.push(fname(fidT) + '과는 이미 정전 중이옵니다.'); } catch (e) { /* 무시 */ }
+        R.pct = crit.length ? 0 : adjDeb(chT);
+        R.say = function (pp) {
+          return '주공, ' + esc(fname(fidT)) + '에 ' + C.TRUCE_MONTHS + '개월 정전을 청하시면 성공 가망이 약 ' + pp + '% 되옵니다. ' +
+            '호감도 ' + SG3Engine.relOf(st, st.playerFaction, fidT) + ' · 사신의 매력과 설전이 성패를 가르옵니다. 금 ' + fmt(C.GOLD_TRUCE) + '이 들고, 실패하면 호감도가 4 내리옵니다.';
+        };
+        break;
+      }
+      case 'surrender': {
+        var fidS = ctx.faction;
+        var el = SG3Engine.surrenderEligible(st, fidS);
+        if (!el.ok) crit.push(esc(el.msg) + ' — 지금은 항복을 받아낼 수 없사옵니다.');
+        var chS = el.ok ? SG3Engine.surrenderChance(st, off || {}, fidS) : 0;
+        var ncs = 0;
+        try { ncs = SG3Engine.citiesOf(st, fidS).length; } catch (e) { ncs = 0; }
+        R.pct = crit.length ? 0 : adjDeb(chS);
+        R.say = function (pp) {
+          return '주공, ' + esc(fname(fidS)) + '에 항복을 권하시면 성공 가망이 약 ' + pp + '% 되옵니다. 이루면 그 나라의 성 ' + ncs +
+            '개와 장수들이 통째로 우리에게 흡수되옵니다. 실패하면 호감도가 10 내리옵니다.';
+        };
+        if (el.ok) R.facts.push('우리 전력 ' + fmt(el.myPow) + ' vs 상대 ' + fmt(el.thPow) + ' (필요 ' + el.ratio + '배 이상).');
+        break;
+      }
+      case 'break': {
+        R.band = 'bad'; R.badge = '신의 손상';
+        var relB = SG3Engine.relOf(st, st.playerFaction, ctx.faction);
+        R.say = '주공, ' + esc(fname(ctx.faction)) + '과의 동맹을 끊으시면 천하의 신의가 떨어져 호감도가 크게(약 45) 내리옵니다 (지금 호감도 ' + relB + ' ' + SG3Engine.relLabel(relB) + '). ' +
+          '동맹이 뒤를 든든히 받쳐 주고 있다면 다시 헤아리소서.';
+        break;
+      }
+      case 'declare': {
+        R.band = 'bad'; R.badge = '전쟁 선포';
+        var relD = SG3Engine.relOf(st, st.playerFaction, ctx.faction);
+        R.say = '주공, ' + esc(fname(ctx.faction)) + '에 선전포고하시면 호감도가 크게(약 50) 내리고, 이제부터 서로 칼을 들 수 있게 되옵니다 (지금 호감도 ' + relD + ' ' + SG3Engine.relLabel(relD) + '). ' +
+          '이미 국경을 맞댄 상대라면 각오가 필요하옵니다.';
+        break;
+      }
+      case 'gift': {
+        var fidG = ctx.faction;
+        var gkind = ctx.kind === 'food' ? 'food' : 'gold';
+        var amtG = Math.max(0, Math.floor(ctx.amount || 0));
+        var gg = Math.round(amtG / (gkind === 'gold' ? 80 : 2500)) + Math.floor((off ? off.charm || 0 : 0) / 25) + Math.floor((off && off.diplo ? off.diplo : 0) / 5);
+        if (SG3Engine.isAlly(st, st.playerFaction, fidG)) gg = Math.round(gg * 1.3);
+        gg = Math.max(1, Math.min(40, gg));
+        if (db && typeof db.relation === 'number') gg = Math.max(1, Math.min(40, gg + db.relation));
+        if (gkind === 'gold' && fGold < amtG) crit.push('금이 모자라 보내지 못하옵니다 (지금 ' + fmt(fGold) + '금, 보낼 금 ' + fmt(amtG) + ').');
+        if (gkind === 'food' && fFood < amtG) crit.push('군량이 모자라 보내지 못하옵니다 (지금 ' + fmt(fFood) + '석, 보낼 군량 ' + fmt(amtG) + '석).');
+        var relG = SG3Engine.relOf(st, st.playerFaction, fidG);
+        R.band = crit.length ? 'bad' : (gg >= 12 ? 'good' : (gg >= 6 ? 'mid' : 'bad'));
+        R.badge = crit.length ? '주의' : (gg >= 12 ? '호감도 상승 큼' : (gg >= 6 ? '호감도 상승 보통' : '효과 미미'));
+        R.say = '주공, ' + esc(fname(fidG)) + '에 ' + esc(String(ctx.label || '')) + '을(를) 보내시면 호감도가 약 +' + gg + ' 오르리이다 (지금 ' + relG + ' ' + SG3Engine.relLabel(relG) + '). 보내신 것은 돌아오지 않사옵니다.';
+        break;
+      }
+      case 'aid': {
+        var fidQ = ctx.faction;
+        var akind = ctx.kind === 'food' ? 'food' : 'gold';
+        var aamt = Math.max(0, Math.floor(ctx.amount || 0));
+        var arel = SG3Engine.relOf(st, st.playerFaction, fidQ);
+        var chQ = 12 + Math.round(arel * 0.45) + Math.floor((off ? off.charm || 0 : 0) / 4) + Math.floor((off ? off.pol || 0 : 0) / 6) +
+          Math.floor((off && off.diplo ? off.diplo : 0) / 4) + (off && off.trait === '설전' ? 15 : 0) +
+          (SG3Engine.isAlly(st, st.playerFaction, fidQ) ? 25 : 0) - Math.round(aamt / (akind === 'gold' ? 150 : 5000)) +
+          SG3Engine.diffMods(st).diploBonus;
+        chQ = Math.max(5, Math.min(92, chQ));
+        R.pct = chQ;
+        R.say = function (pp) {
+          return '주공, ' + esc(fname(fidQ)) + '에 ' + esc(String(ctx.label || '')) + ' 원조를 청하시면 성공 가망이 약 ' + pp + '% 되옵니다 (호감도 ' + arel + '). ' +
+            '거절당하면 호감도가 8 내리오니, 사이가 얇은 상대라면 신중하소서.';
+        };
+        break;
+      }
+      case 'joint': {
+        var fidJ = ctx.faction;
+        var jrel = SG3Engine.relOf(st, st.playerFaction, fidJ);
+        var chJ = 2 + Math.round(jrel * 0.5) + Math.floor((off ? off.charm || 0 : 0) / 4) + Math.floor((off && off.diplo ? off.diplo : 0) / 4) +
+          (off && off.trait === '설전' ? 12 : 0) + (SG3Engine.isAlly(st, st.playerFaction, fidJ) ? 30 : 0) + SG3Engine.diffMods(st).diploBonus;
+        chJ = Math.max(3, Math.min(92, chJ));
+        R.pct = chJ;
+        R.say = function (pp) {
+          return '주공, ' + esc(fname(fidJ)) + '에 ' + esc(String(ctx.targetCity || '그 성')) + '을(를) 함께 치자 청하시면 성공 가망이 약 ' + pp + '% 되옵니다. ' +
+            '이루면 ' + C.JOINT_MONTHS + '개월 안에 그 나라가 그 성을 먼저 치옵니다 (호감도 ' + jrel + (SG3Engine.isAlly(st, st.playerFaction, fidJ) ? ' · 동맹' : '') + '). 실패하면 호감도가 6 내리옵니다.';
+        };
+        break;
+      }
+      case 'sortie': {
+        var tc = ctx.to ? st.cities[ctx.to] : null;
+        var names = ctx.officers || [];
+        var myT = 0;
+        names.forEach(function (n) { myT += SG3Engine.troopsOf(st, n); });
+        if (c && c.food < C.FOOD_SORTIE) crit.push('병량이 모자라 출진할 수 없사옵니다 (필요 ' + fmt(C.FOOD_SORTIE) + '석).');
+        if (myT < 2000) crit.push('출진할 병력이 2,000 미만이옵니다 — [예비 배분]으로 병력을 맡기소서.');
+        if (tc && SG3Engine.isAlly(st, st.playerFaction, tc.owner)) crit.push(fname(tc.owner) + '과는 동맹국이라 칠 수 없사옵니다 — 먼저 동맹을 파기하소서.');
+        var fg = ctx.to ? fogOf(ctx.to) : { hidden: true };
+        var amb = false;
+        try { amb = !!(ctx.to && SG3Engine.ambushOf(st, ctx.to)); } catch (e) { amb = false; }
+        if (!tc || fg.hidden) {
+          R.band = 'mid'; R.badge = '정찰 필요';
+          R.say = '주공, ' + esc(String(ctx.to || '적 성')) + '은 밀정의 눈이 없어 병력이 <b>???</b> 이옵니다. 아군 ' + fmt(myT) + '명을 보내시겠다니, 먼저 밀정을 보내 실정을 살피신 뒤에 치시기를 권하옵니다.';
+          R.facts.push('적 병력을 모른 채 치면 뜻밖의 강군을 만날 수 있사옵니다.');
+        } else {
+          var df = 1;
+          try { df = SG3Engine.defFactor(tc); } catch (e) { df = 1; }
+          var ratio = myT / Math.max(1, tc.troops * df);
+          var rr = Math.round(ratio * 10) / 10;
+          if (amb) { R.band = 'good'; R.badge = '승산 높음 · 내응'; }
+          else if (ratio >= 1.45) { R.band = 'good'; R.badge = '승산 높음'; }
+          else if (ratio >= 0.9) { R.band = 'mid'; R.badge = '접전 예상'; }
+          else { R.band = 'bad'; R.badge = '열세 — 위험'; }
+          R.say = '주공, ' + esc(ctx.to) + '에는 적 병력 ' + fmt(tc.troops) + '명, 성문 ' + tc.def + '·민충 ' + tc.order + '이옵니다. ' +
+            '아군 ' + fmt(myT) + '명으로 치면 성벽 보정을 얹은 수비력의 약 ' + rr + '배 — ' +
+            (ratio >= 1.45 ? '밀어붙일 만하옵니다.' : (ratio >= 0.9 ? '접전이 되겠사옵니다.' : '적이 훨씬 강하옵니다. 원군이나 내응 없이는 무모하옵니다.')) +
+            (amb ? ' 성 안에 내응이 숨어 있어 성문이 열리리이다.' : '');
+          if (ctx.food != null) {
+            var sug = SG3Engine.sortieSuggest(st, ctx.city, names);
+            if (ctx.food < sug.needFood) R.facts.push('지참 군량 ' + fmt(ctx.food) + '석은 권장량(' + fmt(sug.needFood) + '석)에 못 미치옵니다 — 전장에서 군량이 바닥나면 사기가 떨어지옵니다.');
+          }
+        }
+        break;
+      }
+      case 'devLand': case 'devComm': case 'devFlood': case 'fortify': case 'patrol': {
+        var crew = ctx.officers || [];
+        var pl = SG3Engine.devPlan(st, ctx.city, kind, crew, ctx.level || (SG3Engine.DEV_LEVELS && SG3Engine.DEV_LEVELS[0] ? SG3Engine.DEV_LEVELS[0].k : 'small'));
+        var LAB = { devLand: '토지', devComm: '상업', devFlood: '치수', fortify: '방어', patrol: '민충' };
+        var NAM = { devLand: '개간', devComm: '상업', devFlood: '치수', fortify: '보수', patrol: '순찰' };
+        var cur = kind === 'devLand' ? c.land : (kind === 'devComm' ? c.comm : (kind === 'devFlood' ? c.flood : (kind === 'fortify' ? c.def : c.order)));
+        if (pl.blocked) crit.push(esc(pl.blocked));
+        if (c.gold < pl.gold) crit.push('이 성의 금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(pl.gold) + '금, 지금 ' + fmt(c.gold) + '금).');
+        if (kind === 'patrol' && c.food < pl.food) crit.push('병량이 모자라 나눠 줄 쌀이 부족하옵니다 (필요 ' + fmt(pl.food) + '석, 지금 ' + fmt(c.food) + '석) — 효과가 줄어드옵니다.');
+        R.say = '주공, ' + esc(ctx.city) + ' ' + NAM[kind] + '에 ' + esc(crew.join('·')) + '을(를) 넣으시면 ' + LAB[kind] + '이(가) +' + pl.gain +
+          (pl.def ? ', 방어 +' + pl.def : '') + ' 오르겠사옵니다 (지금 ' + cur + ' · 금 ' + fmt(pl.gold) + (kind === 'patrol' ? '·쌀 ' + fmt(pl.food) : '') + ' · ' + esc(pl.label) + ').' +
+          (crew.length > 1 ? ' 보조 장수는 힘의 절반씩만 보태옵니다.' : '');
+        if (cur + pl.gain >= 1000 && kind !== 'fortify' && kind !== 'patrol') R.facts.push('이미 ' + cur + '까지 올라 거의 한계(1,000)에 가깝사옵니다 — 다른 내정에 힘을 돌리소서.');
+        R.band = crit.length ? 'bad' : (pl.gain >= 5 ? 'good' : (pl.gain >= 2 ? 'mid' : 'bad'));
+        R.badge = crit.length ? '주의' : (R.band === 'good' ? '효과 큼' : (R.band === 'mid' ? '무난' : '효과 작음'));
+        break;
+      }
+      case 'train': {
+        var crewT = ctx.officers || [];
+        var tot = 0;
+        crewT.forEach(function (n, i) {
+          var oo = SG3Engine.officerObj(st, n) || {};
+          var g = SG3Engine.TRAIN_GAIN(oo);          /* 92차 — 실제 훈련 상승폭과 같은 연속식 */
+          tot += i === 0 ? g : g * 0.5;
+        });
+        tot = Math.max(1, Math.round(tot));
+        R.band = tot >= 5 ? 'good' : (tot >= 3 ? 'mid' : 'bad');
+        R.badge = tot >= 5 ? '훈련 상승 큼' : (tot >= 3 ? '무난' : '상승 작음');
+        var withTr = 0;
+        crewT.forEach(function (n) { if (SG3Engine.troopsOf(st, n) > 0) withTr++; });
+        var rsvT = 0;
+        try { rsvT = SG3Engine.reserveOf(st, ctx.city); } catch (e) { rsvT = 0; }
+        if (rsvT <= 0 && withTr === 0) {
+          R.critical = true; R.band = 'bad'; R.badge = '훈련할 병력 없음';
+          R.say = '주공, 이 성에는 <b>예비병력도 0명</b>이고 고른 장수 ' + crewT.length + '명에게 배정된 병력도 없사옵니다 — 훈련할 병력이 없어 이 명령은 이뤄지지 않으리이다. 먼저 징병하거나 [병력 배치]로 예비병력을 맡기소서.';
+        } else if (rsvT <= 0) {
+          R.say = '주공, 이 성에는 <b>예비병력이 없어</b> 예비병 훈련도는 오르지 않사옵니다. 병력을 맡은 ' + withTr + '명의 부대 훈련도만 +' + tot + ' 오르겠사옵니다' +
+            (crewT.length > withTr ? ' — 병력이 없는 ' + (crewT.length - withTr) + '명은 훈련할 병력이 없사옵니다.' : '.') +
+            ' 금·군량은 들지 않고, 고른 장수 ' + crewT.length + '명은 모두 이번 달 행동을 쓰옵니다.';
+        } else {
+          R.say = '주공, ' + esc(crewT.join('·')) + '에게 훈련을 맡기시면 예비병력 훈련도가 +' + tot + ' 오르고(지금 ' + trDisp(c.train) + ' · 예비병력 ' + fmt(rsvT) + '명), 병력을 맡은 ' + withTr + '명의 부대 훈련도가 함께 올라가옵니다.' +
+            (crewT.length > withTr ? ' 병력이 없는 ' + (crewT.length - withTr) + '명은 예비병 조련에만 참여하옵니다.' : '') +
+            ' 금·군량은 들지 않고, 고른 장수 ' + crewT.length + '명은 모두 이번 달 행동을 쓰옵니다.';
+          var avgT = null;
+          try { avgT = SG3Engine.cityTrainAvg(st, ctx.city); } catch (e) { avgT = null; }
+          if (avgT !== null && Math.round(avgT) !== Math.round(c.train)) {
+            R.facts.push('성 정보의 훈련 수치는 배정 병력+예비병력 가중평균 ' + avgT + '이옵니다 — 예비병력 훈련도(' + trDisp(c.train) + ')와는 다르옵니다.');
+          }
+        }
+        if (c.train >= 95 && rsvT > 0) R.facts.push('예비병력 훈련도가 이미 ' + trDisp(c.train) + '으로 높사옵니다.');
+        break;
+      }
+      case 'transport': {
+        var tdc = st.cities[ctx.to] || {};
+        var tg = Math.max(0, Math.floor(ctx.gold || 0)), tf = Math.max(0, Math.floor(ctx.food || 0)), tt = Math.max(0, Math.floor(ctx.troops || 0));
+        var rsvT = SG3Engine.reserveOf(st, ctx.city);
+        if (tg + tf + tt <= 0) crit.push('보낼 금·군량·병력을 하나 이상 정하소서 — 아무것도 싣지 않으면 수송이 이뤄지지 않으리이다.');
+        if (tg > c.gold || tf > c.food) crit.push('가진 것보다 많이 보낼 수 없사옵니다 (이 성 금 ' + fmt(c.gold) + '·군량 ' + fmt(c.food) + ').');
+        if (tt > rsvT) crit.push('예비병력보다 많은 병력을 보낼 수 없사옵니다 (예비 ' + fmt(rsvT) + '명).');
+        var leftF = Math.max(0, c.food - tf);
+        R.say = '주공, ' + esc(ctx.city) + '에서 ' + esc(String(ctx.to || '')) + '로 금 ' + fmt(tg) + '·병량 ' + fmt(tf) + (tt > 0 ? '·병력 ' + fmt(tt) + '명' : '') +
+          '을 보내시겠사옵니까. 보내신 뒤 이 성에는 금 ' + fmt(Math.max(0, c.gold - tg)) + '·병량 ' + fmt(leftF) + '이 남고, ' + esc(String(ctx.to || '')) +
+          '에는 병력 ' + fmt((tdc.troops || 0) + tt) + '·병량 ' + fmt((tdc.food || 0) + tf) + '이 되옵니다.';
+        if (leftF < 1000) R.facts.push('보내신 뒤 이 성에 남는 병량이 ' + fmt(leftF) + '석뿐이옵니다 — 살피소서.');
+        R.band = crit.length ? 'bad' : (leftF < 1000 ? 'mid' : 'good');
+        R.badge = crit.length ? '주의' : (leftF < 1000 ? '병량 주의' : '무난');
+        break;
+      }
+      case 'move': {
+        var crewM = ctx.officers || [];
+        var stay = [];
+        try {
+          stay = SG3Engine.officersOf(st, ctx.city).filter(function (o) { return o.faction === st.playerFaction && crewM.indexOf(o.name) < 0; });
+        } catch (e) { stay = []; }
+        if (!crewM.length) crit.push('데려갈 장수를 골라 주소서.');
+        if (!stay.length) crit.push('이 성의 장수를 모두 옮기시면 성을 비우게 되옵니다 — 적이 노리면 지킬 장수가 없사옵니다.');
+        R.say = '주공, ' + esc(crewM.join('·')) + '을(를) ' + esc(String(ctx.to || '')) + '(으)로 옮기시면 이 성에는 ' +
+          (stay.length ? esc(stay.slice(0, 5).map(function (o) { return o.name; }).join('·')) + ' 등 ' + stay.length + '명' : '아무도') + ' 남사옵니다. ' +
+          ((ctx.gold || ctx.food) ? ('금 ' + fmt(ctx.gold || 0) + '·병량 ' + fmt(ctx.food || 0) + '도 함께 실리옵니다.') : '물자는 싣지 않으시옵니다.');
+        R.band = crit.length ? 'bad' : 'mid';
+        R.badge = crit.length ? '주의' : '무난';
+        break;
+      }
+      case 'reward': {
+        var tgr = ctx.target;
+        var tgoR = SG3Engine.officerObj(st, tgr) || {};
+        var rw = null;
+        try { rw = SG3Engine.rewardExecutor(st, ctx.city); } catch (e) { rw = null; }
+        var costR = C.GOLD_REWARD;
+        if (!rw || !rw.name) crit.push('이 성에는 포상을 전할 군주나 태수가 없사옵니다.');
+        else if (rw.blocked === 'acted') crit.push(rw.name + '은(는) 이번 달 이미 일했사옵니다 — 포상은 군주나 태수만 할 수 있소이다.');
+        else if (rw.name === tgr) crit.push('군주·태수 자신에게는 금 포상을 할 수 없사옵니다.');
+        if (c.gold < costR) crit.push('금이 모자라 포상할 수 없사옵니다 (필요 ' + fmt(costR) + '금).');
+        var gainR = rw && rw.gain ? rw.gain : 0;
+        var loyR = typeof tgoR.loyalty === 'number' ? tgoR.loyalty : 0;
+        R.say = '주공, ' + esc(tgr) + '에게 금 ' + fmt(costR) + '을 내리시면 충성이 +' + gainR + ' 올라 ' + Math.min(100, loyR + gainR) + '이 되옵니다 (지금 ' + loyR + '). ' +
+          (rw && rw.name ? esc(rw.role) + ' ' + esc(rw.name) + '이(가) ' + esc(ctx.city) + '에서 직접 수여하옵니다.' : '');
+        if (!crit.length) {
+          R.band = loyR >= 95 ? 'bad' : (gainR >= 8 ? 'good' : 'mid');
+          R.badge = loyR >= 95 ? '이미 충성 높음' : (gainR >= 8 ? '충성 상승 큼' : '무난');
+        }
+        break;
+      }
+      case 'tax': {
+        var rate = ctx.rate;
+        var pv = SG3Engine.taxPreview(st, ctx.city, rate);
+        var er = SG3Engine.taxRateOf(st, ctx.city);
+        if (pv) {
+          R.say = '주공, ' + (ctx.scope === 'faction' ? '나라 전체' : esc(ctx.city)) + '의 세율을 ' + rate + '%(' + SG3Engine.taxLabel(rate) + ')로 바꾸시면 1월 금 ' + fmt(pv.gold) + '·7월 쌀 ' + fmt(pv.food) +
+            ', 매달 민충 ' + (pv.order > 0 ? '+' : '') + pv.order + '이 되옵니다 (지금 ' + er + '%).';
+          if (pv.order < 0) R.facts.push('세율이 높아 매달 민충이 ' + Math.abs(pv.order) + '씩 빠지옵니다 — 민충 30 이하면 민란이 일어나옵니다 (지금 민충 ' + c.order + ').');
+          R.band = pv.order >= 0 ? 'good' : (c.order + pv.order * 3 > 30 ? 'mid' : 'bad');
+          R.badge = pv.order >= 0 ? '민심 안정' : (c.order + pv.order * 3 > 30 ? '무난' : '민란 주의');
+        } else {
+          R.say = '주공, 세율을 ' + rate + '%로 바꾸시겠사옵니까.';
+        }
+        break;
+      }
+      case 'equip': {
+        var wt = ctx.weapon;
+        var forceT = SG3Engine.troopsOf(st, ctx.target) || c.troops;
+        var need = wt === '보병' ? 0 : Math.ceil(forceT / 100);
+        var have = wt === '보병' ? 0 : (wt === '기마' ? c.horses : (wt === '노궁' ? c.crossbows : c.heavyCrossbows));
+        var enough = need === 0 || have >= need;
+        R.say = '주공, ' + esc(String(ctx.target || '')) + '의 부대를 ' + esc(String(wt || '')) + '(으)로 편제하시겠사옵니까. ' +
+          (need ? ('병력 ' + fmt(forceT) + '명에 ' + wt + ' ' + need + '점이 드는데 이 성에 ' + fmt(have) + '점이 있사옵니다. ') : '무기 없이 싸우는 기본 부대이옵니다. ');
+        if (!enough) R.facts.push('장비가 모자라 실제 출진 때는 하위 병과로 싸우게 되옵니다.');
+        R.band = enough ? 'good' : 'bad';
+        R.badge = enough ? '편제 가능' : '장비 부족';
+        break;
+      }
+      case 'buyFood': case 'sellFood': case 'buyHorse': case 'buyCrossbow': case 'buyHeavy': {
+        var qty = Math.max(0, Math.floor(ctx.qty || 0));
+        var mk = SG3Engine.pricesOf(c);
+        var conv = function (v) { return (((v % 1) !== 0) ? v.toFixed(2) : String(v)); };
+        var NM = { buyFood: '군량 매입', sellFood: '군량 매출', buyHorse: '군마 매입', buyCrossbow: '노궁 매입', buyHeavy: '강노 매입' };
+        var amountTxt = '', goldDelta = 0, okT = qty > 0;
+        if (kind === 'buyFood') {
+          var bl = Math.max(1, Math.round(mk.foodBuy * SG3Engine.FOOD_PRICE_LOT));
+          goldDelta = Math.max(1, Math.ceil(qty * bl / SG3Engine.FOOD_PRICE_LOT));
+          amountTxt = '군량 ' + fmt(qty) + '석을 사면 금 ' + fmt(goldDelta) + '을 냅니다 (1,000석 ' + fmt(bl) + '금)';
+          if (c.gold < goldDelta) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(goldDelta) + '금).');
+        } else if (kind === 'sellFood') {
+          var sl = Math.max(0, Math.round(mk.foodSell * SG3Engine.FOOD_PRICE_LOT));
+          goldDelta = Math.floor(qty * sl / SG3Engine.FOOD_PRICE_LOT);
+          amountTxt = '군량 ' + fmt(qty) + '석을 팔면 금 ' + fmt(goldDelta) + '이 들어옵니다 (1,000석 ' + fmt(sl) + '금)';
+          if (c.food < qty) crit.push('병량이 모자라 팔 수 없사옵니다 (지금 ' + fmt(c.food) + '석).');
+          if (goldDelta <= 0) crit.push('파는 대금이 0금이옵니다 — 더 많이 파셔야 하옵니다.');
+        } else {
+          var pr = kind === 'buyHorse' ? mk.horse : (kind === 'buyCrossbow' ? mk.crossbow : mk.heavy);
+          goldDelta = qty * pr;
+          var lbl = kind === 'buyHorse' ? '군마' : (kind === 'buyCrossbow' ? '노궁' : '강노');
+          amountTxt = lbl + ' ' + fmt(qty) + '점을 사면 금 ' + fmt(goldDelta) + '을 냅니다 (1점 ' + conv(pr) + '금)';
+          if (c.gold < goldDelta) crit.push('금이 모자라 이뤄지지 않으리이다 (필요 ' + fmt(goldDelta) + '금).');
+        }
+        if (qty <= 0) crit.push('수량을 하나 이상 정하소서.');
+        R.say = '주공, ' + esc(ctx.city) + ' 상인에게서 ' + amountTxt + '. 이 성 금 ' + fmt(c.gold) + '·병량 ' + fmt(c.food) + '.';
+        R.band = crit.length ? 'bad' : ((kind === 'sellFood' || kind === 'buyFood') && goldDelta > c.gold * 0.5 ? 'mid' : 'good');
+        R.badge = crit.length ? '주의' : '무난';
+        break;
+      }
+      case 'appoint': case 'appointAdvisor': case 'appointGeneral': case 'appointStrategist': {
+        var tgA = ctx.target || '';
+        var po = SG3Engine.officerObj(st, tgA) || {};
+        var what = advConfTitle(kind, ctx).split(' — ')[0];
+        var why = kind === 'appointStrategist' ? ('나라에 한 사람 — 지력 ' + (po.intel || 0) + '·정치 ' + (po.pol || 0) + '의 재주를 보아 천하의 형세를 함께 살피오리이다.')
+          : (kind === 'appointAdvisor' ? ('참모는 지력 ' + (po.intel || 0) + '으로 주공의 명을 앞서 살피옵니다. 충성이 오르고 병력 상한이 늘어나옵니다.')
+            : (kind === 'appointGeneral' ? ('장군은 무력 ' + (po.force || 0) + '의 용맹으로 부대를 이끌어 병력 상한이 늘어나옵니다.')
+              : ('태수는 정치 ' + (po.pol || 0) + '으로 그 성의 부상병 회복과 위임 내정을 맡사옵니다.')));
+        R.say = '주공, ' + esc(tgA) + '을(를) ' + esc(what.replace(' 임명', '')) + '(으)로 세우시겠사옵니까. ' + why + ' 무료이고 명령 1을 쓰옵니다.';
+        R.band = 'mid'; R.badge = '무난';
+        break;
+      }
+      case 'office': {
+        var tgO = ctx.target || '';
+        var oname = ctx.officeName || ctx.office || '';
+        R.say = '주공, ' + esc(tgO) + '에게 관직 ' + esc(String(oname)) + '을(를) 내리시겠사옵니까. 직위 상한에 병력이 더해지고 충성이 오르옵니다. 무료이며 행동은 들지 않소이다.';
+        R.band = 'mid'; R.badge = '무난';
+        break;
+      }
+      case 'assign': {
+        var md = ctx.mode;
+        R.say = md === 'withdraw' ? '주공, 모든 장수의 병력을 거두어 예비병력으로 돌리시겠사옵니까. 행동은 들지 않소이다.'
+          : (md === 'reserve' ? '주공, 출진할 장수들에게 예비병력을 채워 주시겠사옵니까. 행동은 들지 않소이다.'
+            : (md === 'even' ? '주공, 이 성의 병력을 장수들에게 고르게 나누시겠사옵니까. 행동은 들지 않소이다.'
+              : '주공, 장수 ' + esc(String(ctx.target || '')) + '에게 병력 ' + fmt(ctx.value || 0) + '명을 맡기시겠사옵니까.'));
+        R.band = 'mid'; R.badge = '무난';
+        break;
+      }
+      default: {
+        R.say = '주공, ' + esc(R.title) + '을(를) 실행하시겠사옵니까.';
+        R.band = 'mid'; R.badge = '무난';
+        break;
+      }
+    }
+    R.facts = crit.concat(R.facts || []);
+    R.critical = crit.length > 0 || R.critical;
+    if (db) {
+      R.facts.push('설전 ' + esc(String(db.grade || '')) + '의 성과가 반영되었사옵니다' +
+        (db.instant ? ' — 즉시 성사!' : (typeof db.chance === 'number' ? ' (' + (db.chance >= 0 ? '+' : '') + db.chance + '%)' : '')) + '.');
+    }
+    if (typeof R.pct === 'number') {
+      var adj = R.critical ? R.pct : advConfAdjust(sp, kind, R.pct, ctx.sig || '');
+      R.adjPct = adj;
+      if (!R.critical) R.band = advConfBand(adj);
+      if (typeof R.say === 'function') R.say = R.say(adj);
+      if (!R.badge) R.badge = (R.critical || R.band === 'bad') ? '승산 낮음' : (R.band === 'good' ? '승산 높음' : '승산 보통');
+      R.badge += ' · 약 ' + adj + '%';
+    } else if (typeof R.say === 'function') {
+      R.say = R.say();
+    }
+    if (R.critical) R.band = 'bad';
+    if (!R.badge) R.badge = R.band === 'good' ? '이득 큼' : (R.band === 'mid' ? '무난' : '주의');
+    return R;
+  }
+
+  /* 조언 확인 창 — kind: 명령 키, ctx: 실행에 쓰는 값들, go: [실행] 때 부를 기존 실행 함수 */
+  function advConfirm(kind, ctx, go) {
+    ctx = ctx || {};
+    if (typeof go !== 'function') return false;
+    if (!st || !advConfEnabled(kind)) { go(); return false; }
+    var sp = advConfSpeaker(ctx.city || selCity);
+    if (!sp) { go(); return false; }
+    var R = advConfBuild(kind, ctx, sp);
+    advConfLast = { kind: kind, speaker: sp, preview: R };
+    var postCls = sp.title === '군사' ? ' strat' : '';
+    var h = '<div class="advc" data-advc="' + esc(kind) + '" data-advband="' + R.band + '">' +
+      '<div class="advc-top"><div class="advc-por">' + por(sp.name, 'lg') + '</div>' +
+      '<div class="advc-who"><span class="advc-post' + postCls + '">[' + esc(sp.title) + ']</span>' +
+      '<div class="advc-nm">' + esc(sp.name) + ' <span class="tag">지력 ' + sp.intel + '</span></div>' +
+      '<span class="advc-badge ' + R.band + '" data-advbadge="' + R.band + '">' + esc(R.badge) + '</span></div></div>' +
+      '<div class="advc-say" data-advsay="1">' + R.say + '</div>' +
+      ((R.facts && R.facts.length) ? '<div class="advc-facts">' + R.facts.map(function (x) {
+        return '<div class="advc-fact">⚑ ' + x + '</div>';
+      }).join('') + '</div>' : '') +
+      '<div class="advc-act">명령 <b>' + esc(R.title) + '</b> — 주공의 결단을 기다리옵니다.</div>' +
+      '</div>';
+    openModal('🧭 ' + sp.title + '의 조언 — ' + R.title, h, [
+      { label: '취소', cls: 'off', onClick: function () { if (typeof ctx.onCancel === 'function') ctx.onCancel(); } },
+      { label: '실행', cls: 'primary', onClick: function () { go(); } }
+    ], false, function () { if (typeof ctx.onCancel === 'function') ctx.onCancel(); });
+    return true;
+  }
+
   /* ---------- 명령 ---------- */
   function doCmd(act, preset) {
     var c = st.cities[selCity];
@@ -4926,7 +5599,7 @@
       } else if (act === 'fortify') {
         note = '성벽을 쌓아 <b>방어 ' + c.def + '</b>를 올린다 (최대 ' + SG3Engine.DEF_MAX + '). 방어가 높으면 적의 성문 공략이 더뎌지고 수비가 튼튼해진다.';
       } else if (act === 'devLand') {
-        note = '지금 토지 <b>' + c.land + '</b> / 1000 — 9월 쌀 수확이 토지에 비례해 는다.';
+        note = '지금 토지 <b>' + c.land + '</b> / 1000 — 7월 쌀 수확이 토지에 비례해 는다.';
       } else if (act === 'devComm') {
         note = '지금 상업 <b>' + c.comm + '</b> / 1000 — 1월 금 수확과 매달 수입이 상업에 비례한다.';
       } else if (act === 'devFlood') {
@@ -4936,17 +5609,21 @@
       return;
     }
     if (act === 'train') {
-      pickCrew('train', 'train', '훈련은 <b>금·군량이 들지 않는다</b> (명령 1). 여러 명이 함께 조련하면 훈련도가 더 크게 오른다 — 지금 훈련도 <b>' + trDisp(c.train) + '</b>.');
+      var trRsv = SG3Engine.reserveOf(st, selCity);
+      pickCrew('train', 'train', '훈련은 <b>금·군량이 들지 않는다</b> (명령 1). 여러 명이 함께 조련하면 훈련도가 더 크게 오른다 — 지금 <b>가중평균 훈련도 ' + cityTrainTxt(selCity) + '</b> · 예비 훈련도 <b>' + trDisp(c.train) + '</b> · 예비병력 <b>' + fmt(trRsv) + '명</b>. <b>병력이 없는 장수</b>는 ' + (trRsv > 0 ? '부대 훈련도 없이 예비병 조련에만 참여한다.' : '예비병력도 없으면 훈련할 수 없다.'));
       return;
     }
     if (['recruit', 'search'].indexOf(act) >= 0) {
       var note2 = '';
       pickOfficer(nameOf(act), function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-        var r = SG3Engine.perform(st, act, { city: selCity, officer: name });
-        toast(r.msg);
-        afterAction(r);
-        /* 52차 — 징병은 삽화와 함께 모인 병력·훈련도 변화를 결과 창으로 보여 준다 */
-        if (r.ok && act === 'recruit') trainRecruitWin(r);
+        /* 92차 — 실행 전 군사·참모 조언 확인 */
+        advConfirm(act, { city: selCity, officer: name, title: shortNameOf(act) + ' — ' + selCity }, function () {
+          var r = SG3Engine.perform(st, act, { city: selCity, officer: name });
+          toast(r.msg);
+          afterAction(r);
+          /* 52차 — 징병은 삽화와 함께 모인 병력·훈련도 변화를 결과 창으로 보여 준다 */
+          if (r.ok && act === 'recruit') trainRecruitWin(r);
+        });
       }, act, note2);
       return;
     }
@@ -4990,8 +5667,11 @@
       listEnemyCities('이간할 적 성', function (ec) {
         pickAlienateTarget(ec, function (target) {
           pickOfficer('계략을 꾸밀 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-            var r = SG3Engine.perform(st, 'plot', { city: selCity, officer: name, targetCity: ec, targetOfficerId: target });
-            toast(r.msg); afterAction(r);
+            /* 92차 — 실행 전 조언 확인 */
+            advConfirm('plot', { city: selCity, officer: name, targetCity: ec, targetOfficerId: target, title: '이간 — ' + ec + ' ' + target }, function () {
+              var r = SG3Engine.perform(st, 'plot', { city: selCity, officer: name, targetCity: ec, targetOfficerId: target });
+              toast(r.msg); afterAction(r);
+            });
           }, 'plot', pInfo);
         });
       }, pInfo, { lockFog: true });
@@ -5001,8 +5681,11 @@
       var rInfo = schemeInfoHtml('rumor');
       listEnemyCities('유언비어를 퍼뜨릴 성', function (ec) {
         pickOfficer('계략을 꾸밀 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-          var r = SG3Engine.perform(st, 'rumor', { city: selCity, officer: name, targetCity: ec });
-          toast(r.msg); afterAction(r);
+          /* 92차 — 실행 전 조언 확인 */
+          advConfirm('rumor', { city: selCity, officer: name, targetCity: ec, title: '유언비어 — ' + ec }, function () {
+            var r = SG3Engine.perform(st, 'rumor', { city: selCity, officer: name, targetCity: ec });
+            toast(r.msg); afterAction(r);
+          });
         }, 'rumor', rInfo);
       }, rInfo);
       return;
@@ -5014,9 +5697,12 @@
       var scInfo = schemeInfoHtml('scout');
       listEnemyCities('밀정을 보낼 타국 성', function (ec) {
         pickOfficer('밀정을 보낼 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-          var r = SG3Engine.perform(st, 'scout', { city: base, officer: name, targetCity: ec });
-          toast(r.msg, r.ok ? null : 'warn');
-          afterAction(r);
+          /* 92차 — 실행 전 조언 확인 */
+          advConfirm('scout', { city: base, officer: name, targetCity: ec, title: '밀정 — ' + ec }, function () {
+            var r = SG3Engine.perform(st, 'scout', { city: base, officer: name, targetCity: ec });
+            toast(r.msg, r.ok ? null : 'warn');
+            afterAction(r);
+          });
         }, 'plot', scInfo, base, 'scout');
       }, scInfo);
       return;
@@ -5039,9 +5725,12 @@
           return o.faction === st.playerFaction && !o.acted && o.status === 'active' &&
             o.name !== st.factions[st.playerFaction].ruler;
         }, function (name) {
-          var r = SG3Engine.perform(st, 'ambush', { city: abBase, officer: name, targetCity: ec });
-          toast(r.msg, r.ok ? null : 'warn');
-          afterAction(r);
+          /* 92차 — 실행 전 조언 확인 */
+          advConfirm('ambush', { city: abBase, officer: name, targetCity: ec, title: '내응 — ' + ec }, function () {
+            var r = SG3Engine.perform(st, 'ambush', { city: abBase, officer: name, targetCity: ec });
+            toast(r.msg, r.ok ? null : 'warn');
+            afterAction(r);
+          });
         }, 'plot', abInfo, abBase, 'ambush');
       }, abInfo);
       return;
@@ -5060,11 +5749,11 @@
   var CDC = {
     troops: { act: 'recruit', tip: '병력 — 징병으로 늘리거나 [병력 배치]로 장수에게 맡긴다. 수비는 예비병력까지 모두 나선다.' },
     reserve: { act: 'assign', tip: '예비병력 — 병력 배치에서 장수에게 나눠 맡긴다. 출진은 장수가 맡은 병력만 이끌고 나간다.' },
-    train: { act: 'train', tip: '훈련 — 여러 장수를 한 번에 조련할 수 있고 금·군량이 들지 않는다(명령 1).' },
+    train: { act: 'train', tip: '훈련 — 성의 훈련 수치는 배정 병력과 예비병력 훈련도를 병력 수로 가중평균한 값이다(병력이 없으면 —). 여러 장수를 한 번에 조련할 수 있고 금·군량이 들지 않는다(명령 1). 병력이 없는 장수는 예비병력 훈련도만 올리고, 예비병력도 없으면 훈련할 병력이 있어야 한다.' },
     order: { act: 'patrol', tip: '민충 — 순찰로 백성에게 쌀을 풀어 달랜다. 30 이하면 민란이 일어난다.' },
-    pop: { tip: '인구 — 세금(1월 금·9월 쌀)·징병·순찰의 바탕이다. 성의 최대 병력도 인구에 비례한다.' },
+    pop: { tip: '인구 — 세금(1월 금·7월 쌀)·징병·순찰의 바탕이다. 성의 최대 병력도 인구에 비례한다.' },
     officers: { act: 'officers', tip: '장수 목록 — 표로 정렬해 보고, 이름을 누르면 열전과 보물을 살펴본다.' },
-    land: { act: 'devLand', tip: '토지 — 개간으로 올린다. 9월 쌀 수확이 토지에 비례해 늘어난다.' },
+    land: { act: 'devLand', tip: '토지 — 개간으로 올린다. 7월 쌀 수확이 토지에 비례해 늘어난다.' },
     comm: { act: 'devComm', tip: '상업 — 상업으로 올린다. 1월 금 수확과 매달 소액 수입이 상업에 비례한다.' },
     flood: { act: 'devFlood', tip: '치수 — 치수로 올린다. 홍수·가뭄·병충해를 막아 준다(강변 성은 특히 중요).' },
     def: { act: 'fortify', tip: '방어 — 보수로 성벽을 쌓아 올린다(최대 ' + SG3Engine.DEF_MAX + '). 높을수록 성문이 단단하고 수비가 유리하다.' },
@@ -5153,13 +5842,15 @@
           '</div>';
       }
     }
-    function cell(k, v, key) {
-      return '<div class="cdcell tap" data-cdc="' + key + '" title="누르면 관련 명령 / 안내"><span class="k">' + k +
+    function cell(k, v, key, tip) {
+      return '<div class="cdcell tap" data-cdc="' + key + '" title="' + esc(tip || '누르면 관련 명령 / 안내') + '"><span class="k">' + k +
         '</span><span class="v">' + v + '</span></div>';
     }
+    var trCellTip = fog.hidden ? '배정 병력+예비병력 가중평균' :
+      ('병력 가중평균(배정 병력+예비병력) · 예비 ' + fmt(reserve) + '명 · 예비 훈련도 ' + trDisp(c.train));
     h += '<div class="cdgrid">' +
       cell('병력', fv(fmt(c.troops)), 'troops') + cell('예비병', isOwn ? fmt(reserve) : '—', 'reserve') +
-      cell('훈련', fv(trDisp(c.train)), 'train') + cell('민충', fv(c.order), 'order') +
+      cell('훈련', fv(cityTrainTxt(selCity)), 'train', trCellTip) + cell('민충', fv(c.order), 'order') +
       cell('인구', fv(fmtPop(SG3Engine.cityPop(c))), 'pop') + cell('장수', fog.hidden ? '???' : SG3Engine.officersOf(st, selCity).length + '명', 'officers') +
       cell('토지', fv(c.land), 'land') + cell('상업', fv(c.comm), 'comm') +
       cell('치수', fv(c.flood), 'flood') + cell('방어', fv(c.def), 'def') +
@@ -5359,13 +6050,17 @@
         if (m === 'treasure' && !hireTre) { toast('증정할 보물이 없다. 수색·순찰로 찾거나 포로에게서 노획하자.', 'warn'); return; }
         if (m === 'gold' && !canGold) { toast('금이 모자란다. (필요 ' + SG3Engine.COSTS.GOLD_HIRE_GOLD + '금)', 'warn'); return; }
         closeModal();
-        var r = SG3Engine.perform(st, 'hire', {
-          city: selCity, officer: envoy, target: target,
-          method: m, treasure: m === 'treasure' ? hireTre : null
+        var mTre = m === 'treasure' ? hireTre : null;
+        /* 92차 — 실행 전 조언 확인 */
+        advConfirm('hire', { city: selCity, officer: envoy, target: target, method: m, treasure: mTre, title: '등용 — ' + target }, function () {
+          var r = SG3Engine.perform(st, 'hire', {
+            city: selCity, officer: envoy, target: target,
+            method: m, treasure: mTre
+          });
+          toast(r.msg, r.ok ? null : 'warn');
+          if (r.ok) { hireTre = null; lastRes = null; }
+          afterAction(r);
         });
-        toast(r.msg, r.ok ? null : 'warn');
-        if (r.ok) { hireTre = null; lastRes = null; }
-        afterAction(r);
       };
     });
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-hd]'), function (b) {
@@ -5440,10 +6135,13 @@
       gb.onclick = function () {
         /* 71차 — 사자 선택 없이 곧바로 실행 → 중앙 결과 팝업 + 효과음 */
         if (!rwReady) { toast(rwWhy, 'warn'); return; }
-        var r = SG3Engine.perform(st, 'reward', { city: selCity, target: target });
-        toast(r.msg, r.ok ? null : 'warn');
-        if (r.ok) closeModal();
-        afterAction(r);
+        /* 92차 — 실행 전 조언 확인 (취소하면 포상 창으로 돌아간다) */
+        advConfirm('reward', { city: selCity, target: target, title: '포상 — ' + target, onCancel: function () { showReward(target); } }, function () {
+          closeModal();
+          var r = SG3Engine.perform(st, 'reward', { city: selCity, target: target });
+          toast(r.msg, r.ok ? null : 'warn');
+          afterAction(r);
+        });
       };
     }
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-give]'), function (b) {
@@ -5718,13 +6416,17 @@
       b.onclick = function () {
         var fb = b.getAttribute('data-fb');
         closeModal();
-        var r = SG3Engine.perform(st, 'instigate', { city: selCity, officer: offName, factionA: fa, factionB: fb });
-        toast(r.msg, r.ok ? null : 'warn');
-        afterAction(r);
-        if (r.ok) {
-          var good = r.msg.indexOf('이간전 성공') === 0;
-          flashEvent('🔥 구호탄랑 · 이간전', 'plot', good ? '間' : '散', r.msg);
-        }
+        var fBname = st.factions[fb] ? st.factions[fb].name : '상대';
+        /* 92차 — 실행 전 조언 확인 */
+        advConfirm('instigate', { city: selCity, officer: offName, factionA: fa, factionB: fb, title: '이간전 — ' + fA.name + ' ⇄ ' + fBname }, function () {
+          var r = SG3Engine.perform(st, 'instigate', { city: selCity, officer: offName, factionA: fa, factionB: fb });
+          toast(r.msg, r.ok ? null : 'warn');
+          afterAction(r);
+          if (r.ok) {
+            var good = r.msg.indexOf('이간전 성공') === 0;
+            flashEvent('🔥 구호탄랑 · 이간전', 'plot', good ? '間' : '散', r.msg);
+          }
+        });
       };
     });
   }
@@ -5749,9 +6451,13 @@
         var g = inputVal('tr-gold', 0);
         var f = inputVal('tr-food', 0);
         var tr = inputVal('tr-troops', 0);
-        var r = SG3Engine.perform(st, 'transport', { city: selCity, to: dest, gold: g, food: f, troops: tr });
-        if (r.ok) lastMarch = { from: selCity, to: dest, kind: 'transport' };
-        toast(r.msg); afterAction(r);
+        /* 92차 — 실행 전 조언 확인 */
+        advConfirm('transport', { city: selCity, to: dest, gold: g, food: f, troops: tr, title: '수송 — ' + selCity + ' → ' + dest }, function () {
+          closeModal();
+          var r = SG3Engine.perform(st, 'transport', { city: selCity, to: dest, gold: g, food: f, troops: tr });
+          if (r.ok) lastMarch = { from: selCity, to: dest, kind: 'transport' };
+          toast(r.msg); afterAction(r);
+        });
       }
     }]);
   }
@@ -5876,10 +6582,14 @@
             var g = gi ? Math.max(0, inputVal('mv-gold', amt.gold)) : amt.gold;
             var f = fi ? Math.max(0, inputVal('mv-food', amt.food)) : amt.food;
             var from = selCity;
-            var r = SG3Engine.perform(st, 'move', { city: from, officers: sel.slice(), to: dest, gold: g, food: f });
-            toast(r.msg || '', r.ok ? null : 'warn');
-            if (r.ok) lastMarch = { from: from, to: dest, kind: 'move' };
-            afterAction(r);
+            /* 92차 — 실행 전 조언 확인 (취소하면 장수 고르기로 돌아간다) */
+            advConfirm('move', { city: from, to: dest, officers: sel.slice(), gold: g, food: f, title: '이동 — ' + sel[0] + (sel.length > 1 ? ' 외 ' + (sel.length - 1) + '명' : '') + ' → ' + dest, onCancel: stepOfficers }, function () {
+              closeModal();
+              var r = SG3Engine.perform(st, 'move', { city: from, officers: sel.slice(), to: dest, gold: g, food: f });
+              toast(r.msg || '', r.ok ? null : 'warn');
+              if (r.ok) lastMarch = { from: from, to: dest, kind: 'move' };
+              afterAction(r);
+            });
           }
         }
       ]);
@@ -5906,7 +6616,7 @@
     var fr = SG3Engine.factionRateOf(st);
     var cr = c.taxRate;
     var er = SG3Engine.taxRateOf(st, selCity);
-    var h = '<div class="sub" style="margin-bottom:8px;line-height:1.6">세율이 높으면 <b>1월 금 · 9월 쌀</b> 수입이 비례해 늘지만 매달 <b>민충</b>이 떨어진다. 민충 30 이하가 되면 민란이 일어난다.</div>';
+    var h = '<div class="sub" style="margin-bottom:8px;line-height:1.6">세율이 높으면 <b>1월 금 · 7월 쌀</b> 수입이 비례해 늘지만 매달 <b>민충</b>이 떨어진다. 민충 30 이하가 되면 민란이 일어난다.</div>';
     h += '<div class="secline2">나라 세율 — 모든 성</div><div class="taxbtns">';
     SG3Engine.TAX_STEPS.forEach(function (r) {
       h += '<button class="taxbtn' + (fr === r ? ' on' : '') + '" data-fr="' + r + '">' + SG3Engine.taxLabel(r) + '<i>' + r + '%</i></button>';
@@ -5920,7 +6630,7 @@
     h += '</div>';
     var pv0 = SG3Engine.taxPreview(st, selCity);
     h += '<div class="taxprev"><div class="hd">' + esc(selCity) + ' 수입 예상 — 인구 ' + fmtPop(pv0.pop) + ' (계수 ×' + pv0.popFactor + ')</div>' +
-      '<div class="pr hdrow"><span>세율</span><span>1월 금</span><span>9월 쌀</span><span>민충/달</span></div>';
+      '<div class="pr hdrow"><span>세율</span><span>1월 금</span><span>7월 쌀</span><span>민충/달</span></div>';
     SG3Engine.TAX_STEPS.forEach(function (r) {
       var pv = SG3Engine.taxPreview(st, selCity, r);
       h += '<div class="pr' + (er === r ? ' on' : '') + '"><span>' + r + '%</span><span>' + fmt(pv.gold) + '</span><span>' + fmt(pv.food) + '</span><span>' + (pv.order > 0 ? '+' : '') + pv.order + '</span></div>';
@@ -5929,13 +6639,17 @@
     h += '<div class="sub" style="font-size:10.5px;color:#8d8676;margin-top:6px">세율 변경은 행동을 쓰지 않는다. 성 개별 세율은 나라 세율보다 우선한다.</div>';
     openModal('세율 — ' + selCity, h, [{ label: '닫기' }]);
     var applyTax = function (params) {
-      var r = SG3Engine.perform(st, 'tax', params);
-      toast(r.msg);
-      if (!r.ok) return;
-      lastRes = null;
-      renderAll();
-      saveGame(true);
-      showTax();
+      /* 92차 — 실행 전 조언 확인 */
+      var trRate = params.inherit ? SG3Engine.taxRateOf(st, selCity) : params.rate;
+      advConfirm('tax', { city: selCity, scope: params.scope, rate: trRate, title: '세율 — ' + (params.scope === 'faction' ? '나라 전체 ' + trRate + '%' : selCity + ' ' + (params.inherit ? '(나라 따름 ' + trRate + '%)' : trRate + '%')), onCancel: showTax }, function () {
+        var r = SG3Engine.perform(st, 'tax', params);
+        toast(r.msg);
+        if (!r.ok) return;
+        lastRes = null;
+        renderAll();
+        saveGame(true);
+        showTax();
+      });
     };
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-fr]'), function (b) {
       b.onclick = function () { applyTax({ city: selCity, scope: 'faction', rate: parseInt(b.getAttribute('data-fr'), 10) }); };
@@ -6017,7 +6731,7 @@
         '<div class="nm">' + n + ' ' + (own ? '<span class="tag hot">' + own.name + '</span>' : '<span class="tag">무소속</span>') +
         (fg.hidden ? ' <span class="tag fogtag">???</span>' : (fg.months > 0 ? ' <span class="tag reltag ally">🔍 ' + fg.months + '개월</span>' : '')) +
         (SG3Engine.ambushOf(st, n) ? ' <span class="tag hot">🕸 내응 ' + esc(st.ambushes[n].officer) + ' — 성문이 열린다</span>' : '') + '</div>' +
-        '<div class="sub">병력 ' + q(fmt(t.troops)) + ' · 훈련 ' + q(trDisp(t.train)) + ' · 성문 ' + q(t.def) + ' · 민충 ' + q(t.order) + '</div></div>' +
+        '<div class="sub">병력 ' + q(fmt(t.troops)) + ' · 훈련 ' + q(cityTrainTxt(n)) + ' · 성문 ' + q(t.def) + ' · 민충 ' + q(t.order) + '</div></div>' +
         '<div class="statsline"><span>' + (own && SG3Engine.isAlly(st, st.playerFaction, t.owner) ? '동맹' : '출진') + '</span></div></button>';
     });
     if (dests.some(function (n) { return fogOf(n).hidden; })) {
@@ -6136,8 +6850,11 @@
             var g = gi ? Math.max(0, inputVal('sup-gold', sup ? sup.gold : 0)) : (sup ? sup.gold : 0);
             var f = fi ? Math.max(0, inputVal('sup-food', sup ? sup.food : 0)) : (sup ? sup.food : 0);
             var pick = reinfPick.pick;
-            closeModal();
-            autoSortieBattle(selCity, to, names, { gold: g, food: f }, pick);
+            /* 92차 — 출진 전 조언 확인 (취소하면 부대 편성 창으로 돌아간다) */
+            advConfirm('sortie', { city: selCity, to: to, officers: names, gold: g, food: f, auto: true, title: '출진 — ' + to + ' 공략', onCancel: draw }, function () {
+              closeModal();
+              autoSortieBattle(selCity, to, names, { gold: g, food: f }, pick);
+            });
           }
         });
       }
@@ -6151,7 +6868,11 @@
           var gi = $('sup-gold'), fi = $('sup-food');
           var g = gi ? Math.max(0, inputVal('sup-gold', sup ? sup.gold : 0)) : (sup ? sup.gold : 0);
           var f = fi ? Math.max(0, inputVal('sup-food', sup ? sup.food : 0)) : (sup ? sup.food : 0);
-          startBattle(selCity, to, names, 'atk', st.playerFaction, false, { gold: g, food: f }, reinfPick.pick);
+          /* 92차 — 출진 전 조언 확인 (취소하면 부대 편성 창으로 돌아간다) */
+          advConfirm('sortie', { city: selCity, to: to, officers: names, gold: g, food: f, title: '출진 — ' + to + ' 공략', onCancel: draw }, function () {
+            closeModal();
+            startBattle(selCity, to, names, 'atk', st.playerFaction, false, { gold: g, food: f }, reinfPick.pick);
+          });
         }
       });
       footBtns.push({ label: '다음 ▶', cls: 'only-narrow step1only', close: false, onClick: function () { step = 2; draw(); } });
@@ -6243,12 +6964,15 @@
     });
     openModal('병력 배치 — ' + selCity, h, [{ label: '닫기' }]);
     function apply(params) {
-      var r = SG3Engine.perform(st, 'assign', params);
-      if (r.ok) {
-        renderTop(); renderMap(); renderPanel(); saveGame(true);
-        toast(r.msg);
-      } else toast(r.msg, 'warn');
-      showAssign();
+      /* 92차 — 실행 전 조언 확인 */
+      advConfirm('assign', { city: selCity, mode: params.mode, target: params.target, value: params.value, title: '병력 배치 — ' + selCity, onCancel: showAssign }, function () {
+        var r = SG3Engine.perform(st, 'assign', params);
+        if (r.ok) {
+          renderTop(); renderMap(); renderPanel(); saveGame(true);
+          toast(r.msg);
+        } else toast(r.msg, 'warn');
+        showAssign();
+      });
     }
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-edit]'), function (b) {
       b.onclick = function () { showAssignOfficer(b.getAttribute('data-edit')); };
@@ -6399,9 +7123,13 @@
       openModal('병과 편제 — ' + name, h, [{ label: '취소' }]);
       Array.prototype.forEach.call($('m-body').querySelectorAll('[data-w]'), function (b) {
         b.onclick = function () {
+          var eqW = b.getAttribute('data-w');
           closeModal();
-          var r = SG3Engine.perform(st, 'equip', { city: selCity, target: name, weapon: b.getAttribute('data-w') });
-          toast(r.msg); afterAction(r);
+          /* 92차 — 실행 전 조언 확인 */
+          advConfirm('equip', { city: selCity, target: name, weapon: eqW, title: '병과 편제 — ' + name + ' ' + eqW }, function () {
+            var r = SG3Engine.perform(st, 'equip', { city: selCity, target: name, weapon: eqW });
+            toast(r.msg); afterAction(r);
+          });
         };
       });
     }, 'equip');
@@ -6440,8 +7168,12 @@
     openModal(conf.t, h, [{ label: '취소' }, {
       label: conf.t.slice(-2), cls: 'primary', onClick: function () {
         var qty = inputVal('mq', 0);
-        var r = SG3Engine.perform(st, kind, { city: selCity, qty: qty });
-        toast(r.msg); afterAction(r);
+        /* 92차 — 실행 전 조언 확인 */
+        advConfirm(kind, { city: selCity, qty: qty, title: conf.t + ' — ' + selCity }, function () {
+          closeModal();
+          var r = SG3Engine.perform(st, kind, { city: selCity, qty: qty });
+          toast(r.msg); afterAction(r);
+        });
       }
     }]);
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-tq]'), function (b) {
@@ -6515,22 +7247,30 @@
         var ally = SG3Engine.isAlly(st, st.playerFaction, fid);
         closeModal();
         if (ally) {
-          var r2 = SG3Engine.perform(st, 'break', { city: selCity, officer: null, faction: fid });
-          toast(r2.msg); afterAction(r2);
+          /* 92차 — 실행 전 조언 확인 */
+          advConfirm('break', { city: selCity, faction: fid, title: '동맹 파기 — ' + (st.factions[fid] ? st.factions[fid].name : '') }, function () {
+            var r2 = SG3Engine.perform(st, 'break', { city: selCity, officer: null, faction: fid });
+            toast(r2.msg); afterAction(r2);
+          });
           return;
         }
         pickOfficer('사신으로 보낼 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-          var r = SG3Engine.perform(st, 'ally', { city: selCity, officer: name, faction: fid });
-          toast(r.msg); afterAction(r);
+          advConfirm('ally', { city: selCity, officer: name, faction: fid, title: '동맹 — ' + (st.factions[fid] ? st.factions[fid].name : '') }, function () {
+            var r = SG3Engine.perform(st, 'ally', { city: selCity, officer: name, faction: fid });
+            toast(r.msg); afterAction(r);
+          });
         }, 'ally', null, null, 'ally');
       };
     });
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-decl]'), function (b) {
       b.onclick = function () {
+        var dfid = b.getAttribute('data-decl');
         closeModal();
-        var r = SG3Engine.perform(st, 'declare', { city: selCity, officer: null, faction: b.getAttribute('data-decl') });
-        toast(r.msg);
-        sfx('fail');
+        advConfirm('declare', { city: selCity, faction: dfid, title: '선전포고 — ' + (st.factions[dfid] ? st.factions[dfid].name : '') }, function () {
+          var r = SG3Engine.perform(st, 'declare', { city: selCity, officer: null, faction: dfid });
+          toast(r.msg);
+          sfx('fail');
+        });
       };
     });
     Array.prototype.forEach.call($('m-body').querySelectorAll('[data-gift]'), function (b) {
@@ -6740,8 +7480,11 @@
         if (k === 'joint') { diplomaJoint(fid, k); return; }
         if (k === 'ally') {
           pickOfficer('사신으로 보낼 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-            var r = SG3Engine.perform(st, 'ally', { city: selCity, officer: name, faction: fid });
-            dipAfter(r, k);
+            /* 92차 — 실행 전 조언 확인 */
+            advConfirm('ally', { city: selCity, officer: name, faction: fid, title: '동맹 — ' + row.f.name }, function () {
+              var r = SG3Engine.perform(st, 'ally', { city: selCity, officer: name, faction: fid });
+              dipAfter(r, k);
+            });
           }, 'ally', esc(row.f.name) + '에 사신을 보낸다 — 호감도 ' + row.v + ' · 사신의 <b>매력</b>이 높을수록 잘 맺어진다.', null, 'dip_ally');
           return;
         }
@@ -6749,8 +7492,11 @@
         if (k === 'truce' || k === 'surrender') {
           var surrBlock = (k === 'surrender' && row.surr && !row.surr.ok) ? row.surr.msg : '';
           pickOfficer('사신으로 보낼 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-            var r = SG3Engine.perform(st, k, { city: selCity, officer: name, faction: fid });
-            dipAfter(r, k);
+            /* 92차 — 실행 전 조언 확인 */
+            advConfirm(k, { city: selCity, officer: name, faction: fid, title: (k === 'truce' ? '정전' : '항복 권고') + ' — ' + row.f.name }, function () {
+              var r = SG3Engine.perform(st, k, { city: selCity, officer: name, faction: fid });
+              dipAfter(r, k);
+            });
           }, k === 'truce' ? 'ally' : 'comm',
             k === 'truce'
               ? esc(row.f.name) + '에 정전을 청한다 — 호감도 ' + row.v + ' · 사신의 <b>매력</b>과 설전이 성패를 가른다. (금 ' + SG3Engine.COSTS.GOLD_TRUCE + ')'
@@ -6758,8 +7504,10 @@
             null, 'dip_' + k);
           return;
         }
-        var r = SG3Engine.perform(st, k, { city: selCity, officer: null, faction: fid });
-        dipAfter(r, k);
+        advConfirm(k, { city: selCity, faction: fid, title: (k === 'break' ? '동맹 파기' : '선전포고') + ' — ' + row.f.name }, function () {
+          var r = SG3Engine.perform(st, k, { city: selCity, officer: null, faction: fid });
+          dipAfter(r, k);
+        });
       };
     });
   }
@@ -6800,13 +7548,16 @@
         var t = table[parseInt(b.getAttribute('data-op'), 10)];
         closeModal();
         pickOfficer('사신으로 보낼 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-          var r = SG3Engine.perform(st, what, {
-            city: selCity, officer: name, faction: fid, kind: t.kind, amount: t.amount
+          /* 92차 — 실행 전 조언 확인 */
+          advConfirm(what, { city: selCity, officer: name, faction: fid, kind: t.kind, amount: t.amount, label: t.label, title: (what === 'gift' ? '선물' : '원조 요청') + ' — ' + f.name + ' ' + t.label }, function () {
+            var r = SG3Engine.perform(st, what, {
+              city: selCity, officer: name, faction: fid, kind: t.kind, amount: t.amount
+            });
+            toast(r.msg, r.ok ? null : 'warn');
+            afterAction(r);
+            if (!r.ok) { sfx('fail'); return; }
+            if (backK) dipTargetPick(backK); else showDiplomacy();
           });
-          toast(r.msg, r.ok ? null : 'warn');
-          afterAction(r);
-          if (!r.ok) { sfx('fail'); return; }
-          if (backK) dipTargetPick(backK); else showDiplomacy();
         }, what === 'gift' ? 'ally' : 'comm', null, null, what === 'gift' ? 'gift' : 'aid');
       };
     });
@@ -6856,11 +7607,14 @@
         var target = b.getAttribute('data-jc');
         closeModal();
         pickOfficer('사신으로 보낼 장수', function (o) { return o.faction === st.playerFaction && !o.acted; }, function (name) {
-          var r = SG3Engine.perform(st, 'joint', { city: selCity, officer: name, faction: fid, targetCity: target });
-          toast(r.msg, r.ok ? null : 'warn');
-          afterAction(r);
-          if (!r.ok) { sfx('fail'); return; }
-          if (backK) dipTargetPick(backK); else showDiplomacy();
+          /* 92차 — 실행 전 조언 확인 */
+          advConfirm('joint', { city: selCity, officer: name, faction: fid, targetCity: target, title: '공동 공격 — ' + f.name + ' ⇢ ' + target }, function () {
+            var r = SG3Engine.perform(st, 'joint', { city: selCity, officer: name, faction: fid, targetCity: target });
+            toast(r.msg, r.ok ? null : 'warn');
+            afterAction(r);
+            if (!r.ok) { sfx('fail'); return; }
+            if (backK) dipTargetPick(backK); else showDiplomacy();
+          });
         }, 'ally', null, null, 'joint');
       };
     });
@@ -9008,7 +9762,7 @@
     var h = artBar('revolt') +
       '<div style="text-align:center;margin:4px 0 8px"><div style="font-family:var(--f-title);font-size:21px;color:#ffb9a0">民亂 — ' + esc(name) + '</div>' +
       '<div class="sub">세금과 재해에 지친 백성이 관청을 에워쌌다.</div></div>';
-    h += '<div class="stats">' + stat('민충', c.order) + stat('세율', rate + '%') + stat('병력', fmt(c.troops)) + stat('훈련', trDisp(c.train)) + '</div>';
+    h += '<div class="stats">' + stat('민충', c.order) + stat('세율', rate + '%') + stat('병력', fmt(c.troops)) + stat('훈련', cityTrainTxt(name), '병력 가중평균(배정 병력+예비병력) · 예비 훈련도 ' + trDisp(c.train)) + '</div>';
     h += '<div class="stats">' + stat('금', fmt(c.gold)) + stat('병량', fmt(c.food)) + stat('토지', c.land) + stat('상업', c.comm) + '</div>';
     if (fac.length) h += '<div class="sub" style="margin:2px 0 8px;color:#d8a06a">원인: ' + esc(fac.join(' · ')) + '</div>';
     h += '<button class="revopt" data-rv="force"><div class="nm">⚔ 무력 진압</div>' +
@@ -9685,6 +10439,8 @@
     /* 84차 — 설정: 장수 수명(자연사) 켜기/끄기 + 군사의 조언 다시 보기 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="lifespan"><div class="grow"><div class="nm">장수 수명(자연사) — ' + (st && st.lifespan === false ? '꺼짐' : '켜짐') + '</div><div class="sub">장수도 나이를 먹어 60~80세 전후로 병사한다 (군주는 후계자가 승계 · 설정에서 끌 수 있다)</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="advguide"><div class="grow"><div class="nm">🧭 군사의 조언 다시 보기</div><div class="sub">첫 플레이 안내를 처음부터 다시 보여 준다</div></div></button>';
+    /* 92차 — 설정: 명령 실행 전 군사·참모 조언 확인 (주요 / 전체 / 끔) */
+    h += '<button class="row" style="width:100%;text-align:left" data-m="advconfirm" id="menu-advconfirm"><div class="grow"><div class="nm">🧭 조언 확인 — ' + ADVC_LABEL[advConfMode()] + '</div><div class="sub">' + ADVC_DESC[advConfMode()] + ' (누르면 주요 → 전체 → 끔)</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="help"><div class="grow"><div class="nm">도움말 · 규칙</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="new"><div class="grow"><div class="nm" style="color:#e0a090">처음부터 (새 게임)</div></div></button>';
     openModal('메뉴', h, [{ label: '닫기' }]);
@@ -9706,6 +10462,7 @@
           showMenu(); return;
         }
         if (m === 'advguide') { advisorGuideReset(); toast('군사의 조언을 처음부터 다시 보여 준다.'); return; }
+        if (m === 'advconfirm') { var advNm = advConfCycle(); toast('조언 확인 — ' + ADVC_LABEL[advNm] + ': ' + ADVC_DESC[advNm]); showMenu(); return; }
         if (m === 'help') showHelp();
         if (m === 'home' || m === 'exit') { askExit(); }
         if (m === 'new') {
@@ -9796,10 +10553,16 @@
     var ttl = SG3.FACTION_TITLES[rank];
     var ocity = (st.cities[selCity] && st.cities[selCity].owner === st.playerFaction) ? selCity : (((SG3Engine.citiesOf(st, fid)[0] || {}).name) || selCity);
     function applyOffice(params) {
-      var r = SG3Engine.perform(st, 'office', params);
-      toast(r.msg, r.ok ? null : 'warn');
-      if (r.ok) { renderAll(); saveGame(true); }
-      return r;
+      /* 92차 — 실행 전 조언 확인 (수여·해임 뒤 관직 화면을 다시 연다) */
+      var offName2 = '';
+      try { var od = SG3Engine.officeDef(params.office); offName2 = od ? od.n : ''; } catch (e) { offName2 = ''; }
+      advConfirm('office', { city: params.city, target: params.target, office: params.office, officeName: offName2, title: (params.remove ? '관직 해임 — ' : '관직 수여 — ') + params.target }, function () {
+        var r = SG3Engine.perform(st, 'office', params);
+        toast(r.msg, r.ok ? null : 'warn');
+        if (r.ok) { renderAll(); saveGame(true); }
+        if (preset && params.target) showOffice(params.target); else showOffice();
+      });
+      return null;
     }
     if (preset) {
       var po = SG3Engine.officerObj(st, preset);
@@ -9971,29 +10734,39 @@
     closeModal();
     debate = null;
     var baseCity = (st.cities[selCity] && st.cities[selCity].owner === st.playerFaction) ? selCity : (((SG3Engine.citiesOf(st, st.playerFaction)[0] || {}).name) || selCity);
+    var dFname = o.fid && st.factions[o.fid] ? st.factions[o.fid].name : '상대';
+    /* 92차 — 설전 성과를 안고, 실제 실행 전에 군사·참모 조언 확인 */
     if (o.kind === 'hire') {
-      var r = SG3Engine.perform(st, 'hire', { city: baseCity, officer: o.envoy, target: o.target, method: 'persuade', debate: dparam });
-      toast(r.msg, r.ok ? null : 'warn');
-      afterAction(r);
-      if (r.ok) renderPanel();
+      advConfirm('hire', { city: baseCity, officer: o.envoy, target: o.target, method: 'persuade', debate: dparam, title: '등용 — ' + o.target + ' (설전)' }, function () {
+        var r = SG3Engine.perform(st, 'hire', { city: baseCity, officer: o.envoy, target: o.target, method: 'persuade', debate: dparam });
+        toast(r.msg, r.ok ? null : 'warn');
+        afterAction(r);
+        if (r.ok) renderPanel();
+      });
     } else if (o.kind === 'ally') {
-      var r2 = SG3Engine.perform(st, 'ally', { city: baseCity, officer: o.envoy, faction: o.fid, debate: dparam });
-      toast(r2.msg, r2.ok ? null : 'warn');
-      afterAction(r2);
-      if (r2.ok) dipTargetPick('ally');
+      advConfirm('ally', { city: baseCity, officer: o.envoy, faction: o.fid, debate: dparam, title: '동맹 — ' + dFname + ' (설전)' }, function () {
+        var r2 = SG3Engine.perform(st, 'ally', { city: baseCity, officer: o.envoy, faction: o.fid, debate: dparam });
+        toast(r2.msg, r2.ok ? null : 'warn');
+        afterAction(r2);
+        if (r2.ok) dipTargetPick('ally');
+      });
     } else if (o.kind === 'truce' || o.kind === 'surrender') {
       /* 84차 — 정전·항복 권고 설전 결과로 청하기 */
-      var r4 = SG3Engine.perform(st, o.kind, { city: baseCity, officer: o.envoy, faction: o.fid, debate: dparam });
-      toast(r4.msg, r4.ok ? null : 'warn');
-      afterAction(r4);
-      if (r4.ok) { if (o.backK) dipTargetPick(o.backK); else dipTargetPick(o.kind); }
+      advConfirm(o.kind, { city: baseCity, officer: o.envoy, faction: o.fid, debate: dparam, title: (o.kind === 'truce' ? '정전' : '항복 권고') + ' — ' + dFname + ' (설전)' }, function () {
+        var r4 = SG3Engine.perform(st, o.kind, { city: baseCity, officer: o.envoy, faction: o.fid, debate: dparam });
+        toast(r4.msg, r4.ok ? null : 'warn');
+        afterAction(r4);
+        if (r4.ok) { if (o.backK) dipTargetPick(o.backK); else dipTargetPick(o.kind); }
+      });
     } else if (o.kind === 'gift') {
       var g = o.gift;
-      var r3 = SG3Engine.perform(st, 'gift', { city: baseCity, officer: o.envoy, faction: o.fid, kind: g.kind, amount: g.amount, debate: dparam });
-      toast(r3.msg, r3.ok ? null : 'warn');
-      afterAction(r3);
-      if (r3.ok) { if (o.backK) dipTargetPick(o.backK); else showDiplomacy(); }
-      else sfx('fail');
+      advConfirm('gift', { city: baseCity, officer: o.envoy, faction: o.fid, kind: g.kind, amount: g.amount, label: g.label, debate: dparam, title: '선물 — ' + dFname + ' ' + g.label + ' (설전)' }, function () {
+        var r3 = SG3Engine.perform(st, 'gift', { city: baseCity, officer: o.envoy, faction: o.fid, kind: g.kind, amount: g.amount, debate: dparam });
+        toast(r3.msg, r3.ok ? null : 'warn');
+        afterAction(r3);
+        if (r3.ok) { if (o.backK) dipTargetPick(o.backK); else showDiplomacy(); }
+        else sfx('fail');
+      });
     }
   }
 
@@ -10069,6 +10842,35 @@
       { label: more ? '다음 ▸' : '계속', cls: 'primary', close: false, onClick: function () { closeModal(); nextPendingRebellion(); } }
     ], true, function () { nextPendingRebellion(); });
   }
+  /* 92차 — 1월 금 수확 · 7월 쌀 수확 안내 창 (수확분 자체의 금액·성별 내역) */
+  function harvestNoticeHtml(n) {
+    var isGold = n.kind === 'gold';
+    var unit = isGold ? '금' : '석';
+    var statLbl = isGold ? '상업' : '토지';
+    var h = '<div class="hvn" data-harvest="' + n.kind + '">' +
+      '<div class="hvn-hd">' + (isGold ? '💰 1월 금 수확' : '🌾 7월 쌀 수확') + '<span class="hvdate">' + n.year + '년 ' + n.month + '월</span></div>' +
+      '<div class="hvn-total' + (isGold ? '' : ' food') + '" data-hvtotal="' + n.total + '">+' + fmt(n.total) + '<i>' + unit + '</i></div>' +
+      '<div class="hvn-sub">성 ' + n.byCity.length + '곳 · 평균 세율 ' + n.avgRate + '%</div>' +
+      '<div class="hvn-rows">';
+    n.byCity.forEach(function (r) {
+      h += '<div class="hvn-row" data-hvcity="' + esc(r.city) + '"><span class="nm">' + esc(r.city) + '</span>' +
+        '<span class="meta">' + statLbl + ' ' + fmt(r.stat) + ' · 민충 ' + r.order + ' · 세율 ' + r.rate + '%</span>' +
+        '<span class="amt">+' + fmt(r.amount) + ' ' + unit + '</span></div>';
+    });
+    h += '</div><div class="hvn-note">이번 달 수확분만의 금액입니다 — 매달 기본 세수·군량 소비와 별도로 들어왔습니다.</div></div>';
+    return h;
+  }
+  function showHarvestNotice(after) {
+    if (!st || !st.harvestNotice) return false;
+    var n = st.harvestNotice;
+    st.harvestNotice = null;
+    var isGold = n.kind === 'gold';
+    var done = function () { try { saveGame(true); } catch (eDo) { /* 무시 */ } if (after) after(); };
+    openModal(isGold ? ('💰 ' + n.month + '월 금 수확 완료') : ('🌾 ' + n.month + '월 쌀 수확 완료'), harvestNoticeHtml(n), [
+      { label: '확인', cls: 'primary', close: false, onClick: function () { closeModal(); done(); } }
+    ], true, done);
+    return true;
+  }
   function afterTurnChain() {
     if (showPendingDeaths(function () {
       if (showPendingRebellions(function () { afterTurnChainC(); })) return;
@@ -10081,20 +10883,25 @@
     afterTurnChainC();
   }
   function afterTurnChainC() {
-    if (showPending68(function () {
+    var tail = function () {
       if (showPendingEvents(afterTurnTail)) return;
       afterTurnTail();
+    };
+    if (showPending68(function () {
+      if (showHarvestNotice(tail)) return;       /* 92차 — 수확 안내 창 (1월 금 · 7월 쌀) */
+      tail();
     })) return;
-    if (showPendingEvents(afterTurnTail)) return;
-    afterTurnTail();
+    if (showHarvestNotice(tail)) return;
+    tail();
   }
   function afterLoadChain() {
+    var tail = function () { showPendingEvents(); showHarvestNotice(); };
     if (showPendingDeaths(function () {
-      if (showPendingRebellions(function () { showPendingEvents(); })) return;
-      showPendingEvents();
+      if (showPendingRebellions(tail)) return;
+      tail();
     })) return;
-    if (showPendingRebellions(function () { showPendingEvents(); })) return;
-    showPendingEvents();
+    if (showPendingRebellions(tail)) return;
+    tail();
   }
   /* 84차 — 승격 · 헌제 옹립 알림 모달 (한 번에 하나씩 차례로) */
   var pend68Queue = [];
@@ -10152,18 +10959,18 @@
       '· 매달 명령을 써서 내정·인사·계략을 하고 <b>다음 달</b>로 넘긴다.<br>' +
       '· 명령은 <b>내정·군사·인사·이동·외교·모략·상인·정보</b> 8개로 나뉜다. 가로 화면과 세로 화면의 메뉴가 같다. 가로 화면에서는 상태창을 누르면 도시 정보가 크게 열린다.<br>' +
       '· 우리 세력의 <b>현역 장수는 한 명당 한 달에 한 번</b> 행동한다(정통 턴제 전략 방식 — 행정력 한도 없음). 상단 배지에는 <b>이번 달 남은 행동 가능 장수 / 전체 현역 장수</b>가 보이고(장수 5명 중 2명이 행동했으면 <b>3/5</b>), 다중 장수 명령에 N명을 투입하면 그만큼 줄어든다(점은 최대 12개까지 비율로 표시). 전원 행동하면 상단 배지·[다음 성]·[다음 달로 ▶]이 붉게 바뀌어 <b>행동 가능 장수 없음</b>을 알리고, 성 정보에는 <b>행동 가능 N/M명</b>이 보인다. 무료 명령(수송·편제·병력 배치·세율·관직·상인 거래 등)은 그대로 쓸 수 있고, [다음 달로 ▶]으로 달을 넘기면 된다.<br>' +
-      '· <b>1월에 금</b>(세금·상업), <b>9월에 쌀</b>(군량·농지)이 들어오고 매달 소액의 금이 들어온다. 병량이 바닥나면 병사가 탈영한다.<br>' +
+      '· <b>1월에 금</b>(세금·상업), <b>7월에 쌀</b>(군량·농지)이 들어오고 매달 소액의 금이 들어온다(수확 창으로 수확량을 보여 준다). 병력 1,000명당 한 달에 군량 <b>' + SG3Engine.C.FOOD_PER_MONTH + '석</b>을 먹고, 병량이 바닥나면 병사가 탈영한다.<br>' +
       '· 성을 모두 잃으면 멸망, 천하의 모든 성을 차지하면 통일이다.<br><br>' +
       '<b style="color:#f0d48a">세율</b><br>' +
       '· 성 바의 <b>세율</b> 칩이나 내정 탭의 <b>세율</b>로 연다. 나라 전체(기본 50%)와 이 성만 따로 정할 수 있다.<br>' +
-      '· 낮음 30% / 보통 50% / 높음 75% / 가혹 100% — 높을수록 1월 금·9월 쌀 수입이 비례해 늘고, 매달 민충이 떨어진다.<br>' +
+      '· 낮음 30% / 보통 50% / 높음 75% / 가혹 100% — 높을수록 1월 금·7월 쌀 수입이 비례해 늘고, 매달 민충이 떨어진다.<br>' +
       '· 세율 변경은 행동을 쓰지 않는다. 성 개별 세율이 나라 세율보다 우선한다.<br><br>' +
       '<b style="color:#f0d48a">내정</b><br>' +
       '· 개간(토지)·상업(금)·치수(홍수 방지)·<b>보수(성벽 방어)</b>·순찰(민충)은 장수의 정치·매력이 높을수록 효과가 크다.<br>' +
       '· 내정 한 번에 <b>최대 3명</b>을 함께 투입할 수 있다 — 첫 사람이 <b>주 담당(100%)</b>, 나머지는 <b>보조(50%씩)</b>로 힘을 보탠다. 보조 1명당 금이 더 든다(개간·상업·치수·보수 +' + SG3Engine.COSTS.GOLD_CREW + ', 순찰 +' + SG3Engine.COSTS.GOLD_PATROL_CREW + ').<br>' +
       '· <b>보수</b>는 성벽을 쌓아 <b>방어</b>를 올린다(최대 ' + SG3Engine.DEF_MAX + '). 방어가 높으면 성문이 단단해지고 수비군이 유리하다.<br><br>' +
       '<b style="color:#f0d48a">인구</b><br>' +
-      '· 성마다 <b>인구</b>가 있다. 많을수록 <b>세금(1월 금·9월 쌀)</b>이 늘고(<b>인구 20만 = ×1.0</b>, 13만 이하는 ×0.65, 31만 이상은 ×1.55), <b>한 번에 징병되는 병력</b>과 <b>최대 병력</b>(인구의 20%)도 커진다.<br>' +
+      '· 성마다 <b>인구</b>가 있다. 많을수록 <b>세금(1월 금·7월 쌀)</b>이 늘고(<b>인구 20만 = ×1.0</b>, 13만 이하는 ×0.65, 31만 이상은 ×1.55), <b>한 번에 징병되는 병력</b>과 <b>최대 병력</b>(인구의 20%)도 커진다.<br>' +
       '· <b>순찰</b>에는 인구에 비례한 <b>쌀</b>이 든다(인구 10만당 1,500석, 최소 500석). 병량이 모자라면 있는 만큼만 풀어 효과가 줄어든다.<br>' +
       '· 징병하면 백성이 병사가 되어 <b>인구가 그만큼 줄어든다</b>(최소 1.5만은 남는다). 인구 2만 미만인 성은 징병할 수 없다.<br>' +
       '· 민충 70 이상으로 평화로우면 매달 <b>0.2~0.5%</b>씩 늘고, 재해·민란·전쟁으로는 줄어든다.<br><br>' +
@@ -10186,6 +10993,8 @@
       '· 기마는 이동력 8로 빠르지만 성벽을 넘지 못한다. 노궁은 사거리 2, 강노는 사거리 3의 원거리 부대다.<br>' +
       '· 원거리 부대는 <b>훈련도</b>가 높을수록 화살을 많이 쓤다. 부대가 피해를 입으면 무기도 같이 소모된다.<br>' +
       '· <b>훈련도는 장수마다 따로</b> 있다(장수 목록 표의 <b>훈련</b> 열). 훈련을 내리면 고른 장수들의 부대 훈련도와 성의 <b>예비병력 훈련도</b>가 함께 오르고, 징병하면 새 병사(훈련 ' + SG3Engine.RECRUIT_TRAIN + ')가 예비에 섞여 흐려진다. 병력을 맡기거나 거두면 병력 수로 가중 평균된다.<br>' +
+      '· 병력이 없는 장수(배정 0명)는 부대 훈련도 없이 <b>예비병 조련에만 참여</b>한다 — 예비병력 훈련도만 오른다. 예비병력도 0명이면 예비병력 훈련도는 오르지 않으며, 예비병력·배정 병력이 모두 0명이면 훈련할 수 없다.<br>' +
+      '· 성 정보의 <b>훈련</b> 수치는 <b>배정 병력과 예비병력 훈련도를 병력 수로 가중평균</b>한 값이다(예: 병력 1,000명 훈련 60 + 3,000명 훈련 80 → 75 · 병력이 없으면 —). 예비병력 훈련도는 따로 관리되어 훈련·징병으로 변한다.<br>' +
       '· 훈련도는 부대 <b>전투력</b>에 바로 걸린다 — 훈련 50이 기준(×1.0), 100이면 ×1.2.<br><br>' +
       '<b style="color:#f0d48a">상인</b><br>' +
       '· 어느 성에서는 군량을 매입·매출하고 군마·노궁·강노를 살 수 있다. 시세는 매달 변한다.<br>' +
@@ -10686,6 +11495,30 @@
       pendingDeaths: showPendingDeaths,
       pendingRebellions: showPendingRebellions
     },
+    /* 92차 — 명령 실행 전 군사·참모 조언 확인 (테스트·디버깅용) */
+    advisorConfirm: {
+      KEY: ADVC_KEY,
+      modes: ADVC_MODES,
+      label: function (m) { return ADVC_LABEL[m || advConfMode()]; },
+      desc: function (m) { return ADVC_DESC[m || advConfMode()]; },
+      mode: advConfMode,
+      setMode: advConfSetMode,
+      cycle: advConfCycle,
+      enabled: advConfEnabled,
+      majorKinds: ADVC_MAJOR,
+      speaker: function (cityName) { return advConfSpeaker(cityName); },
+      preview: function (kind, ctx) {
+        var sp = advConfSpeaker((ctx && ctx.city) || selCity);
+        if (!sp) return null;
+        return advConfBuild(kind, ctx || {}, sp);
+      },
+      last: function () { return advConfLast; },
+      adjust: advConfAdjust,
+      bandOf: advConfBand,
+      confirm: advConfirm
+    },
+    /* 92차 — 수확 안내 창 (배치·검증용) */
+    harvest: { show: showHarvestNotice, html: harvestNoticeHtml },
     fmtPop: function (n) { return fmtPop(n); },
     help: function () { showHelp(); },
     setRot: function (on) { rot = (isPcDesktop() || isLandscapeScreen()) ? false : !!on; applyLayout(); if (st) renderPanel(); },

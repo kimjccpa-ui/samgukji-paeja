@@ -15,7 +15,7 @@ var SG3Engine = (function () {
     GOLD_PATROL_CREW: 13,    // 순찰 보조 1명당 추가 금 (25 → 13, 반올림)
     CREW_MAX: 3,             // 내정(개간·상업·치수·순찰·보수)에 함께 투입할 수 있는 장수 수
     GOLD_RECRUIT: 75,        // 징병 (150 → 75)
-    FOOD_RECRUIT: 500,       // 82차 — 군량 10배 스케일업 (74차 50 → 500)
+    FOOD_RECRUIT: 125,       // 92차 — 징병 군량 1/4 (82차 500 → 125)
     GOLD_TRAIN: 0,           // 훈련은 금·군량이 들지 않는다 (명령력 1 만 쓴다)
     FOOD_TRAIN: 0,
     GOLD_SEARCH: 0,          // 인재 수색도 무료 (명령력 1 만 쓴다)
@@ -28,8 +28,8 @@ var SG3Engine = (function () {
     FOOD_SORTIE: 6000,       // 82차 — 군량 10배 스케일업 (600 → 6,000)
     /* 출진 지참 물자 (51차) — 성의 금·군량 중 전쟁에 가져가는 몫 */
     SORTIE_FOOD_BASE: 3000,     // 82차 — 출진 기본 군량 (300 → 3,000 · 1개월분 바닥)
-    SORTIE_MONTHS: 3,           // 권장 지참 개월 (병력 1,000명 당 한 달 120)
-    FOOD_PER_MONTH: 120,        // 82차 — 병력 1,000명이 한 달에 먹는 군량 (12 → 120)
+    SORTIE_MONTHS: 3,           // 권장 지참 개월 (병력 1,000명 당 한 달 FOOD_PER_MONTH)
+    FOOD_PER_MONTH: 100,        // 92차 — 병력 1,000명이 한 달에 먹는 군량 (120 → 100)
     SORTIE_GOLD_SUGGEST: 150,   // 권장 군자금 — 65차 (100 → 150): 회유 1회분(BRIBE_GOLD 150)과 맞춘다
     BRIBE_GOLD: 150,            // 전장 회유(등용) 1회에 드는 군자금 (300 → 150)
     REVOLT_GOLD: 100,           // 반란 계략에 얹는 군자금 (200 → 100)
@@ -156,14 +156,14 @@ var SG3Engine = (function () {
 
   /* ---------- 세율 ----------
      나라 기본 세율(faction.taxRate) + 성 개별 세율(city.taxRate, null이면 나라 따름)
-     세율이 높으면 1월 금·9월 쌀 수입이 비례해 늘고, 매달 민충이 떨어진다. */
+     세율이 높으면 1월 금·7월 쌀 수입이 비례해 늘고, 매달 민충이 떨어진다. */
   var TAX_STEPS = [30, 50, 75, 100];
   var TAX_LABEL = { 30: '낮음', 50: '보통', 75: '높음', 100: '가혹' };
   var TAX_DEFAULT = 50;
   var HARVEST_GOLD_MONTH = 1;      // 금(상업) 수확
-  var HARVEST_FOOD_MONTH = 9;      // 쌀(군량) 수확
+  var HARVEST_FOOD_MONTH = 7;      // 92차 — 쌀(군량) 수확 (10월 → 7월 진입 시 입금) · 금은 1월 진입 시
   var HARVEST_GOLD_K = 2.6;        // 81차 — 금 수확 계수 (상업 기반) · 0.85 → 2.6 (약 3배, 평원 541·50% 기준 ~500금대)
-  var HARVEST_FOOD_K = 44;         // 82차 — 쌀 수확 계수 (농지 기반) · 4.4 → 44 (군량 10배 스케일업)
+  var HARVEST_FOOD_K = 88;         // 92차 — 쌀 수확 계수 (농지 기반) · 82차 44 → 88 (7월 쌀 수확 2배 상향)
 
   function ri(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -436,7 +436,7 @@ var SG3Engine = (function () {
     if (d < 0) return d - ri(0, 1);
     return 0;
   }
-  /* 세율을 바꾸면 1월 금·9월 쌀 수입과 민충이 어떻게 되는지 미리 보기 */
+  /* 세율을 바꾸면 1월 금·7월 쌀 수입과 민충이 어떻게 되는지 미리 보기 */
   function taxPreview(st, cityName, rate) {
     var c = st.cities[cityName];
     if (!c) return null;
@@ -449,7 +449,7 @@ var SG3Engine = (function () {
       pop: cityPop(c),
       popFactor: Math.round(pf * 100) / 100,
       gold: Math.round(c.comm * o * HARVEST_GOLD_K * tf * pf),     // 1월 금 수확
-      food: Math.round(c.land * o * HARVEST_FOOD_K * tf * pf),     // 9월 쌀 수확
+      food: Math.round(c.land * o * HARVEST_FOOD_K * tf * pf),     // 7월 쌀 수확
       monthly: Math.round(c.comm * o / 16 * tf * pf),              // 매달 기본 금수입
       order: taxOrderDelta(r)
     };
@@ -479,7 +479,7 @@ var SG3Engine = (function () {
   function basePop(land, comm) { return 30000 + land * 40 + comm * 20; }
 
   /* ---------- 인구 ----------
-     성의 인구는 ①세금(1월 금·9월 쌀) ②징병량·최대 병력 ③순찰(민충)의 쌀 소모에 영향을 준다.
+     성의 인구는 ①세금(1월 금·7월 쌀) ②징병량·최대 병력 ③순찰(민충)의 쌀 소모에 영향을 준다.
      대도시는 세수가 많고 병사를 많이 뽑을 수 있지만, 백성을 달래는 데 쌀이 더 든다. */
   var POP_REF = 200000;                 // 세금 계수 기준 인구
   var POP_TAX_MIN = 0.65, POP_TAX_MAX = 1.55;
@@ -914,6 +914,25 @@ var SG3Engine = (function () {
     var c = st.cities[cityName];
     if (!c) return 0;
     return Math.max(0, Math.round(c.troops) - assignedOf(st, cityName));
+  }
+  /* 92차 — 도시의 '표시용' 훈련도: 배정 병력 + 예비병력 훈련도를 병력 수로 가중평균.
+     · city.train(예비병력 훈련도)과 장수별 o.train(부대 훈련도)을 병력 수로 가중 평균한다.
+     · city.train 자체는 건드리지 않는다(징병·배정 희석 등 내부 계산은 종전대로 city.train).
+     · 병력이 하나도 없으면 null — UI 에서는 '—' 로 보여 준다. */
+  function cityTrainAvg(st, cityName) {
+    var c = st && st.cities ? st.cities[cityName] : null;
+    if (!c) return null;
+    var rsv = Math.max(0, Math.round(reserveOf(st, cityName)));
+    var num = rsv * (typeof c.train === 'number' ? c.train : 0), den = rsv;
+    officersOf(st, cityName).forEach(function (o) {
+      if (c.owner && o.faction !== c.owner) return;
+      var tr = troopsOf(st, o.name);
+      if (tr <= 0) return;
+      num += tr * trainOf(st, o.name);
+      den += tr;
+    });
+    if (den <= 0) return null;
+    return Math.round(num / den);
   }
   /* ---------- 훈련도 (장수별 + 성 예비병력) ----------
      · o.train  — 그 장수가 맡은 병사들의 훈련도 (전투력·화살 수에 바로 걸린다)
@@ -1823,13 +1842,18 @@ var SG3Engine = (function () {
     var lv = devLevelByKey(levelKey === undefined || levelKey === null ? 'normal' : levelKey);
     return Math.max(1, Math.round(devBaseCost(action, nCrew) * lv.f));
   }
-  /* 내정별 상승폭 식 — 장수 하나를 넣으면 그 장수가 낼 몫 (예전 perform 안의 식 그대로) */
+  /* 내정별 상승폭 식 — 장수 하나를 넣으면 그 장수가 낼 몫 (소수 그대로 · 최종 합산·배율 뒤에 한 번만 반올림)
+     92차 — 큰 수로 나눠 Math.floor 하던 계단식(합 0~129 가 모두 +1 …)을 능력치에 비례하는 연속식으로 바꿨다.
+       · 개간(정치+육지) 합 70 → 2.0 · 110 → 3.3 · 150 → 4.7 · 190 → 6.0 (내정 특성 +1.0)
+       · 상업/치수(정치+지력) 합 70 → 1.9 · 130 → 3.8 · 190 → 5.7 (내정 특성 +1.0)
+       · 보수(정치+육지) 합 70 → 2.0 · 130 → 4.0 · 190 → 6.0 (내정·견성 특성 +1.0)
+       · 순찰(매력+정치) 합 70 → 2.6 · 130 → 4.7 · 190 → 6.9 (+ 관직·특성 보너스) */
   var DEV_GAIN = {
-    devLand: function (o) { return 1 + Math.floor(((o.pol || 0) + (o.land || 0)) / 130) + (o.trait === '내정' ? 1 : 0); },
-    devComm: function (o) { return 1 + Math.floor(((o.pol || 0) + (o.intel || 0)) / 140) + (o.trait === '내정' ? 1 : 0); },
-    devFlood: function (o) { return 1 + Math.floor(((o.pol || 0) + (o.intel || 0)) / 150) + (o.trait === '내정' ? 1 : 0); },
-    fortify: function (o) { return 1 + Math.floor(((o.pol || 0) + (o.land || 0)) / 120) + ((o.trait === '내정' || o.trait === '견성') ? 1 : 0); },
-    patrol: function (o) { return 2 + Math.floor(((o.charm || 0) + (o.pol || 0)) / 70) + (o.orderBonus || 0) + (o.patrolBonus || 0); }
+    devLand: function (o) { var s = (o.pol || 0) + (o.land || 0); return 1 + Math.max(0, s - 40) / 30 + (o.trait === '내정' ? 1 : 0); },
+    devComm: function (o) { var s = (o.pol || 0) + (o.intel || 0); return 1 + Math.max(0, s - 40) / 32 + (o.trait === '내정' ? 1 : 0); },
+    devFlood: function (o) { var s = (o.pol || 0) + (o.intel || 0); return 1 + Math.max(0, s - 40) / 32 + (o.trait === '내정' ? 1 : 0); },
+    fortify: function (o) { var s = (o.pol || 0) + (o.land || 0); return 1 + Math.max(0, s - 40) / 30 + ((o.trait === '내정' || o.trait === '견성') ? 1 : 0); },
+    patrol: function (o) { var s = (o.charm || 0) + (o.pol || 0); return 1.5 + Math.max(0, s - 40) / 28 + (o.orderBonus || 0) + (o.patrolBonus || 0); }
   };
   /* 여러 장수(첫 사람 100% · 보조 50%씩) × 단계 배율 → 오를 수치 */
   function devGainAt(st, crew, action, levelKey, nCrew) {
@@ -1841,9 +1865,10 @@ var SG3Engine = (function () {
       for (var i = 0; i < n; i++) names.push(null);
     }
     if (!names.length) return 0;
-    var base = crewGain(st, names, fn);
+    var base = crewGainRaw(st, names, fn);
     var lv = devLevelByKey(levelKey === undefined || levelKey === null ? 'normal' : levelKey);
-    /* 76차 — 난이도 '하'는 내정 성장치 +20% (diffMods.devGain) */
+    /* 76차 — 난이도 '하'는 내정 성장치 +20% (diffMods.devGain)
+       92차 — 소수 합산값에 단계 배율·난이도 배율까지 곱한 뒤 여기서 한 번만 반올림한다 (최소 1) */
     return Math.max(1, Math.round(base * lv.f * diffMods(st).devGain));
   }
   /* 화면(pickCrew)이 쓰는 한 묶음 — 금·쌀·오를 수치·막힌 이유 */
@@ -1865,14 +1890,20 @@ var SG3Engine = (function () {
     if (action === 'fortify' && (c.def || 0) >= C.DEF_MAX) plan.blocked = '성벽이 이미 견고하다 (방어 ' + c.def + ' / 최대 ' + C.DEF_MAX + ')';
     return plan;
   }
-  /* 여러 장수의 힘을 모은 상승폭 — 첫 사람 100%, 보조는 50%씩 더한다 */
-  function crewGain(st, crew, fn) {
+  /* 92차 — 훈련 상승폭 (무력+육지): 합 70 → 2.7 · 130 → 5.1 · 190 → 7.5 — perform·조언 모달이 같은 식을 쓴다 */
+  function TRAIN_GAIN(o) { var ts = ((o && o.force) || 0) + ((o && o.land) || 0); return 1.5 + Math.max(0, ts - 40) / 25; }
+  /* 여러 장수의 힘을 모은 상승폭(소수 그대로) — 첫 사람 100%, 보조는 50%씩 더한다
+     92차 — 능력치 비례식이 소수라서 여기서 잘라내지 않고, 배율을 다 곱한 뒤 부르는 쪽에서 한 번만 반올림한다 */
+  function crewGainRaw(st, crew, fn) {
     var total = 0;
     crew.forEach(function (n, i) {
       var g = fn(officerObj(st, n) || SG3.OFF[n] || {});
       total += (i === 0 ? g : g * 0.5);
     });
-    return Math.max(1, Math.round(total));
+    return total;
+  }
+  function crewGain(st, crew, fn) {
+    return Math.max(1, Math.round(crewGainRaw(st, crew, fn)));
   }
   /* ---------- 71차 — 명령 전후 수치 변화 (중앙 결과 팝업 · 수치 반짝임용) ----------
      perform 이 시작할 때 성의 주요 수치를 재 두고, 끝날 때 달라진 것만 chg 배열로 돌려준다.
@@ -2137,29 +2168,46 @@ var SG3Engine = (function () {
       }
       case 'train': {
         /* 훈련 — 고른 장수 모두가 한 번에 조련한다. 금·군량은 들지 않고 명령력 1만 쓴다.
-           · 각 장수가 맡은 병사의 훈련도(o.train)가 오르고
-           · 성에 남은 예비병력의 훈련도(c.train)도 같은 조련으로 함께 오른다 */
+           · 병력을 맡은 장수(1명 이상)의 부대 훈련도(o.train)가 오르고
+           · 성에 예비병력(reserveOf)이 남아 있으면 예비병력 훈련도(c.train)도 함께 오른다
+           92차 — 훈련할 병력이 있는 쪽만 오른다:
+             · 배정 병력이 0명인 장수는 부대 훈련도(o.train)를 건드리지 않는다 (예비병력이 있을 때만 '예비병 조련 참여')
+             · 예비병력이 0명이면 c.train 은 그대로 (detail.noReserve = true)
+             · 예비병력도 0명이고 고른 장수들의 배정 병력도 전원 0명이면 거절 — 행동·상태 변화 0 */
         cost = 0;
-        var gainOf = function (o) { return 3 + Math.floor(((o.force || 0) + (o.land || 0)) / 90); };
+        var rsv0 = reserveOf(st, city.name);
+        var anyTr = false;
+        crew.forEach(function (n) { if (troopsOf(st, n) > 0) anyTr = true; });
+        if (rsv0 <= 0 && !anyTr) return fail('훈련할 병력(예비병력·배정 병력)이 없다.');
+        /* 92차 — 훈련 상승폭도 능력치(무력+육지)에 비례하는 연속식 (TRAIN_GAIN · 조언 모달과 같은 식) */
+        var gainOf = TRAIN_GAIN;
         r = crewGain(st, crew, gainOf);          // 예비병력 상승폭 (종전과 같은 식)
         var trBefore = city.train;
-        city.train = clamp(city.train + r, 0, 100);
+        var hasReserve = rsv0 > 0;
+        if (hasReserve) city.train = clamp(city.train + r, 0, 100);
         var oUp = [], oUpTxt = [];
         crew.forEach(function (n, i) {
           var oo = officerObj(st, n) || {};
-          var g = gainOf(oo);
-          if (i > 0) g = Math.round(g * 0.5);  // 보조는 50%만큼
-          if (g < 1) g = 1;
+          var tr = troopsOf(st, n);              // 이 장수에게 배정된 병력
+          if (tr <= 0) {
+            /* 92차 — 배정 병력 0명: 부대 훈련도는 그대로, 예비병력이 있으면 예비병 조련 참여로만 기록 */
+            var bSame = trainOf(st, n);
+            oUp.push({ name: n, before: bSame, after: bSame, gain: 0, lead: i === 0, troops: 0, noTroops: true });
+            oUpTxt.push(n + (hasReserve ? '(예비병 조련 참여)' : '(훈련할 병력 없음)'));
+            return;
+          }
+          var g = Math.max(1, Math.round(gainOf(oo) * (i > 0 ? 0.5 : 1)));   // 보조는 50% · 한 번만 반올림 (92차)
           var b0 = trainOf(st, n);
           var b1 = setTrain(st, n, b0 + g);
-          oUp.push({ name: n, before: b0, after: b1, gain: b1 - b0, lead: i === 0 });
+          oUp.push({ name: n, before: b0, after: b1, gain: b1 - b0, lead: i === 0, troops: tr, noTroops: false });
           oUpTxt.push(n + ' ' + Math.round(b0) + '→' + Math.round(b1));
         });
         msg = city.name + ' 훈련 — ' + crewLabel + '의 조련으로 장수 부대 훈련도 ' + oUpTxt.join(' · ') +
-          ', 예비병력 훈련도 +' + Math.round(city.train - trBefore) + ' (현재 ' + Math.round(city.train) + ')' +
+          (hasReserve ? ', 예비병력 훈련도 +' + Math.round(city.train - trBefore) + ' (현재 ' + Math.round(city.train) + ')'
+                      : ', 예비병력 없음') +
           (crew.length > 1 ? ' · ' + crew.length + '명 일괄 훈련' : '');
         detail = { kind: 'train', city: city.name, officers: oUp,
-          train: [trBefore, city.train], trainGain: city.train - trBefore };
+          train: [trBefore, city.train], trainGain: city.train - trBefore, noReserve: !hasReserve };
         break;
       }
       case 'transport': {
@@ -5332,13 +5380,20 @@ var SG3Engine = (function () {
   }
 
   function monthEnd(st) {
-    /* 수입 — 1월에 금(상업 기반), 9월에 쌀(농지 기반)을 거두고 매달 소액의 금이 들어온다.
-       세율이 높을수록 수입이 비례해 늘고, 민충이 나쁜 성은 덜 걷힌다. */
+    /* 수입 — 1월에 금(상업 기반), 7월에 쌀(농지 기반)을 거두고 매달 소액의 금이 들어온다.
+       세율이 높을수록 수입이 비례해 늘고, 민충이 나쁜 성은 덜 걷힌다.
+       92차 — 수확은 실제 돈·쌀이 들어오는 달(다음 달 진입 시점) 기준으로 정산한다:
+         12월 말 정산 → 1월 진입 금 수확 · 6월 말 정산 → 7월 진입 쌀 수확.
+         (종전에는 st.month 기준이라 2월·10월에 들어왔고, 수확 안내도 없었다) */
+    var hM = st.month === 12 ? 1 : st.month + 1;               /* 이번 정산이 들어가는 달 = 다음 달 */
+    var hYear = st.month === 12 ? st.year + 1 : st.year;
+    var harvestKind = hM === HARVEST_GOLD_MONTH ? 'gold' : (hM === HARVEST_FOOD_MONTH ? 'food' : null);
+    st.harvestNotice = null;
     Object.keys(st.factions).forEach(function (fid) {
       var f = st.factions[fid];
       if (!f.alive) return;
       var cs = citiesOf(st, fid);
-      var gold = 0, food = 0, rateSum = 0;
+      var gold = 0, food = 0, rateSum = 0, hRows = [];
       /* 68차 — 작위·헌제 조정 보너스(세입 +tax%) */
       var bf = factionBuff(st, fid);
       var taxK = 1 + (bf.tax || 0);
@@ -5349,9 +5404,12 @@ var SG3Engine = (function () {
         var pf = popFactor(cityPop(c));                            // 인구가 많은 성은 세수가 많다
         rateSum += rate;
         gold += c.comm * o / 16 * tf * pf;                         // 매달 기본 금수입
-        if (st.month === HARVEST_GOLD_MONTH) gold += c.comm * o * HARVEST_GOLD_K * tf * pf;   // 1월 — 금 수확
-        if (st.month === HARVEST_FOOD_MONTH) food += c.land * o * HARVEST_FOOD_K * tf * pf;    // 9월 — 쌀 수확
-        food -= c.troops / 5.5;                                    // 병량 소비 — 82차 10배 스케일 (troops/55 → troops/5.5)
+        var hRaw = 0;
+        if (hM === HARVEST_GOLD_MONTH) { hRaw = c.comm * o * HARVEST_GOLD_K * tf * pf; gold += hRaw; }   // 1월 진입 — 금 수확
+        if (hM === HARVEST_FOOD_MONTH) { hRaw = c.land * o * HARVEST_FOOD_K * tf * pf; food += hRaw; }    // 7월 진입 — 쌀 수확
+        hRows.push({ city: c.name, raw: hRaw, rate: rate, order: Math.round(c.order),
+          stat: Math.round(hM === HARVEST_GOLD_MONTH ? c.comm : c.land) });
+        food -= c.troops * (C.FOOD_PER_MONTH / 1000);              // 92차 — 병력 1,000명당 한 달 C.FOOD_PER_MONTH(100)석 (종전 troops/5.5)
       });
       gold = Math.round(gold * taxK); food = Math.round(food * taxK);
       /* 68차 — 헌제 옹립 세력의 매달 외교 보너스(호감도 +diplo)
@@ -5374,8 +5432,20 @@ var SG3Engine = (function () {
         });
       }
       var avgRate = Math.round(rateSum / Math.max(1, cs.length));
-      if (st.month === HARVEST_GOLD_MONTH) addLog(st, '💰 ' + f.name + ' — 금 수확 ' + gold + '금 · 쌀 수확은 9월 (평균 세율 ' + avgRate + '%)');
-      else if (st.month === HARVEST_FOOD_MONTH) addLog(st, '🌾 ' + f.name + ' — 쌀 수확 ' + food + '석 (평균 세율 ' + avgRate + '%)');
+      /* 92차 — 수확분 자체의 금액 (기본 세수·군량 소비와 별도). 성별 금액 합계 = 총액 이 되게 최대잉여법으로 나눈다 */
+      var hTotRaw = 0;
+      hRows.forEach(function (r) { hTotRaw += r.raw * taxK; });
+      var hTot = Math.round(hTotRaw);
+      if (fid === st.playerFaction && harvestKind && cs.length) {
+        var ties = hRows.map(function (r) { var ex = r.raw * taxK; var fl = Math.floor(ex); return { r: r, amt: fl, rem: ex - fl }; });
+        var usedH = 0; ties.forEach(function (t) { usedH += t.amt; });
+        var leftH = hTot - usedH;
+        ties.slice().sort(function (a, b) { return b.rem - a.rem; }).forEach(function (t, idx) { if (idx < leftH) t.amt += 1; });
+        st.harvestNotice = { kind: harvestKind, year: hYear, month: hM, total: hTot, avgRate: avgRate,
+          byCity: ties.map(function (t) { return { city: t.r.city, amount: t.amt, rate: t.r.rate, order: t.r.order, stat: t.r.stat }; }) };
+      }
+      if (harvestKind === 'gold') addLog(st, '💰 ' + f.name + ' — 금 수확 ' + hTot + '금 · 쌀 수확은 7월 (평균 세율 ' + avgRate + '%)');
+      else if (harvestKind === 'food') addLog(st, '🌾 ' + f.name + ' — 쌀 수확 ' + hTot + '석 (평균 세율 ' + avgRate + '%)');
     });
 
     // 민심·세율·재해·민란
@@ -6550,12 +6620,12 @@ var SG3Engine = (function () {
   function advPrice(st, c) {
     var mk = pricesOf(c);
     var troops = Math.round(c.troops);
-    var months = troops > 0 ? Math.floor(c.food / (troops / 5.5)) : 0;
+    var months = troops > 0 ? Math.floor(c.food / (troops * (C.FOOD_PER_MONTH / 1000))) : 0;
     var d = '군량 1,000석에 매입 ' + fmtNum(Math.round(mk.foodBuy * FOOD_PRICE_LOT)) + '금, 매출 ' + fmtNum(Math.round(mk.foodSell * FOOD_PRICE_LOT)) + '금이옵니다. ';
     var tone = 'info';
     if (mk.foodBuy >= 0.205) {      // 82차 — 옛 2.05금/석 의 10배 스케일 기준
       tone = 'warn';
-      d += '평소(약 190금)보다 비싼 장이옵니다. 주공께서는 지금 사지 마시고, 값이 내려갈 때(9월 수확 뒤) 비축하소서.';
+      d += '평소(약 190금)보다 비싼 장이옵니다. 주공께서는 지금 사지 마시고, 값이 내려갈 때(7월 수확 뒤) 비축하소서.';
     } else if (mk.foodBuy <= 0.15) {
       tone = 'good';
       d += '값이 싼 때이옵니다 — 여유 금이 있거든 지금 사 두심이 이롭사옵니다.';
@@ -6563,7 +6633,7 @@ var SG3Engine = (function () {
       d += '값은 보통이옵니다.';
     }
     d += ' 병량 ' + fmtNum(c.food) + '석은 약 ' + (months > 90 ? '90개월 이상' : months + '개월') + '치이옵니다.';
-    if (st.month >= 7 && st.month <= 8) d += ' 수확(9월) 전이오니 9월까지 버틸 양은 남겨 두소서.';
+    if (st.month >= 4 && st.month <= 6) d += ' 수확(7월) 전이오니 7월까지 버틸 양은 남겨 두소서.';
     else if (st.month === 9) d += ' 이달에 쌀 수확이 들어오옵니다.';
     else if (st.month === 10 || st.month === 11) d += ' 수확 직후라 값이 싸옵니다 — 비축하기에 좋사옵니다.';
     if (troops > 0 && months < 3) d += ' 병량이 3개월치에도 미치지 못하오니 매입하시거나 매출을 줄이소서.';
@@ -7738,6 +7808,9 @@ var SG3Engine = (function () {
     devGoldCost: devGoldCost,
     devGainAt: devGainAt,
     devPlan: devPlan,
+    DEV_GAIN: DEV_GAIN,
+    TRAIN_GAIN: TRAIN_GAIN,
+    crewGain: crewGain,
     /* 76차 — 난이도(하·중·상) · 매복의 독(내응) */
     DIFFICULTIES: DIFFICULTIES,
     DIFF_MODS: DIFF_MODS,
@@ -7769,6 +7842,7 @@ var SG3Engine = (function () {
     RECRUIT_TRAIN: C.RECRUIT_TRAIN,
     assignedOf: assignedOf,
     reserveOf: reserveOf,
+    cityTrainAvg: cityTrainAvg,
     normalizeCity: normalizeCity,
     autoAssignCity: autoAssignCity,
     officerObj: officerObj,
@@ -7794,6 +7868,11 @@ var SG3Engine = (function () {
     applyBattleResult: applyBattleResult,
     endTurn: endTurn,
     completeMonth: completeMonth,
+    monthEnd: monthEnd,
+    HARVEST_FOOD_K: HARVEST_FOOD_K,
+    HARVEST_GOLD_K: HARVEST_GOLD_K,
+    HARVEST_GOLD_MONTH: HARVEST_GOLD_MONTH,
+    HARVEST_FOOD_MONTH: HARVEST_FOOD_MONTH,
     /* 83차 — 침공 유예 · AI 행동·흡수 · 방어전 공격 부대 병력 (검증용 공개) */
     aiInvadeAfterMonths: aiInvadeAfterMonths,
     aiCanInvadePlayer: aiCanInvadePlayer,
@@ -7863,6 +7942,7 @@ var SG3Engine = (function () {
     /* 인구 */
     POP_REF: POP_REF,
     POP_DRAFT_MIN: POP_DRAFT_MIN,
+    POP_DRAFT_REF: POP_DRAFT_REF,
     popOf: popOf,
     cityPop: cityPop,
     popFactor: popFactor,
