@@ -2631,6 +2631,277 @@
     return true;
   }
 
+  /* ============================================================
+     95차 — 타국 전쟁 연출 (AI vs AI)
+     턴이 넘어갈 때 다른 나라끼리 싸운 기록(st.aiBattleLog)을 지도 위에서
+     차례대로 보여 준다 — 진군 화살표 · 교전 불꽃 · 승패 배너(약 1.25초씩).
+     · ☰ 메뉴 「⚔️ 타국 전쟁 연출 — 켜짐/끔」 (localStorage samgukji3_ai_war_anim, 기본 켜짐)
+     · 배너 [건너뛰기] → 연출 즉시 종료 · 배너 몸통 탭 → 다음 전투로 즉시
+     · 최대 8건까지 재생, 나머지는 마지막에 요약 1줄
+     ============================================================ */
+  var AIWAR_KEY = 'samgukji3_ai_war_anim';
+  var AIWAR_MS = 1250;
+  var AIWAR_MAX = 8;
+  var aiWarOn = true;
+  try { if (localStorage.getItem(AIWAR_KEY) === '0') aiWarOn = false; } catch (e) { aiWarOn = true; }
+  function aiWarEnabled() { return aiWarOn; }
+  function setAiWar(on) {
+    aiWarOn = !!on;
+    try { localStorage.setItem(AIWAR_KEY, aiWarOn ? '1' : '0'); } catch (e) { /* 무시 */ }
+    if (!aiWarOn && aiWarState) aiWarEndAll();
+    return aiWarOn;
+  }
+  var aiWarState = null;
+  var aiWarViewSaved = null;
+  var aiWarSeq = 0;
+
+  function aiWarLayer() {
+    var svg = $('map');
+    if (!svg) return null;
+    var g = $('aiwarfx');
+    if (!g) {
+      g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('id', 'aiwarfx');
+      svg.appendChild(g);
+    }
+    return g;
+  }
+  function aiWarBannerEl() {
+    var wrap = $('mapwrap');
+    if (!wrap) return null;
+    var b = $('aiwarban');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'aiwarban';
+      b.className = 'hidden';
+      b.setAttribute('role', 'status');
+      wrap.appendChild(b);
+    }
+    return b;
+  }
+  function aiWarLabel(b) {
+    if (!b) return '';
+    var an = b.atkName || '적', dn = b.defName || '재야';
+    return (b.captured ? '🔥 ' : '⚔️ ') + an + '군(' + b.from + ') → ' + dn + '군(' + b.to + ') · ' +
+      (b.captured ? an + ' 함락!' : dn + ' 승');
+  }
+  /* 현재 viewBox(지도 좌표) — mapViewBox 와 같은 계산 */
+  function aiWarBox() {
+    var el = $('mapwrap');
+    var r = el ? el.getBoundingClientRect() : { width: 390, height: 390 };
+    var aspect = r.width > 0 ? r.height / r.width : 1;
+    var w = 1000 / view.zoom, h = w * aspect;
+    return { w: w, h: h, aspect: aspect, x0: view.cx - w / 2, x1: view.cx + w / 2, y0: view.cy - h / 2, y1: view.cy + h / 2,
+      pw: Math.max(1, r.width), ph: Math.max(1, r.height) };
+  }
+  /* 두 성이 모두 화면(viewBox) 밖이거나 아래쪽 승패 배너에 가리면, 두 성이 배너 위로 들어오도록 잠시 시점을 옮긴다
+     (연출이 끝나면 aiWarRestoreView 가 원래 시점으로 되돌린다) */
+  function aiWarFitView(b) {
+    var A = SG3.city(b.from), B = SG3.city(b.to);
+    if (!A || !B) return;
+    var vb = aiWarBox();
+    var pad = Math.max(46, Math.min(vb.w, vb.h) * 0.10);
+    var banU = vb.h * (66 / vb.ph);            /* 아래쪽 배너(약 66px)가 가리지 않을 여유 — 지도 단위 */
+    var inside = function (p) { return p.x >= vb.x0 + pad && p.x <= vb.x1 - pad && p.y >= vb.y0 + pad && p.y <= vb.y1 - pad - banU; };
+    if (inside(A) && inside(B)) return;
+    var x0 = Math.min(A.x, B.x), x1 = Math.max(A.x, B.x);
+    var y0 = Math.min(A.y, B.y), y1 = Math.max(A.y, B.y);
+    var f = Math.min(0.30, 68 / vb.ph);        /* viewBox 높이에서 아래 배너가 차지하는 비율 */
+    var needW = (x1 - x0) + pad * 2;
+    var needH = ((y1 - y0) + pad) / Math.max(0.2, 1 - f);   /* viewBox 높이(지도 단위) 하한 — 아래 배너 여유 포함 */
+    var w = Math.max(vb.w, needW, needH / vb.aspect);
+    w = Math.min(w, 1500);
+    var h = w * vb.aspect;
+    view.cx = Math.max(0, Math.min(1000, (x0 + x1) / 2));
+    view.cy = Math.max(-100, Math.min(1100, (y0 - pad + y1 + h * f) / 2));
+    view.zoom = Math.max(0.6, Math.min(view.zoom, 1000 / w));
+    applyView();
+  }
+  function aiWarRestoreView() {
+    if (!aiWarViewSaved) return;
+    view.cx = aiWarViewSaved.cx; view.cy = aiWarViewSaved.cy; view.zoom = aiWarViewSaved.zoom;
+    aiWarViewSaved = null;
+    applyView();
+  }
+  /* 곡선(2차 베지어) 길이 — dash 그리기 애니메이션용 */
+  function aiWarPathLen(x1, y1, qx, qy, x2, y2) {
+    var len = 0, px = x1, py = y1;
+    for (var i = 1; i <= 24; i++) {
+      var t = i / 24, mt = 1 - t;
+      var x = mt * mt * x1 + 2 * mt * t * qx + t * t * x2;
+      var y = mt * mt * y1 + 2 * mt * t * qy + t * t * y2;
+      len += Math.sqrt((x - px) * (x - px) + (y - py) * (y - py));
+      px = x; py = y;
+    }
+    return len;
+  }
+  function aiWarDraw(b) {
+    var layer = aiWarLayer();
+    if (!layer) return null;
+    var A = SG3.city(b.from), B = SG3.city(b.to);
+    if (!A || !B) { layer.innerHTML = ''; return null; }
+    var g = roadGeom(b.from, b.to);
+    if (!g) { layer.innerHTML = ''; return null; }
+    /* 도로 곡선(roadGeom)은 이름순 고정 — 공격 성 → 방어 성 방향으로 뒤집어 화살표를 뻗는다 */
+    var rev = b.from > b.to;
+    var x1 = rev ? g.x2 : g.x1, y1 = rev ? g.y2 : g.y1;
+    var x2 = rev ? g.x1 : g.x2, y2 = rev ? g.y1 : g.y2;
+    var qx = g.qx, qy = g.qy;
+    var col = b.atkColor || '#d6a24a';
+    var d = 'M' + x1 + ',' + y1 + ' Q' + qx + ',' + qy + ' ' + x2 + ',' + y2;
+    var len = Math.max(1, aiWarPathLen(x1, y1, qx, qy, x2, y2));
+    /* 화살촉 방향 — 곡선 끝(t=0.97) → 도착점 */
+    var tT = 0.97, mtT = 1 - tT;
+    var bx = mtT * mtT * x1 + 2 * mtT * tT * qx + tT * tT * x2;
+    var by = mtT * mtT * y1 + 2 * mtT * tT * qy + tT * tT * y2;
+    var ang = Math.atan2(y2 - by, x2 - bx) * 180 / Math.PI;
+    var head = '<polygon class="aw-head" data-awhead="1" points="0,0 -15,-6.4 -15,6.4" fill="' + col + '" ' +
+      'transform="translate(' + x2.toFixed(1) + ',' + y2.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')"/>';
+    layer.setAttribute('data-aiw', '1');
+    layer.setAttribute('data-from', b.from);
+    layer.setAttribute('data-to', b.to);
+    layer.setAttribute('data-aiw-head', ang.toFixed(1));
+    layer.innerHTML =
+      '<path class="aw-arr-glow" data-awpath="glow" stroke="' + col + '" d="' + d + '"/>' +
+      '<path class="aw-arr-casing" d="' + d + '"/>' +
+      '<path class="aw-arr" data-awpath="main" stroke="' + col + '" d="' + d + '" ' +
+        'style="stroke-dasharray:' + len.toFixed(1) + ';stroke-dashoffset:' + len.toFixed(1) + '"/>' +
+      head +
+      '<circle class="aw-from" cx="' + x1.toFixed(1) + '" cy="' + y1.toFixed(1) + '" r="15"/>' +
+      '<g class="aw-clash" data-awclash="1" transform="translate(' + x2.toFixed(1) + ',' + y2.toFixed(1) + ')">' +
+        '<circle class="aw-ring" r="17"/><circle class="aw-ring r2" r="17"/>' +
+        '<text class="aw-flame" y="7">' + (b.captured ? '🔥' : '⚔️') + '</text>' +
+      '</g>';
+    /* 화살표 그리기 — dashoffset 을 줄여 출발 성에서 도착 성으로 뻗어 나간다 */
+    var main = layer.querySelector('[data-awpath="main"]');
+    if (main) {
+      try {
+        void main.getBoundingClientRect();
+        main.style.transition = 'stroke-dashoffset 0.82s linear';
+        main.style.strokeDashoffset = '0';
+      } catch (e) { main.style.strokeDashoffset = '0'; }
+    }
+    return layer;
+  }
+  function aiWarBannerShow(b, n, total) {
+    var el = aiWarBannerEl();
+    if (!el) return;
+    el.className = 'show' + (b && b.captured ? ' cap' : '');
+    el.setAttribute('data-aiwban', '1');
+    el.setAttribute('data-cur', b.from + '>' + b.to);
+    el.innerHTML = '<span class="awb-txt">' + esc(aiWarLabel(b)) + '</span>' +
+      '<span class="awb-n">' + n + '/' + total + '</span>' +
+      '<button type="button" class="awb-skip" data-aiskip="1">건너뛰기</button>';
+    el.onclick = function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      aiWarNext();
+    };
+    var sk = el.querySelector('.awb-skip');
+    if (sk) sk.onclick = function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      aiWarEndAll();
+    };
+  }
+  function aiWarSummaryShow(rest) {
+    var el = aiWarBannerEl();
+    if (!el) return;
+    el.className = 'show sum';
+    el.removeAttribute('data-cur');
+    el.innerHTML = '<span class="awb-txt">⚔️ 그 밖에 다른 나라 전쟁 ' + rest + '건 더</span>' +
+      '<button type="button" class="awb-skip" data-aiskip="1">건너뛰기</button>';
+    el.onclick = function (e) { if (e && e.stopPropagation) e.stopPropagation(); aiWarEndAll(); };
+    var sk = el.querySelector('.awb-skip');
+    if (sk) sk.onclick = function (e) { if (e && e.stopPropagation) e.stopPropagation(); aiWarEndAll(); };
+  }
+  function aiWarClearDom() {
+    var g = $('aiwarfx');
+    if (g) { g.innerHTML = ''; g.removeAttribute('data-from'); g.removeAttribute('data-to'); g.removeAttribute('data-aiw'); g.removeAttribute('data-aiw-head'); }
+    var b = $('aiwarban');
+    if (b) { b.className = 'hidden'; b.innerHTML = ''; b.removeAttribute('data-cur'); }
+    var wrap = $('mapwrap');
+    if (wrap && wrap.classList) wrap.classList.remove('aiwar-on');
+  }
+  function aiWarPlay(list, done) {
+    if (aiWarState) aiWarStop(true);
+    aiWarClearDom();
+    var arr = (list || []).filter(function (x) { return x && x.from && x.to && SG3.city(x.from) && SG3.city(x.to); });
+    if (!aiWarEnabled() || !arr.length) { if (typeof done === 'function') done(); return false; }
+    var wrap = $('mapwrap');
+    if (wrap && wrap.classList) wrap.classList.add('aiwar-on');
+    if (!aiWarViewSaved) aiWarViewSaved = { cx: view.cx, cy: view.cy, zoom: view.zoom };
+    aiWarState = { list: arr.slice(0, AIWAR_MAX), total: arr.length, overflow: Math.max(0, arr.length - AIWAR_MAX),
+      idx: 0, timer: null, done: typeof done === 'function' ? done : null, summary: false, seq: ++aiWarSeq };
+    aiWarStep();
+    return true;
+  }
+  function aiWarStep() {
+    var s = aiWarState;
+    if (!s) return;
+    if (s.idx >= s.list.length) {
+      if (s.overflow > 0 && !s.summary) {
+        s.summary = true;
+        var layer = aiWarLayer();
+        if (layer) layer.innerHTML = '';
+        aiWarSummaryShow(s.overflow);
+        s.timer = setTimeout(function () { if (aiWarState !== s) return; s.timer = null; aiWarStep(); }, Math.round(AIWAR_MS * 0.8));
+        return;
+      }
+      aiWarFinish();
+      return;
+    }
+    var b = s.list[s.idx];
+    aiWarFitView(b);
+    aiWarDraw(b);
+    aiWarBannerShow(b, s.idx + 1, s.list.length);
+    s.timer = setTimeout(function () {
+      if (aiWarState !== s) return;
+      s.timer = null; s.idx++; aiWarStep();
+    }, AIWAR_MS);
+  }
+  function aiWarNext() {          /* 배너 몸통 탭 — 다음 건으로 즉시 */
+    var s = aiWarState;
+    if (!s) return false;
+    if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+    s.idx++;
+    aiWarStep();
+    return true;
+  }
+  function aiWarEndAll() {        /* 건너뛰기 — 연출 즉시 종료 */
+    if (!aiWarState) return false;
+    aiWarFinish();
+    return true;
+  }
+  function aiWarFinish() {
+    var s = aiWarState;
+    if (!s) return;
+    var cb = s.done;
+    aiWarState = null;
+    if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+    aiWarClearDom();
+    aiWarRestoreView();
+    if (typeof cb === 'function') cb();
+  }
+  function aiWarStop(silent) {    /* 새 연출·재시작 때 이전 것 정리 */
+    var s = aiWarState;
+    if (!s) return;
+    if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+    aiWarState = null;
+    aiWarClearDom();
+    aiWarRestoreView();
+    if (!silent && typeof s.done === 'function') s.done();
+  }
+  /* st.aiBattleLog 를 한 번만 소비해 연출을 재생한다 (중복 재생 방지) */
+  function aiWarFromState(next) {
+    var cb = typeof next === 'function' ? next : function () {};
+    if (!st) { cb(); return false; }
+    var list = (st.aiBattleLog || []).slice();
+    st.aiBattleLog = [];
+    if (list.length) { try { saveGame(true); } catch (eSv) { /* 무시 — 소비한 기록을 저장본에도 비운다 */ } }
+    if (!list.length) { cb(); return false; }
+    if (!aiWarEnabled()) { cb(); return false; }
+    return aiWarPlay(list, cb);
+  }
+
   function renderMap() {
     var g = $('mapin');
     var h = '';
@@ -5112,6 +5383,14 @@
           return '주공, ' + esc(tgt) + '을(를) ' + mtext + '으로 청하시면 성공 가망이 약 ' + pp + '% 되옵니다. 사신 ' + esc(String(ctx.officer || '')) +
             '의 매력 ' + (off ? (off.charm || 0) : 0) + '·정치 ' + (off ? (off.pol || 0) : 0) + '이(가) 말발을 받치옵니다.';
         };
+        /* 95차 — 적장이 휘하 병력을 거느렸으면 예상 귀순 병력 비율을 알려 준다 */
+        if (foreign && Math.round(tgo.troops || 0) > 0) {
+          var dRatio = 0;
+          try { dRatio = SG3Engine.defectTroopRatio(st, tgo, tgo.faction, st.playerFaction); } catch (eDR) { dRatio = 0; }
+          var dPct = Math.round(dRatio * 100);
+          R.facts.push('휘하 병력 ' + fmt(tgo.troops) + '명 — 등용에 성공하면 귀순 예상 약 ' + dPct + '%(약 ' + fmt(Math.round(tgo.troops * dRatio)) +
+            '명)가 함께 오고, 나머지는 옛 성 예비병력으로 남습니다.');
+        }
         break;
       }
       case 'plot': {
@@ -10470,6 +10749,8 @@
     h += '<button class="row" style="width:100%;text-align:left" data-m="hist"><div class="grow"><div class="nm">역사 이벤트</div><div class="sub">' + esc((SG3Engine.HISTORY_EVENTS || []).map(function (e) { return e.name; }).join(' · ')) + ' — 겪은 이야기 다시 보기</div></div></button>';
     /* 83차 H2 — 설정: 이번 달 행동이 남았을 때 「다음 달로」 확인 창 켜기/끄기 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="turnconfirm"><div class="grow"><div class="nm">다음 달 확인 창 — ' + (turnConfirmOn ? '켜짐' : '꺼짐') + '</div><div class="sub">행동 가능한 장수가 남으면 “이번 달 행동 N개가 남아 있습니다. 다음 달로 넘어갈까요?” 창을 띄운다</div></div></button>';
+    /* 95차 — 설정: 다른 나라끼리 싸운 전투를 지도 위에 차례로 보여 줄지 */
+    h += '<button class="row" style="width:100%;text-align:left" data-m="aiwaranim" id="menu-aiwar"><div class="grow"><div class="nm">⚔️ 타국 전쟁 연출 — ' + (aiWarOn ? '켜짐' : '끔') + '</div><div class="sub">다른 나라끼리 전쟁이 나면 지도 위에 진군 화살표·교전 불꽃과 승패 배너를 차례로 보여 준다 (약 1.2초씩 · 건너뛰기 가능)</div></div></button>';
     /* 84차 — 설정: 장수 수명(자연사) 켜기/끄기 + 군사의 조언 다시 보기 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="lifespan"><div class="grow"><div class="nm">장수 수명(자연사) — ' + (st && st.lifespan === false ? '꺼짐' : '켜짐') + '</div><div class="sub">장수도 나이를 먹어 60~80세 전후로 병사한다 (군주는 후계자가 승계 · 설정에서 끌 수 있다)</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="advguide"><div class="grow"><div class="nm">🧭 군사의 조언 다시 보기</div><div class="sub">첫 플레이 안내를 처음부터 다시 보여 준다</div></div></button>';
@@ -10490,6 +10771,7 @@
         if (m === 'log') showLog();
         if (m === 'hist') openHistoryList();
         if (m === 'turnconfirm') { setTurnConfirm(!turnConfirmOn); toast('다음 달 확인 창 — ' + (turnConfirmOn ? '켜짐' : '꺼짐')); showMenu(); return; }
+        if (m === 'aiwaranim') { setAiWar(!aiWarOn); toast('타국 전쟁 연출 — ' + (aiWarOn ? '켜짐' : '끔')); showMenu(); return; }
         if (m === 'lifespan') {
           var nowOn = SG3Engine.setLifespan(st, !(st && st.lifespan !== false));
           toast('장수 수명(자연사) — ' + (nowOn ? '켜짐' : '꺼짐') + (nowOn ? '' : ' (이제 장수는 수명으로 죽지 않는다)'));
@@ -10921,12 +11203,18 @@
       if (showPendingEvents(afterTurnTail)) return;
       afterTurnTail();
     };
-    if (showPending68(function () {
-      if (showHarvestNotice(tail)) return;       /* 92차 — 수확 안내 창 (1월 금 · 7월 쌀) */
+    /* 95차 — 타국 전쟁 연출: 수확 안내(92차)를 닫은 뒤 이번 달 다른 나라끼리 싸운 기록을 지도에서 차례로 보여 주고,
+       끝나면(또는 건너뛰면) 역사 이벤트·알림으로 이어진다 */
+    var afterWar = function () {
+      if (aiWarFromState(tail)) return;
       tail();
+    };
+    if (showPending68(function () {
+      if (showHarvestNotice(afterWar)) return;       /* 92차 — 수확 안내 창 (1월 금 · 7월 쌀) */
+      afterWar();
     })) return;
-    if (showHarvestNotice(tail)) return;
-    tail();
+    if (showHarvestNotice(afterWar)) return;
+    afterWar();
   }
   function afterLoadChain() {
     var tail = function () { showPendingEvents(); showHarvestNotice(); };
@@ -11529,6 +11817,37 @@
       visible: function () { var el = $('advguide'); return !!(el && !el.classList.contains('hidden')); },
       pendingDeaths: showPendingDeaths,
       pendingRebellions: showPendingRebellions
+    },
+    /* 93차 → 95차 — ☰ 메뉴 '조언 확인 — 주요(기본) / 전체 / 끔' (localStorage: samgukji3_advisor_confirm)
+       · 95차 — 타국 전쟁 연출 토글: localStorage samgukji3_ai_war_anim (기본 켜짐) */
+    /* 지도 타국 전쟁 연출 (95차 — 테스트·디버깅용) */
+    aiWar: {
+      KEY: AIWAR_KEY,
+      ms: function () { return AIWAR_MS; },
+      max: function () { return AIWAR_MAX; },
+      enabled: aiWarEnabled,
+      set: setAiWar,
+      toggle: function () { return setAiWar(!aiWarOn); },
+      play: aiWarPlay,
+      next: aiWarNext,
+      end: aiWarEndAll,
+      fromState: aiWarFromState,
+      label: aiWarLabel,
+      active: function () { return !!aiWarState; },
+      state: function () {
+        var s = aiWarState;
+        if (!s) return null;
+        var cur = s.list[s.idx] || null;
+        return { idx: s.idx, total: s.total, played: s.list.length, overflow: s.overflow, summary: s.summary,
+          cur: cur, label: aiWarLabel(cur) };
+      },
+      layer: function () { var g = $('aiwarfx'); return g ? g.innerHTML : ''; },
+      banner: function () {
+        var b = $('aiwarban');
+        if (!b || b.className.indexOf('hidden') >= 0) return null;
+        return { text: (b.querySelector('.awb-txt') || {}).textContent || '', counter: (b.querySelector('.awb-n') || {}).textContent || '',
+          cls: b.className, skip: !!b.querySelector('.awb-skip') };
+      }
     },
     /* 92차 — 명령 실행 전 군사·참모 조언 확인 (테스트·디버깅용) */
     advisorConfirm: {

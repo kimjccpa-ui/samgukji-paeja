@@ -168,6 +168,40 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
 #map .mfx-lb{font-family:var(--f-title);font-size:11px;fill:#fff3cf;text-anchor:middle;
   stroke:rgba(30,20,6,.8);stroke-width:2.6px;paint-order:stroke}
 #map .mfx-ico.tr .mfx-halo{fill:rgba(160,214,238,.26);stroke:#bfe4f4}
+/* ── 95차 — 타국 전쟁 연출 (AI vs AI): 진군 화살표 · 교전 불꽃 · 승패 배너 ── */
+#aiwarfx{pointer-events:none}
+#map .aw-arr-glow{fill:none;stroke-width:15;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:.24}
+#map .aw-arr-casing{fill:none;stroke:rgba(14,9,3,.9);stroke-width:9.6;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:.9}
+#map .aw-arr{fill:none;stroke-width:6.2;stroke-linecap:round;stroke-linejoin:round}
+#map .aw-head{stroke:rgba(18,12,4,.9);stroke-width:1.5;stroke-linejoin:round;opacity:0;
+  transform-box:fill-box;animation:awhead .22s ease-out .66s forwards}
+@keyframes awhead{from{opacity:0}to{opacity:1}}
+#map .aw-from{fill:none;stroke:#fff3c4;stroke-width:2.4;stroke-dasharray:5 6;stroke-opacity:.9;
+  transform-box:fill-box;transform-origin:center;animation:awspin 1.3s linear infinite}
+@keyframes awspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+#map .aw-ring{fill:none;stroke:#ffe08a;stroke-width:2.8;transform-box:fill-box;transform-origin:center;
+  animation:awring 1.05s ease-out infinite}
+#map .aw-ring.r2{stroke:#ff9a52;animation-delay:.3s}
+@keyframes awring{0%{transform:scale(.3);opacity:.95}100%{transform:scale(1.95);opacity:0}}
+#map .aw-flame{font-size:20px;text-anchor:middle;pointer-events:none;
+  transform-box:fill-box;transform-origin:center;animation:awflame 1.02s ease-in-out infinite}
+@keyframes awflame{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2.5px) scale(1.16)}}
+#aiwarban{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:22;
+  width:max-content;max-width:calc(100% - 16px);display:flex;align-items:center;gap:7px;padding:5px 8px 5px 11px;border-radius:9px;
+  border:1.5px solid rgba(201,162,75,.9);background:linear-gradient(180deg,rgba(30,22,10,.95),rgba(11,9,6,.95));
+  box-shadow:0 0 0 1px rgba(18,12,4,.92),0 0 14px rgba(240,212,138,.2);color:#ffe6a6;
+  font-family:var(--f-title);font-size:12.5px;line-height:1.35;white-space:nowrap;cursor:pointer}
+#aiwarban.hidden{display:none !important}
+#aiwarban .awb-txt{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+#aiwarban .awb-n{font-family:var(--f-num);font-size:10.5px;color:#cbbd9a;flex:0 0 auto}
+#aiwarban .awb-skip{flex:0 0 auto;min-height:28px;padding:2px 8px;border-radius:7px;border:1px solid rgba(201,162,75,.65);
+  background:rgba(201,162,75,.18);color:#f0d48a;font-family:var(--f-title);font-size:11px;white-space:nowrap}
+#aiwarban .awb-skip:active{filter:brightness(1.35)}
+#aiwarban.cap{border-color:#ff8f5e;background:linear-gradient(180deg,rgba(70,24,10,.96),rgba(22,8,4,.96));color:#ffd6ae;
+  box-shadow:0 0 0 1px rgba(44,14,4,.9),0 0 16px rgba(255,120,60,.42);font-size:13.5px}
+#aiwarban.sum{border-color:rgba(201,162,75,.6);color:#e2d7bd}
+/* 연출 중에는 지도 주변 버튼·범례를 잠시 숨겨 배너와 겹치지 않게 한다 */
+#mapwrap.aiwar-on #legend,#mapwrap.aiwar-on .regions,#mapwrap.aiwar-on .mapctl,#mapwrap.aiwar-on #quickbar,#mapwrap.aiwar-on #scrollban{opacity:0;pointer-events:none}
 #map .city text.nm{
   font-family:var(--f-title);fill:#211a10;paint-order:stroke;stroke:rgba(246,236,209,.82);stroke-width:3.4px;
   stroke-linejoin:round;text-anchor:middle;pointer-events:none;

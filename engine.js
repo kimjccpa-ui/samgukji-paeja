@@ -1352,7 +1352,7 @@ var SG3Engine = (function () {
       var rt = 3 + Math.floor((off.force + off.land) / 90);
       c.train = clamp(c.train + rt, 0, 100);
       if (off.name) setTrain(st, off.name, trainOf(st, off.name) + rt);   // 태수 부대도 함께 조련된다
-      acts.push({ k: 'train', d: '훈련 +' + rt + ' (예비 훈련 ' + c.train + ' · ' + off.name + ' ' + trainOf(st, off.name) + ')' });
+      acts.push({ k: 'train', d: '훈련 +' + rt + ' (예비 훈련 ' + Math.round(c.train) + ' · ' + off.name + ' ' + Math.round(trainOf(st, off.name)) + ')' });
     }
     if (acts.length < DELEG_MAX_ACTS && c.def < 95 && c.gold >= DELEG_REPAIR_GOLD) {
       c.gold -= DELEG_REPAIR_GOLD;
@@ -2344,6 +2344,20 @@ var SG3Engine = (function () {
         if (dbt) how += ' · 설전 ' + dbt.grade + (dbt.instant ? ' 즉시 성사' : ' ' + (dbt.chance >= 0 ? '+' : '') + dbt.chance + '%');
         if (roll(chance)) {
           var old = st.officers[target].city;
+          var oldCityObj = st.cities[old];
+          var oldRsvBefore = oldCityObj ? reserveOf(st, old) : 0;
+          var oTrainOld = trainOf(st, target);
+          /* 95차 — 적장 등용 성공 시 귀순 비율은 충성·인망을 바꾸기 전 값으로 계산한다 */
+          var defect = null;
+          if (tgtForeign) {
+            var oldTr = Math.max(0, Math.round(to2.troops || 0));
+            if (oldTr > 0) {
+              var dRatio = defectTroopRatio(st, to2, tgtFid, st.playerFaction);
+              var follow = Math.min(oldTr, Math.max(0, Math.round(oldTr * dRatio)));
+              var stay = oldTr - follow;
+              defect = { ratio: dRatio, percent: Math.round(dRatio * 100), oldTroops: oldTr, follow: follow, stay: stay, oldCity: old };
+            }
+          }
           var hbl = bondJoinLoyalty(st, target, st.playerFaction);
           st.officers[target].faction = st.playerFaction;
           st.officers[target].status = 'active';
@@ -2356,12 +2370,29 @@ var SG3Engine = (function () {
           if (giftId) setTreasure(st, giftId, { holder: target });      // 증정한 보물은 그 장수 것이다
           st.stats.recruited++;
           if (tgtForeign) {
+            /* 95차 — 따라온 병력(follow)만 새 성으로 · 나머지(stay)는 옛 성 예비병력으로 (총병력 불변)
+               · 옛 성 총병력에서 follow 만 빼고, 새 성 총병력에 follow 를 더한다
+               · 옛 성에 남은 stay 는 예비병력이 되므로 옛 성 예비 훈련도를 가중 블렌드
+               · 장수의 o.train 은 그대로 승계 — 따라온 병력의 훈련도 */
+            if (defect) {
+              var dFollow = defect.follow, dStay = defect.stay;
+              if (oldCityObj) {
+                oldCityObj.troops = Math.max(0, Math.round(oldCityObj.troops || 0) - dFollow);
+                if (dStay > 0) oldCityObj.train = blendTrain(oldCityObj.train, oldRsvBefore, oTrainOld, dStay);
+              }
+              st.officers[target].troops = dFollow;
+              city.troops = Math.round(city.troops || 0) + dFollow;
+              detail = { kind: 'hire', defect: defect };
+            }
             /* 타국 성에서 빼내왔다 — 그 나라와의 사이가 나빠진다 */
             relAdd(st, st.playerFaction, tgtFid || old, -12);
             st.officers[target].loyalty = clamp(st.officers[target].loyalty - 10, 30, 100);
             msg = '등용 성공(' + how + ') — ' + tgtCityName + '의 장수 ' + target + '을(를) 빼내왔다! ' +
               st.factions[st.playerFaction].name + '의 휘하로 들어왔다. (충성 ' + st.officers[target].loyalty + ')' +
-              (giftId ? ' · ' + giftId + ' 증정' : '');
+              (giftId ? ' · ' + giftId + ' 증정' : '') +
+              (defect ? (defect.follow > 0
+                ? ' · 휘하 병력 ' + fmtNum(defect.follow) + '명(' + defect.percent + '%)도 함께 귀순했다 · 나머지 ' + fmtNum(defect.stay) + '명은 옛 성 예비병력으로 남았다'
+                : ' · 휘하 병력은 옛 주군을 떠나지 않았다(옛 성 예비병력 ' + fmtNum(defect.stay) + '명)') : '');
             notice(st, '⚑ ' + tgtCityName + '의 ' + target + '을(를) 등용했다!');
           } else {
             msg = '등용 성공(' + how + ') — ' + target + '이(가) ' + st.factions[st.playerFaction].name + '의 휘하로 들어왔다! (충성 ' + st.officers[target].loyalty + ')' +
@@ -3143,6 +3174,25 @@ var SG3Engine = (function () {
     chance += (factionBuff(st, st.playerFaction).hire || 0);
     chance += diffMods(st).diploBonus;            // 76차 — 난이도: 하 +10 · 상 −8
     return clamp(chance, 5, 95);
+  }
+  /* ---------- 95차 — 적장 등용 시 휘하 병력 귀순 비율 ----------
+     타국 성의 장수를 빼내오는 데 성공하면 그의 병력 중 일부가 따라온다.
+       · 장수 인망(매력)이 높을수록 ↑ · 옛 군주에 대한 충성이 낮을수록 ↑
+       · 옛 군주 인망이 낮을수록 ↑ · 등용한 새 군주 인망이 높을수록 ↑
+     결과는 0 ~ 0.60 (최대 60%). 나머지 병력은 옛 성의 예비병력으로 남는다. */
+  function defectTroopRatio(st, o, oldOwnerFid, newOwnerFid) {
+    if (!st || !o) return 0;
+    var base = (o.name && SG3.OFF[o.name]) || {};
+    var charm = typeof base.charm === 'number' ? base.charm : 50;
+    var loyalty = typeof o.loyalty === 'number' ? o.loyalty : 60;
+    function lordCharm(fid) {
+      var f = st.factions && fid ? st.factions[fid] : null;
+      var rb = f && f.ruler ? SG3.OFF[f.ruler] : null;
+      return (rb && typeof rb.charm === 'number') ? rb.charm : 50;
+    }
+    var oldC = lordCharm(oldOwnerFid), newC = lordCharm(newOwnerFid);
+    var ratio = 0.15 + (charm - 60) / 250 + (75 - loyalty) / 160 + (newC - oldC) / 250;
+    return clamp(ratio, 0, 0.60);
   }
   /* 등용 후보 — 이 성의 재야 인재 + 도로로 이어진 타국 성의 현역 장수(군주 제외) */
   function hireCandidates(st, cityName) {
@@ -4610,15 +4660,16 @@ var SG3Engine = (function () {
     st.phase = 'ai';
     st.pendingBattles = [];
     st.pendingRevolts = [];
+    st.aiBattleLog = [];              /* 95차 — 이번 달 타국 전쟁 기록 (다른 나라끼리의 전투만) */
     aiPhase(st);
     if (st.pendingBattles.length) {
       st.phase = 'battle';
       st.pendingEnd = true;
-      return { ok: true, battles: st.pendingBattles.slice(), paused: true };
+      return { ok: true, battles: st.pendingBattles.slice(), paused: true, aiBattles: st.aiBattleLog.slice() };
     }
     var fr = finishMonth(st);
-    if (fr && fr.revolts && fr.revolts.length) return { ok: true, battles: [], revolts: fr.revolts, paused: true };
-    return { ok: true, battles: [], paused: false };
+    if (fr && fr.revolts && fr.revolts.length) return { ok: true, battles: [], revolts: fr.revolts, paused: true, aiBattles: st.aiBattleLog.slice() };
+    return { ok: true, battles: [], paused: false, aiBattles: st.aiBattleLog.slice() };
   }
 
   function resumeAfterBattles(st) {
@@ -4626,8 +4677,8 @@ var SG3Engine = (function () {
     st.pendingBattles = [];
     st.pendingEnd = false;
     var fr = finishMonth(st);
-    if (fr && fr.revolts && fr.revolts.length) return { ok: true, revolts: fr.revolts, paused: true };
-    return { ok: true, paused: false };
+    if (fr && fr.revolts && fr.revolts.length) return { ok: true, revolts: fr.revolts, paused: true, aiBattles: (st.aiBattleLog || []).slice() };
+    return { ok: true, paused: false, aiBattles: (st.aiBattleLog || []).slice() };
   }
 
   /* 월말 처리 → (민란이 있으면 대응 대기) → 달 넘김 */
@@ -4648,7 +4699,7 @@ var SG3Engine = (function () {
     st.phase = 'player';
     st.pendingEnd = false;
     completeMonth(st);
-    return { ok: true };
+    return { ok: true, aiBattles: (st.aiBattleLog || []).slice() };
   }
 
   /* ---------- 연도별 재야 인물 등장 ----------
@@ -6169,6 +6220,20 @@ var SG3Engine = (function () {
     var awAI = Math.round(aiAtkLoss * WOUNDED_RATE), dwAI = Math.round(aiDefLoss * WOUNDED_RATE);
     if (awAI > 0) addWounded(from, awAI);
     if (dwAI > 0) addWounded(to, dwAI);
+    /* 95차 — 타국 전쟁 연출용 기록 (플레이어가 포함되지 않은 AI vs AI 전투)
+       이번 달(턴)에 일어난 AI 전투만 모은다 — endTurn 이 시작할 때 비운다. */
+    if (f && f.id && f.id !== st.playerFaction) {
+      if (!st.aiBattleLog) st.aiBattleLog = [];
+      var defF = oldOwner ? st.factions[oldOwner] : null;
+      st.aiBattleLog.push({
+        from: atk.from, to: atk.to,
+        atkFid: f.id, atkName: f.name, atkColor: f.color || '#d6a24a',
+        defFid: oldOwner || null, defName: (defF && defF.name) || '재야',
+        defColor: (defF && defF.color) || '#9a8f78',
+        atkWon: !!win, captured: !!win,
+        atkLoss: aiAtkLoss, defLoss: aiDefLoss
+      });
+    }
     syncOfficerCities(st);
     /* 65차 — applyBattleResult 와 같은 마무리:
        태수 갱신 → 양측 군주 교체(군주가 포로가 됐으면 남은 장수 중에서) → 승자 AI 가 포로를 처리(항복/석방).
@@ -6664,9 +6729,16 @@ var SG3Engine = (function () {
     var months = troops > 0 ? Math.floor(c.food / (troops * (C.FOOD_PER_MONTH / 1000))) : 0;
     var d = '군량 1,000석에 매입 ' + fmtNum(Math.round(mk.foodBuy * FOOD_PRICE_LOT)) + '금, 매출 ' + fmtNum(Math.round(mk.foodSell * FOOD_PRICE_LOT)) + '금이옵니다. ';
     var tone = 'info';
-    if (mk.foodBuy >= 0.068) {      // 93차 — 1,000석당 68금 이상(평소 약 63금)
+    var priceHigh = mk.foodBuy >= 0.068;     // 93차 — 1,000석당 68금 이상(평소 약 63금)
+    var lateSummer = (st.month === 8 || st.month === 9);
+    if (priceHigh) {
       tone = 'warn';
-      d += '평소(약 63금)보다 비싼 장이옵니다. 주공께서는 지금 사지 마시고, 값이 내려갈 때(7월 수확 뒤) 비축하소서.';
+      if (lateSummer) {
+        /* 95차 — 수확 직후라도 지금 시세가 비싸면 "값이 싸옵니다" 를 붙이지 않는다 (문구 모순 제거) */
+        d += '평소(약 63금)보다 비싼 장이옵니다. 수확 직후지만 지금은 값이 비싼 편이오니 내려갈 때 비축하소서.';
+      } else {
+        d += '평소(약 63금)보다 비싼 장이옵니다. 주공께서는 지금 사지 마시고, 값이 내려갈 때(7월 수확 뒤) 비축하소서.';
+      }
     } else if (mk.foodBuy <= 0.05) {   // 93차 — 1,000석당 50금 이하
       tone = 'good';
       d += '값이 싼 때이옵니다 — 여유 금이 있거든 지금 사 두심이 이롭사옵니다.';
@@ -6676,7 +6748,7 @@ var SG3Engine = (function () {
     d += ' 병량 ' + fmtNum(c.food) + '석은 약 ' + (months > 90 ? '90개월 이상' : months + '개월') + '치이옵니다.';
     if (st.month >= 4 && st.month <= 6) d += ' 수확(7월) 전이오니 7월까지 버틸 양은 남겨 두소서.';
     else if (st.month === HARVEST_FOOD_MONTH) d += ' 이달에 쌀 수확이 들어오옵니다.';
-    else if (st.month === 8 || st.month === 9) d += ' 수확 직후라 값이 싸옵니다 — 비축하기에 좋사옵니다.';
+    else if (lateSummer && !priceHigh) d += ' 수확 직후라 값이 싸옵니다 — 비축하기에 좋사옵니다.';
     if (troops > 0 && months < 3) d += ' 병량이 3개월치에도 미치지 못하오니 매입하시거나 매출을 줄이소서.';
     return { t: '계절과 쌀 시세', d: d, tone: tone };
   }
@@ -6687,7 +6759,8 @@ var SG3Engine = (function () {
     if (c.order <= 40) w.push('민충이 ' + c.order + '까지 떨어졌으니 민란의 조짐이옵니다 — 순찰(쌀 ' + fmtNum(patrolFood(c)) + '석)이나 세율 인하로 달래소서');
     if (rate >= 75) w.push('세율이 ' + rate + '%나 되오니 매달 민충이 떨어지옵니다');
     if (c.flood < 250) w.push('치수가 ' + c.flood + '이오니 홍수·가뭄에 약하옵니다');
-    if (c.train < 55) w.push('훈련이 ' + c.train + '에 그쳐 전투력이 낮사옵니다(훈련은 이제 무료이옵니다)');
+    /* 95차 — 훈련도는 소수로 저장되므로 표시는 정수 반올림 (77.342… → 77) */
+    if (c.train < 55) w.push('훈련이 ' + Math.round(c.train) + '에 그쳐 전투력이 낮사옵니다(훈련은 이제 무료이옵니다)');
     if (c.def < 40) w.push('방어가 ' + c.def + '이오니 성문이 얇사옵니다 — 보수로 성벽을 쌓으소서');
     if (c.troops < 4000) w.push('병력이 ' + fmtNum(c.troops) + '명뿐이오니 너무 적사옵니다');
     if (c.food < 20000) w.push('병량이 ' + fmtNum(c.food) + '석뿐이온데, 다하거든 탈영하옵니다');
@@ -6696,7 +6769,7 @@ var SG3Engine = (function () {
     }
     if (!w.length) {
       return { t: '내정·군사 경보', tone: 'good',
-        d: '경보 없음이옵니다 — 민충 ' + c.order + ', 치수 ' + c.flood + ', 훈련 ' + c.train + ', 세율 ' + rate + '%로 성은 안정되옵니다.' };
+        d: '경보 없음이옵니다 — 민충 ' + c.order + ', 치수 ' + c.flood + ', 훈련 ' + Math.round(c.train) + ', 세율 ' + rate + '%로 성은 안정되옵니다.' };
     }
     return { t: '내정·군사 경보', d: w.join(' · ') + '.', tone: 'warn' };
   }
@@ -7923,6 +7996,7 @@ var SG3Engine = (function () {
     appointExecutor: appointExecutor,
     appointActorCheck: appointActorCheck,
     hireChance: hireChance,
+    defectTroopRatio: defectTroopRatio,
     battlePlan: battlePlan,
     /* 출진 지참 물자 (51차) */
     sortieSuggest: sortieSuggest,
