@@ -163,7 +163,7 @@ var SG3Engine = (function () {
   var HARVEST_GOLD_MONTH = 1;      // 금(상업) 수확
   var HARVEST_FOOD_MONTH = 7;      // 92차 — 쌀(군량) 수확 (10월 → 7월 진입 시 입금) · 금은 1월 진입 시
   var HARVEST_GOLD_K = 2.6;        // 81차 — 금 수확 계수 (상업 기반) · 0.85 → 2.6 (약 3배, 평원 541·50% 기준 ~500금대)
-  var HARVEST_FOOD_K = 88;         // 92차 — 쌀 수확 계수 (농지 기반) · 82차 44 → 88 (7월 쌀 수확 2배 상향)
+  var HARVEST_FOOD_K = 132;        // 93차 — 쌀 수확 계수 (농지 기반) · 82차 44 → 92차 88 → 93차 132 (82차 대비 3배)
 
   function ri(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -174,17 +174,19 @@ var SG3Engine = (function () {
     return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
   function round2(v) { return Math.round(v * 100) / 100; }
+  function round3(v) { return Math.round(v * 1000) / 1000; }
 
   /* ---------- 상인 시세 ----------
-     82차 — 군량 10배 스케일업: 쌀 단가는 1석당 금의 1/10 (1,000석당 금 110~260).
-     금 가치와 교환 비율은 그대로다 — 쌀 10배가 옛 쌀 1배와 같은 금. */
+     82차 — 군량 10배 스케일업: 쌀 단가는 1석당 금의 1/10.
+     93차 — 금 1당 군량 교환비 3배(시세 3배 인하): 1,000석당 매입 37~87금.
+     소수 셋째 자리(round3)로 1,000석당 정수가격(37~87금)을 그대로 표현한다. */
   var FOOD_PRICE_LOT = 1000;             // 상인 시세 표시·매매 버튼 단위 (1,000석)
-  var FOOD_PRICE_BUY_MIN = 0.11, FOOD_PRICE_BUY_MAX = 0.26;   // 1석당 금 (옛 1.1~2.6 ÷ 10)
+  var FOOD_PRICE_BUY_MIN = 0.037, FOOD_PRICE_BUY_MAX = 0.087;   // 1석당 금 (1,000석당 37~87금)
   function rollPrices() {
-    var fb = round2(FOOD_PRICE_BUY_MIN + Math.random() * (FOOD_PRICE_BUY_MAX - FOOD_PRICE_BUY_MIN));
+    var fb = round3(FOOD_PRICE_BUY_MIN + Math.random() * (FOOD_PRICE_BUY_MAX - FOOD_PRICE_BUY_MIN));
     return {
       foodBuy: fb,
-      foodSell: round2(fb * (0.58 + Math.random() * 0.14)),
+      foodSell: round3(fb * (0.58 + Math.random() * 0.14)),
       horse: ri(25, 45),
       crossbow: ri(25, 45),
       heavy: ri(60, 95)
@@ -195,9 +197,9 @@ var SG3Engine = (function () {
   function driftPrice(c) {
     if (!c.mk) { c.mk = rollPrices(); return c.mk; }
     var m = c.mk;
-    var fb = clamp(round2(m.foodBuy + (Math.random() * 0.07 - 0.035)), FOOD_PRICE_BUY_MIN, FOOD_PRICE_BUY_MAX);
+    var fb = clamp(round3(m.foodBuy + (Math.random() * 0.024 - 0.012)), FOOD_PRICE_BUY_MIN, FOOD_PRICE_BUY_MAX);
     m.foodBuy = fb;
-    m.foodSell = round2(fb * (0.58 + Math.random() * 0.14));
+    m.foodSell = round3(fb * (0.58 + Math.random() * 0.14));
     m.horse = clamp(m.horse + ri(-5, 5), 25, 45);
     m.crossbow = clamp(m.crossbow + ri(-5, 5), 25, 45);
     m.heavy = clamp(m.heavy + ri(-7, 7), 60, 95);
@@ -665,6 +667,7 @@ var SG3Engine = (function () {
       pendingEvents: [],     // 아직 보여 주지 않은 역사 이벤트
       stratBonus: 0,         // 계략 성공률 보너스 (삼고초려)
       saveFoodScale: 10,     // 82차 — 군량 10배 스케일업 세이브 표식 (옛 세이브는 migrate 에서 한 번만 ×10)
+      saveFoodPriceScale: 3, // 93차 — 군량 시세 3배 인하 세이브 표식 (옛 세이브는 migrate 에서 한 번만 ÷3)
       /* 68차 — ② 헌제 옹립 · 세력 작위 · 관직 */
       emperorCity: (SG3.EMPEROR_BY_SCENARIO && SG3.EMPEROR_BY_SCENARIO[sc.id]) || null,
       emperorFaction: null,
@@ -6623,10 +6626,10 @@ var SG3Engine = (function () {
     var months = troops > 0 ? Math.floor(c.food / (troops * (C.FOOD_PER_MONTH / 1000))) : 0;
     var d = '군량 1,000석에 매입 ' + fmtNum(Math.round(mk.foodBuy * FOOD_PRICE_LOT)) + '금, 매출 ' + fmtNum(Math.round(mk.foodSell * FOOD_PRICE_LOT)) + '금이옵니다. ';
     var tone = 'info';
-    if (mk.foodBuy >= 0.205) {      // 82차 — 옛 2.05금/석 의 10배 스케일 기준
+    if (mk.foodBuy >= 0.068) {      // 93차 — 1,000석당 68금 이상(평소 약 63금)
       tone = 'warn';
-      d += '평소(약 190금)보다 비싼 장이옵니다. 주공께서는 지금 사지 마시고, 값이 내려갈 때(7월 수확 뒤) 비축하소서.';
-    } else if (mk.foodBuy <= 0.15) {
+      d += '평소(약 63금)보다 비싼 장이옵니다. 주공께서는 지금 사지 마시고, 값이 내려갈 때(7월 수확 뒤) 비축하소서.';
+    } else if (mk.foodBuy <= 0.05) {   // 93차 — 1,000석당 50금 이하
       tone = 'good';
       d += '값이 싼 때이옵니다 — 여유 금이 있거든 지금 사 두심이 이롭사옵니다.';
     } else {
@@ -6634,8 +6637,8 @@ var SG3Engine = (function () {
     }
     d += ' 병량 ' + fmtNum(c.food) + '석은 약 ' + (months > 90 ? '90개월 이상' : months + '개월') + '치이옵니다.';
     if (st.month >= 4 && st.month <= 6) d += ' 수확(7월) 전이오니 7월까지 버틸 양은 남겨 두소서.';
-    else if (st.month === 9) d += ' 이달에 쌀 수확이 들어오옵니다.';
-    else if (st.month === 10 || st.month === 11) d += ' 수확 직후라 값이 싸옵니다 — 비축하기에 좋사옵니다.';
+    else if (st.month === HARVEST_FOOD_MONTH) d += ' 이달에 쌀 수확이 들어오옵니다.';
+    else if (st.month === 8 || st.month === 9) d += ' 수확 직후라 값이 싸옵니다 — 비축하기에 좋사옵니다.';
     if (troops > 0 && months < 3) d += ' 병량이 3개월치에도 미치지 못하오니 매입하시거나 매출을 줄이소서.';
     return { t: '계절과 쌀 시세', d: d, tone: tone };
   }
@@ -6942,6 +6945,21 @@ var SG3Engine = (function () {
         }
       });
       st.saveFoodScale = 10;
+    }
+    /* 93차 — 군량 시세 3배 인하: 옛 시세(1,000석당 87금 초과)는 한 번만 ÷3 하고 새 범위로 클램프.
+       이미 옮긴 세이브를 다시 불러도 두 번 나누지 않는다. */
+    if (st.saveFoodPriceScale !== 3) {
+      Object.keys(cs).forEach(function (cn) {
+        var c93 = cs[cn];
+        if (!c93 || !c93.mk) return;
+        var fb93 = Number(c93.mk.foodBuy) || 0;
+        if (fb93 > FOOD_PRICE_BUY_MAX) {
+          fb93 = clamp(round3(fb93 / 3), FOOD_PRICE_BUY_MIN, FOOD_PRICE_BUY_MAX);
+          c93.mk.foodBuy = fb93;
+          c93.mk.foodSell = clamp(round3((Number(c93.mk.foodSell) || 0) / 3), 0, round3(fb93 * 0.72));
+        }
+      });
+      st.saveFoodPriceScale = 3;
     }
     Object.keys(cs).forEach(function (cn) {
       var c = cs[cn];
@@ -7955,7 +7973,10 @@ var SG3Engine = (function () {
     clamp: clamp,
     pricesOf: pricesOf,
     rollPrices: rollPrices,
+    driftPrice: driftPrice,
     FOOD_PRICE_LOT: FOOD_PRICE_LOT,
+    FOOD_PRICE_BUY_MIN: FOOD_PRICE_BUY_MIN,
+    FOOD_PRICE_BUY_MAX: FOOD_PRICE_BUY_MAX,
     foodPricePerLot: foodPricePerLot,
     migrate: migrate,
     /* 세율 */
