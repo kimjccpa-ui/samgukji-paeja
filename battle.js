@@ -20,6 +20,15 @@ var SG3Battle = (function () {
   /* 성벽 위 수비 — 성벽 칸(w)에 올라선 수비군이 받는 피해를 38% 줄인다.
      공격군은 성벽을 넘지 못하고 성문을 부수거나 성문 통로로만 성 안에 들어간다. */
   var WALL_GUARD = 0.62, WALL_GUARD_PCT = 38;
+  /* 94차 — 성벽 방어(성의 def)는 999까지는 그대로 반영하고, 1,000~3,000 구간은 1/4만 반영해
+     성문 내구도·수비 시작 사기가 3,000에서도 폭주하지 않게 잇는다(999→999 · 3,000→1,499.25).
+     · 성문 내구도 380 + def × 6 : 999에서 6,374 → 3,000에서 9,374(+47%)
+     · 수비 시작 사기 105 + def ÷ 12 : 999에서 188 → 3,000에서 230 */
+  var DEF_LEGACY_MAX = 999;
+  function defBattleEff(d) {
+    d = Math.max(0, Number(d) || 0);
+    return d <= DEF_LEGACY_MAX ? d : DEF_LEGACY_MAX + (d - DEF_LEGACY_MAX) / 4;
+  }
   /* 치명타 — 낮은 확률로 한 번 더 크게 때린다 (무쌍 특기는 조금 더 자주) */
   var CRIT_P = 12, CRIT_UNMATCHED_P = 8, CRIT_BOOST = 0.25;
 
@@ -368,7 +377,7 @@ var SG3Battle = (function () {
     }[kind] || { h: 0.10, f: 0.28, m: 0.34, r: 0.37 };
 
     function pushCell(t) {
-      var hp = t === 'g' ? Math.round(380 + city.def * 6) : 0;
+      var hp = t === 'g' ? Math.round(380 + defBattleEff(city.def) * 6) : 0;
       g.push({ t: t, gateHp: hp, gateMax: hp, fire: 0 });
     }
 
@@ -641,7 +650,7 @@ var SG3Battle = (function () {
     defPlan.forEach(function (pl, i) {
       var o = SG3Engine.officerObj(st, pl.n);
       var sp = DEF_SPOTS[i % DEF_SPOTS.length];
-      var built2 = buildUnit(o, 'def', 'D' + i, pl.t, to, sp[0], sp[1], 105 + Math.round(to.def / 12) + defMoralBuff);
+      var built2 = buildUnit(o, 'def', 'D' + i, pl.t, to, sp[0], sp[1], 105 + Math.round(defBattleEff(to.def) / 12) + defMoralBuff);
       b.units.push(built2.unit);
       if (built2.reserve) b.reserves.push(built2.reserve);
     });
@@ -3422,6 +3431,9 @@ var SG3Battle = (function () {
     COLLAB_BONUS: COLLAB_BONUS,
     RIVAL_MORALE_UP: RIVAL_MORALE_UP,
     RIVAL_MORALE_DOWN: RIVAL_MORALE_DOWN,
-    RIVAL_DUEL_BONUS: RIVAL_DUEL_BONUS
+    RIVAL_DUEL_BONUS: RIVAL_DUEL_BONUS,
+    /* 94차 — 성벽 방어 3,000 스케일(검증용 공개) */
+    defBattleEff: defBattleEff,
+    DEF_LEGACY_MAX: DEF_LEGACY_MAX
   };
 })();

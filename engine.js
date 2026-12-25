@@ -35,7 +35,13 @@ var SG3Engine = (function () {
     REVOLT_GOLD: 100,           // 반란 계략에 얹는 군자금 (200 → 100)
     MAX_UNITS: 5,
     WEAPON_PER: 100,         // 병사 100명당 무기 1점
-    DEF_MAX: 999,            // 성벽 방어(보수) 상한 — 성문 내구도·방어 배율이 함께 올라간다
+    /* 94차 — 도시 내정 상한: 토지·상업·방어 3,000 · 치수 1,000(기존 유지) · 민충 100(비율 지표) */
+    DEV_MAX: 3000,           // 토지·상업·방어 공통 상한
+    LAND_MAX: 3000,          // 토지(개간) 상한
+    COMM_MAX: 3000,          // 상업 상한
+    DEF_MAX: 3000,           // 성벽 방어(보수) 상한 — 성문 내구도·방어 배율이 함께 올라간다
+    FLOOD_MAX: 1000,         // 치수 상한 — 94차 사용자 확정: 치수는 1,000까지 (재해 곡선 0~1000 유지)
+    ORDER_MAX: 100,          // 민충 상한 — 비율 지표
     TRAIN_DEFAULT: 50,       // 장수 훈련도 기본값 (옛 세이브·정보 없는 장수)
     RECRUIT_TRAIN: 25,       // 갓 징병된 병사의 훈련도 — 예비병력 훈련도를 희석한다
     GOLD_SCOUT: 50,          // 밀정 파견 — 타국 성 하나를 6개월간 엿본다 (100 → 50)
@@ -1278,8 +1284,8 @@ var SG3Engine = (function () {
     var acts = [];
     var plan = [];
     if (SG3.isRiver(c.name) && c.flood < 900) plan.push('flood');
-    if (c.land < 999) plan.push('land');
-    if (c.comm < 999) plan.push('comm');
+    if (c.land < C.LAND_MAX) plan.push('land');          /* 94차 — 위임 개간 상한 3,000 */
+    if (c.comm < C.COMM_MAX) plan.push('comm');          /* 94차 — 위임 상업 상한 3,000 */
     if (c.order < 90) plan.push('patrol');
     for (var i = 0; i < plan.length && acts.length < DELEG_MAX_ACTS; i++) {
       var k = plan[i], a = null;
@@ -1300,16 +1306,16 @@ var SG3Engine = (function () {
         var bonus = off.trait === '내정' ? 1 : 0;
         if (k === 'flood') {
           var rf = 1 + Math.floor((off.pol + off.intel) / 150) + bonus;
-          c.flood = clamp(c.flood + rf, 0, 1000);
+          c.flood = clamp(c.flood + rf, 0, C.FLOOD_MAX);
           c.def = clamp(c.def + 1, 0, C.DEF_MAX);
           a = { k: 'flood', d: '치수 +' + rf + ' (치수 ' + c.flood + ')' };
         } else if (k === 'land') {
           var rl = 1 + Math.floor((off.pol + off.land) / 130) + bonus;
-          c.land = clamp(c.land + rl, 0, 1000);
+          c.land = clamp(c.land + rl, 0, C.LAND_MAX);
           a = { k: 'land', d: '개간 +' + rl + ' (토지 ' + c.land + ')' };
         } else {
           var rc = 1 + Math.floor((off.pol + off.intel) / 140) + bonus;
-          c.comm = clamp(c.comm + rc, 0, 1000);
+          c.comm = clamp(c.comm + rc, 0, C.COMM_MAX);
           a = { k: 'comm', d: '상업 +' + rc + ' (상업 ' + c.comm + ')' };
         }
       }
@@ -1539,7 +1545,7 @@ var SG3Engine = (function () {
   }
   function power(st, fid) {
     var t = 0;
-    /* 방어 효과는 300까지만 세력 전투력에 반영 — 보수로 999까지 쌓아도 힘 계산은 폭주하지 않는다 */
+    /* 방어 효과는 300까지만 세력 전투력에 반영 — 보수로 3,000까지 쌓아도 힘 계산은 폭주하지 않는다 */
     citiesOf(st, fid).forEach(function (c) { t += c.troops + Math.min(c.def || 0, 300) * 20; });
     return t;
   }
@@ -1890,11 +1896,26 @@ var SG3Engine = (function () {
       def: (action === 'devFlood' || action === 'patrol') ? 1 : 0,
       food: action === 'patrol' ? playerFoodCost(st, patrolFood(c)) : 0
     };
-    if (action === 'fortify' && (c.def || 0) >= C.DEF_MAX) plan.blocked = '성벽이 이미 견고하다 (방어 ' + c.def + ' / 최대 ' + C.DEF_MAX + ')';
+    if (action === 'fortify' && (c.def || 0) >= C.DEF_MAX) plan.blocked = '성벽이 이미 견고하다 (방어 ' + c.def + ' / 최대 ' + fmtNum(C.DEF_MAX) + ')';
+    /* 94차 — 토지·상업·치수도 상한에 닿으면 금만 나가고 오르지 않는다 */
+    if (action === 'devLand' && (c.land || 0) >= C.LAND_MAX) plan.blocked = '토지가 이미 최대다 (토지 ' + c.land + ' / 최대 ' + fmtNum(C.LAND_MAX) + ')';
+    if (action === 'devComm' && (c.comm || 0) >= C.COMM_MAX) plan.blocked = '상업이 이미 최대다 (상업 ' + c.comm + ' / 최대 ' + fmtNum(C.COMM_MAX) + ')';
+    if (action === 'devFlood' && (c.flood || 0) >= C.FLOOD_MAX) plan.blocked = '치수가 이미 최대다 (치수 ' + c.flood + ' / 최대 ' + fmtNum(C.FLOOD_MAX) + ')';
     return plan;
   }
   /* 92차 — 훈련 상승폭 (무력+육지): 합 70 → 2.7 · 130 → 5.1 · 190 → 7.5 — perform·조언 모달이 같은 식을 쓴다 */
   function TRAIN_GAIN(o) { var ts = ((o && o.force) || 0) + ((o && o.land) || 0); return 1.5 + Math.max(0, ts - 40) / 25; }
+  /* 94차 — 합동 조련 보조: 예비병력 0명일 때 병력 0명 장수가 보조로 함께 조련하면
+     병력 있는 부대의 훈련 상승폭을 더한다 — 보조 1명당 TRAIN_GAIN × 0.3 (최소 1), 여럿이어도 합계 최대 +2 */
+  function trainHelperBonus(st, crew) {
+    var n = 0;
+    (crew || []).forEach(function (name) {
+      if (troopsOf(st, name) > 0) return;
+      var ho = officerObj(st, name) || SG3.OFF[name] || {};
+      n += Math.max(1, Math.round(TRAIN_GAIN(ho) * 0.3));
+    });
+    return Math.min(2, n);
+  }
   /* 여러 장수의 힘을 모은 상승폭(소수 그대로) — 첫 사람 100%, 보조는 50%씩 더한다
      92차 — 능력치 비례식이 소수라서 여기서 잘라내지 않고, 배율을 다 곱한 뒤 부르는 쪽에서 한 번만 반올림한다 */
   function crewGainRaw(st, crew, fn) {
@@ -2071,36 +2092,39 @@ var SG3Engine = (function () {
 
     switch (action) {
       case 'devLand':
+        if (city.land >= C.LAND_MAX) return fail('토지가 이미 최대다 (토지 ' + city.land + ' / 최대 ' + fmtNum(C.LAND_MAX) + ').');
         cost = devGoldCost('devLand', crew.length, lv.k);
         cost = playerCost(st, cost);           /* 76차 — 난이도 보정 (하 0.8배 · 상 1.15배) */
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         r = devGainAt(st, crew, 'devLand', lv.k);
-        city.land = clamp(city.land + r, 0, 1000);
+        city.land = clamp(city.land + r, 0, C.LAND_MAX);
         msg = city.name + ' 개간 — ' + crewLabel + '의 지휘로 토지 +' + r + ' (현재 ' + city.land + ')' +
           (extra ? ' · ' + (extra + 1) + '명 투입(보조 50%씩)' : '') + lvTag + ' · 금 ' + cost;
         break;
       case 'devComm':
+        if (city.comm >= C.COMM_MAX) return fail('상업이 이미 최대다 (상업 ' + city.comm + ' / 최대 ' + fmtNum(C.COMM_MAX) + ').');
         cost = devGoldCost('devComm', crew.length, lv.k);
         cost = playerCost(st, cost);
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         r = devGainAt(st, crew, 'devComm', lv.k);
-        city.comm = clamp(city.comm + r, 0, 1000);
+        city.comm = clamp(city.comm + r, 0, C.COMM_MAX);
         msg = city.name + ' 상업 — ' + crewLabel + '의 상술로 상업 +' + r + ' (현재 ' + city.comm + ')' +
           (extra ? ' · ' + (extra + 1) + '명 투입(보조 50%씩)' : '') + lvTag + ' · 금 ' + cost;
         break;
       case 'devFlood':
+        if (city.flood >= C.FLOOD_MAX) return fail('치수가 이미 최대다 (치수 ' + city.flood + ' / 최대 ' + fmtNum(C.FLOOD_MAX) + ').');
         cost = devGoldCost('devFlood', crew.length, lv.k);
         cost = playerCost(st, cost);
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         r = devGainAt(st, crew, 'devFlood', lv.k);
-        city.flood = clamp(city.flood + r, 0, 1000);
+        city.flood = clamp(city.flood + r, 0, C.FLOOD_MAX);
         city.def = clamp(city.def + 1, 0, C.DEF_MAX);
         msg = city.name + ' 치수 — ' + crewLabel + '의 공사로 치수 +' + r + ', 방어 +1 (현재 ' + city.flood + ')' +
           (extra ? ' · ' + (extra + 1) + '명 투입(보조 50%씩)' : '') + lvTag + ' · 금 ' + cost;
         break;
       case 'fortify': {
         /* 보수 — 성벽을 쌓아 방어(c.def)를 올리는 토목 내정. 치수와 짝을 이룬다 */
-        if (city.def >= C.DEF_MAX) return fail('성벽이 이미 견고하다 (방어 ' + city.def + ' / 최대 ' + C.DEF_MAX + ').');
+        if (city.def >= C.DEF_MAX) return fail('성벽이 이미 견고하다 (방어 ' + city.def + ' / 최대 ' + fmtNum(C.DEF_MAX) + ').');
         cost = devGoldCost('fortify', crew.length, lv.k);
         cost = playerCost(st, cost);
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
@@ -2108,7 +2132,7 @@ var SG3Engine = (function () {
         var defBefore = city.def;
         city.def = clamp(city.def + r, 0, C.DEF_MAX);
         msg = city.name + ' 보수 — ' + crewLabel + '이(가) 성벽을 쌓아 방어 +' + (city.def - defBefore) +
-          ' (현재 ' + city.def + ' / ' + C.DEF_MAX + ')' + (extra ? ' · ' + (extra + 1) + '명 투입(보조 50%씩)' : '') +
+          ' (현재 ' + city.def + ' / ' + fmtNum(C.DEF_MAX) + ')' + (extra ? ' · ' + (extra + 1) + '명 투입(보조 50%씩)' : '') +
           lvTag + ' · 금 ' + cost;
         break;
       }
@@ -2176,7 +2200,9 @@ var SG3Engine = (function () {
            92차 — 훈련할 병력이 있는 쪽만 오른다:
              · 배정 병력이 0명인 장수는 부대 훈련도(o.train)를 건드리지 않는다 (예비병력이 있을 때만 '예비병 조련 참여')
              · 예비병력이 0명이면 c.train 은 그대로 (detail.noReserve = true)
-             · 예비병력도 0명이고 고른 장수들의 배정 병력도 전원 0명이면 거절 — 행동·상태 변화 0 */
+             · 예비병력도 0명이고 고른 장수들의 배정 병력도 전원 0명이면 거절 — 행동·상태 변화 0
+           94차 — 예비병력 0명 + 병력 있는 장수와 병력 0명 장수가 함께하면, 병력 0명 장수는 '합동 조련 보조'로
+             병력 있는 장수들의 훈련 상승폭을 +1~2 (trainHelperBonus, 합계 최대 +2) 더 높인다. 본인 o.train 은 그대로 */
         cost = 0;
         var rsv0 = reserveOf(st, city.name);
         var anyTr = false;
@@ -2187,30 +2213,38 @@ var SG3Engine = (function () {
         r = crewGain(st, crew, gainOf);          // 예비병력 상승폭 (종전과 같은 식)
         var trBefore = city.train;
         var hasReserve = rsv0 > 0;
+        var noTrN = 0;
+        crew.forEach(function (n) { if (troopsOf(st, n) <= 0) noTrN++; });
+        /* 94차 — 합동 조련 보조 (예비병력 0명 · 병력 있는 장수 있음 · 병력 0명 보조 있음) */
+        var joint = (!hasReserve && anyTr && noTrN > 0);
+        var support = joint ? trainHelperBonus(st, crew) : 0;
         if (hasReserve) city.train = clamp(city.train + r, 0, 100);
         var oUp = [], oUpTxt = [];
         crew.forEach(function (n, i) {
           var oo = officerObj(st, n) || {};
           var tr = troopsOf(st, n);              // 이 장수에게 배정된 병력
           if (tr <= 0) {
-            /* 92차 — 배정 병력 0명: 부대 훈련도는 그대로, 예비병력이 있으면 예비병 조련 참여로만 기록 */
+            /* 92차 — 배정 병력 0명: 부대 훈련도는 그대로, 예비병력이 있으면 예비병 조련 참여로만 기록
+               94차 — 예비병력 0명 + 병력 있는 장수가 함께면 합동 조련 보조로 참여 */
             var bSame = trainOf(st, n);
-            oUp.push({ name: n, before: bSame, after: bSame, gain: 0, lead: i === 0, troops: 0, noTroops: true });
-            oUpTxt.push(n + (hasReserve ? '(예비병 조련 참여)' : '(훈련할 병력 없음)'));
+            oUp.push({ name: n, before: bSame, after: bSame, gain: 0, lead: i === 0, troops: 0, noTroops: true, assist: joint, support: support });
+            oUpTxt.push(n + (joint ? '(합동 조련 보조)' : (hasReserve ? '(예비병 조련 참여)' : '(훈련할 병력 없음)')));
             return;
           }
-          var g = Math.max(1, Math.round(gainOf(oo) * (i > 0 ? 0.5 : 1)));   // 보조는 50% · 한 번만 반올림 (92차)
+          var g = Math.max(1, Math.round(gainOf(oo) * (i > 0 ? 0.5 : 1))) + support;   // 보조는 50% · 한 번만 반올림 (92차) + 합동 조련 보조 (94차)
           var b0 = trainOf(st, n);
           var b1 = setTrain(st, n, b0 + g);
-          oUp.push({ name: n, before: b0, after: b1, gain: b1 - b0, lead: i === 0, troops: tr, noTroops: false });
-          oUpTxt.push(n + ' ' + Math.round(b0) + '→' + Math.round(b1));
+          oUp.push({ name: n, before: b0, after: b1, gain: b1 - b0, lead: i === 0, troops: tr, noTroops: false, support: support });
+          oUpTxt.push(n + ' ' + Math.round(b0) + '→' + Math.round(b1) + (support ? '(+' + support + ' 합동 조련)' : ''));
         });
         msg = city.name + ' 훈련 — ' + crewLabel + '의 조련으로 장수 부대 훈련도 ' + oUpTxt.join(' · ') +
           (hasReserve ? ', 예비병력 훈련도 +' + Math.round(city.train - trBefore) + ' (현재 ' + Math.round(city.train) + ')'
                       : ', 예비병력 없음') +
+          (joint ? ' · 합동 조련 보조 +' + support : '') +
           (crew.length > 1 ? ' · ' + crew.length + '명 일괄 훈련' : '');
         detail = { kind: 'train', city: city.name, officers: oUp,
-          train: [trBefore, city.train], trainGain: city.train - trBefore, noReserve: !hasReserve };
+          train: [trBefore, city.train], trainGain: city.train - trBefore, noReserve: !hasReserve,
+          joint: joint, support: support };
         break;
       }
       case 'transport': {
@@ -4360,23 +4394,25 @@ var SG3Engine = (function () {
   function terrainOf(name) { var c = SG3.city(name); return c ? c.terrain : '평야'; }
 
   /* 종류별 월 발생 확률(%) — 테스트·UI 예고에도 쓴다 */
+  /* 94차 — 치수 상한은 1,000 그대로(C.FLOOD_MAX · 토지·상업·방어만 3,000으로 올림)라
+     이 곡선은 93차와 완전히 같다. fl 은 0~1,000 비율 지표로만 쓴다. */
   function disasterChance(c, kind) {
     if (!c) return 0;
-    var fl = clamp(c.flood || 0, 0, 1000);
+    var fl = clamp(c.flood || 0, 0, C.FLOOD_MAX);
     if (kind === 'flood') {
       // 강변은 흔하고(비강변은 극히 드물다), 치수는 최대 82%까지 막는다
-      if (!isRiverName(c.name)) return 0.4 * (1 - 0.5 * fl / 1000);
-      return 8.0 * (1 - 0.82 * fl / 1000);
+      if (!isRiverName(c.name)) return 0.4 * (1 - 0.5 * fl / C.FLOOD_MAX);
+      return 8.0 * (1 - 0.82 * fl / C.FLOOD_MAX);
     }
     if (kind === 'pest') {
       var t = terrainOf(c.name);
       var base = t === '평야' ? 3.4 : (t === '수상' ? 1.6 : 0.8);
-      return base * (1 - 0.35 * fl / 1000);      // 관개로 일부 경감
+      return base * (1 - 0.35 * fl / C.FLOOD_MAX);      // 관개로 일부 경감
     }
     if (kind === 'drought') {
       var t2 = terrainOf(c.name);
       var b2 = t2 === '평야' ? 3.6 : 1.8;
-      return b2 * (1 - 0.7 * fl / 1000);         // 관개
+      return b2 * (1 - 0.7 * fl / C.FLOOD_MAX);         // 관개
     }
     return 0;
   }
@@ -4393,7 +4429,7 @@ var SG3Engine = (function () {
     var c = st.cities[cityName];
     if (!c) return null;
     if (!force && !roll(disasterChance(c, kind))) return null;
-    var fl = clamp(c.flood || 0, 0, 1000);
+    var fl = clamp(c.flood || 0, 0, C.FLOOD_MAX);
     var msg, landLoss, commLoss, foodPct, ol, out;
 
     if (kind === 'flood') {
@@ -4403,7 +4439,7 @@ var SG3Engine = (function () {
         out = { kind: 'flood', guarded: true, msg: '🌊 ' + cityName + '에 큰물이 들었으나 제방(치수 ' + fl + ')이 버텨냈다 — 피해 없음' };
         return out;
       }
-      var r = 1 - 0.7 * (fl / 1000);
+      var r = 1 - 0.7 * (fl / C.FLOOD_MAX);
       var rig = isRiverName(cityName) ? 1 : 0.6;
       landLoss = Math.max(1, Math.round(ri(3, 8) * r * rig));
       commLoss = Math.max(1, Math.round(ri(4, 9) * r));
@@ -4421,7 +4457,7 @@ var SG3Engine = (function () {
     }
 
     if (kind === 'pest') {
-      foodPct = Math.max(1, Math.round(ri(3, 7) * (1 - 0.3 * fl / 1000)));
+      foodPct = Math.max(1, Math.round(ri(3, 7) * (1 - 0.3 * fl / C.FLOOD_MAX)));
       landLoss = Math.max(1, Math.round(ri(1, 4) * (terrainOf(cityName) === '평야' ? 1.4 : 0.8)));
       ol = ri(2, 4);
       c.food = Math.max(0, Math.round(c.food * (1 - foodPct / 100)));
@@ -4435,7 +4471,7 @@ var SG3Engine = (function () {
     }
 
     if (kind === 'drought') {
-      foodPct = Math.max(1, Math.round(ri(5, 10) * (1 - 0.6 * fl / 1000)));
+      foodPct = Math.max(1, Math.round(ri(5, 10) * (1 - 0.6 * fl / C.FLOOD_MAX)));
       ol = ri(2, 4);
       c.food = Math.max(0, Math.round(c.food * (1 - foodPct / 100)));
       c.order = clamp(c.order - ol, 0, 100);
@@ -5853,11 +5889,11 @@ var SG3Engine = (function () {
   function develop(st, city, off, act) {
     if (!off) return;
     if (act === 'devLand') {
-      city.land = clamp(city.land + 1 + Math.floor((off.pol + off.land) / 150), 0, 1000);
+      city.land = clamp(city.land + 1 + Math.floor((off.pol + off.land) / 150), 0, C.LAND_MAX);
     } else if (act === 'devComm') {
-      city.comm = clamp(city.comm + 1 + Math.floor((off.pol + off.intel) / 160), 0, 1000);
+      city.comm = clamp(city.comm + 1 + Math.floor((off.pol + off.intel) / 160), 0, C.COMM_MAX);
     } else if (act === 'devFlood') {
-      city.flood = clamp(city.flood + 1, 0, 1000);
+      city.flood = clamp(city.flood + 1, 0, C.FLOOD_MAX);
     } else if (act === 'patrol') {
       var pFood = patrolFood(city);
       var pr = 1;
@@ -5899,12 +5935,14 @@ var SG3Engine = (function () {
   }
 
   function defFactor(city) {
-    /* 성벽(방어)은 300까지는 그대로 세고, 그 위로는 완만해진다 — 보수 상한 999에서도
-       성문이 무적인 성이 되지 않게 한다 (300 초과분은 1/4만 반영, 999에서 약 +1.79).
+    /* 성벽(방어)은 300까지는 그대로 세고, 그 위로는 완만해진다 — 보수 상한에서도
+       성문이 무적인 성이 되지 않게 한다 (300 초과분은 1/4만 반영, 999에서 474.75).
+       94차 — 보수 상한이 3,000으로 오른 만큼 1,000 초과분은 1/16만 반영해 완만하게 잇는다
+       (1,000에서 475 · 3,000에서 600 → 성문·수비 배율 1 + eff/450 은 2.06 → 2.33, 약 +13%).
        87차 — 40년 교착의 원인이던 수비 과다 우위를 낮춰(벽·민심·훈련의 가중을 완화)
        전선에 병력을 모은 세력이 실제로 성을 빼앗을 수 있게 했다. */
     var d = city.def || 0;
-    var eff = d <= 300 ? d : 300 + (d - 300) / 4;
+    var eff = d <= 300 ? d : (d <= 1000 ? 300 + (d - 300) / 4 : 475 + (d - 1000) / 16);
     return 1 + eff / 450 + ((city.order == null ? 50 : city.order) / 700) + ((city.train == null ? 50 : city.train) / 800);
   }
 
@@ -7828,6 +7866,7 @@ var SG3Engine = (function () {
     devPlan: devPlan,
     DEV_GAIN: DEV_GAIN,
     TRAIN_GAIN: TRAIN_GAIN,
+    trainHelperBonus: trainHelperBonus,   /* 94차 — 합동 조련 보조 (+1~2, 합계 최대 +2) */
     crewGain: crewGain,
     /* 76차 — 난이도(하·중·상) · 매복의 독(내응) */
     DIFFICULTIES: DIFFICULTIES,
@@ -7844,6 +7883,11 @@ var SG3Engine = (function () {
     releaseAmbush: releaseAmbush,
     tickAmbushes: tickAmbushes,
     DEF_MAX: C.DEF_MAX,
+    LAND_MAX: C.LAND_MAX,
+    COMM_MAX: C.COMM_MAX,
+    FLOOD_MAX: C.FLOOD_MAX,
+    DEV_MAX: C.DEV_MAX,
+    ORDER_MAX: C.ORDER_MAX,
     newGame: newGame,
     citiesOf: citiesOf,
     officersOf: officersOf,
@@ -8002,6 +8046,8 @@ var SG3Engine = (function () {
     canDebut: canDebut,
     autoDebut: autoDebut,
     aiFreeTalent: aiFreeTalent,
+    /* 94차 — AI 내정 상한(토지·상업 3,000 · 치수 1,000) 검증용 공개 */
+    develop: develop,
     /* 재해 */
     disasterChance: disasterChance,
     disasterMonths: disasterMonths,

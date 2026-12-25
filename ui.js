@@ -3271,8 +3271,8 @@
     if (cat === 'info') return '참모 조언은 지력 75 이상의 참모가 있을 때 들을 수 있다(무료). 도시 정보는 항목을 눌러 관련 명령으로 바로 갈 수 있다.';
     if (cat === 'hr') return '수색·훈련은 금이 들지 않고, 맡은 장수 1명이 이번 달 행동을 쓴다. <b>임명</b>을 누르면 <b>[참모 임명]·[태수 임명]·[장군 임명]·[군사 임명]</b> 네 버튼이 함께 뜨다(영토가 1개면 태수는 군주 고정 · 장군·군사는 세력 전체에서 고른다). 직위별 병력 상한 — 일반 10,000 · 참모 12,000 · 장군 14,000 · 태수 15,000 · 군사 15,000 · 군주 20,000. 등용은 이 성의 재야 인재뿐 아니라 <b>도로로 이어진 타국 성의 장수</b>도 충성·매력으로 빼내올 수 있다(설득·금·보물 · 💬 설전 도전). <b>관직 수여</b>는 세력 작위로 해금되는 조정 관직을 맡겨 직위 상한에 병력 증원과 충성을 더한다. 포상 창에서는 금 포상과 보물 수여·회수를 함께 할 수 있다.';
     if (cat === 'plot') return '모략 5종 — <b>매복의 독·내응 · 적중작적·이간 · 위서의심·유언비어 · 구호탄랑·이간전 · 세작 파견·밀정</b>. 누르기 전에 아래 <b>설명 칸</b>에서 무엇을 하는지·성공 조건·소모 비용을 확인하라. 모두 명령 1을 쓴다.';
-    if (cat === 'mil') return '징병은 금·병량을 쓰고 민충을 떨어뜨린다. 훈련은 무료이며 여러 장수를 한 번에 조련할 수 있다 — 병력이 없는 장수는 예비병력 훈련도만 올린다.';
-    return '개간·상업·치수·보수·순찰로 성을 키운다. 내정에는 최대 3명을 함께 투입할 수 있다(첫 사람 100%·보조 50%). 세율은 나라 전체와 이 성만 따로 정할 수 있다.';
+    if (cat === 'mil') return '징병은 금·병량을 쓰고 민충을 떨어뜨린다. 훈련은 무료이며 여러 장수를 한 번에 조련할 수 있다 — 병력이 없는 장수는 예비병력이 있으면 예비병 조련에 참여하고, 예비병력이 없어도 병력 있는 장수와 함께하면 합동 조련 보조로 부대 훈련도를 높인다.';
+    return '개간·상업·치수·보수·순찰로 성을 키운다(토지·상업·방어 최대 ' + fmt(SG3Engine.DEV_MAX) + ' · 치수 최대 ' + fmt(SG3Engine.FLOOD_MAX) + '). 내정에는 최대 3명을 함께 투입할 수 있다(첫 사람 100%·보조 50%). 세율은 나라 전체와 이 성만 따로 정할 수 있다.';
   }
   /* ---------- 53차 — 모략 설명 칸 (무엇을 · 성공 조건 · 소모 비용) ----------
      모략 메뉴를 열면 네 가지 모략의 설명 카드를 한눈에 보여 주고,
@@ -4077,9 +4077,11 @@
         h += '<div class="trrow of">' + por(o.name, 'xs') +
           '<span class="lbl">' + esc(o.name) + (o.lead ? ' <i class="lead">주 담당</i>' : ' <i>보조</i>') + '</span></div>' +
           (noTr
-            ? (d.noReserve
-              ? '<div class="trrow sub notroop" data-notroop="1"><span class="lbl">훈련할 병력 없음</span><span class="trno">배정 병력 0명 · 예비병력도 없다</span></div>'
-              : '<div class="trrow sub notroop" data-notroop="1"><span class="lbl">예비병 조련 참여</span><span class="trno">병력 0명 · 부대 훈련도 그대로</span></div>')
+            ? ((d.joint && (o.assist || d.support > 0))
+              ? '<div class="trrow sub notroop" data-notroop="1" data-assist="1"><span class="lbl">합동 조련 보조</span><span class="trno">배정 병력 0명 · 병력 있는 부대 훈련 +' + (d.support || 1) + ' 지원</span></div>'
+              : (d.noReserve
+                ? '<div class="trrow sub notroop" data-notroop="1"><span class="lbl">훈련할 병력 없음</span><span class="trno">배정 병력 0명 · 예비병력도 없다</span></div>'
+                : '<div class="trrow sub notroop" data-notroop="1"><span class="lbl">예비병 조련 참여</span><span class="trno">병력 0명 · 부대 훈련도 그대로</span></div>'))
             : '<div class="trrow sub"><span class="lbl">부대 훈련도</span>' + trPair(o.before, o.after, '', 100) + '</div>');
       });
     } else {
@@ -4147,14 +4149,16 @@
     var h = '<div class="rs-head">' + esc((d.city || '') + ' 훈련') +
       (offs.length > 1 ? ' · ' + offs.length + '명 일괄' : '') + '</div><div class="rs-grid">';
     offs.forEach(function (o) {
-      /* 92차 — 병력 0명 장수는 예비병 조련 참여(예비병력도 없으면 훈련할 병력 없음) */
+      /* 92차 — 병력 0명 장수는 예비병 조련 참여(예비병력도 없으면 훈련할 병력 없음) · 94차 합동 조련 보조 */
       if (o.noTroops || o.troops === 0) {
-        h += '<span class="rs-chip notroop" data-notroop="1"><b>' + esc(o.name) + '</b> ' + (d.noReserve ? '훈련할 병력 없음' : '예비병 조련 참여') + '</span>';
+        h += '<span class="rs-chip notroop" data-notroop="1"' + (d.joint ? ' data-assist="1"' : '') + '><b>' + esc(o.name) + '</b> ' +
+          (d.joint ? '합동 조련 보조' : (d.noReserve ? '훈련할 병력 없음' : '예비병 조련 참여')) + '</span>';
         return;
       }
       h += '<span class="rs-chip' + (o.lead ? ' lead' : '') + '"><b>' + esc(o.name) + '</b> 훈련도 <em>+' + Math.round(o.gain) +
         '</em> · 현재 ' + Math.round(o.after) + '</span>';
     });
+    if (d.joint && d.support > 0) h += '<span class="rs-chip res" data-assist="1"><b>합동 조련 보조</b> 부대 훈련 +' + d.support + ' 지원</span>';
     if (d.noReserve) h += '<span class="rs-chip notroop" data-noreserve="1"><b>예비병력</b> 없음</span>';
     if (d.train && d.train[0] !== d.train[1]) {
       var dg = Math.round(d.train[1]) - Math.round(d.train[0]);
@@ -4304,7 +4308,8 @@
       var t = SG3Engine.troopsOf(st, o.name);
       parts.push(t > 0 ? '<span class="tpok">병력 ' + fmt(t) + '</span>' : '<span class="tpno">병력 없음</span>');
     }
-    if (TRAIN_ACTS.indexOf(act) >= 0) parts.push('훈련도 ' + trDisp(SG3Engine.trainOf(st, o.name)));
+    /* 94차 — 배정 병력이 없는 장수의 훈련도는 보여 주지 않는다 (병력이 없으면 부대 훈련도가 없는 것이 맞다) */
+    if (TRAIN_ACTS.indexOf(act) >= 0 && SG3Engine.troopsOf(st, o.name) > 0) parts.push('훈련도 ' + trDisp(SG3Engine.trainOf(st, o.name)));
     if (act === 'equip') parts.push(o.weapon || '보병');
     if (LOYAL_ACTS.indexOf(act) >= 0) parts.push(isRuler(o) ? '군주' : '충성 ' + o.loyalty);
     if (o.status === 'free') parts.push('재야의 인재');
@@ -4434,7 +4439,7 @@
       stat('직위', pLabels.join(' · ')) +
       stat('관직', off68 ? off68.n + '(관직)' : '—') +
       stat('성 예비', o.faction === st.playerFaction && st.cities[o.city] ? fmt(SG3Engine.reserveOf(st, o.city)) : '-') +
-      stat('훈련', o.train === undefined ? '-' : trDisp(o.train)) +
+      stat('훈련', myT > 0 ? (o.train === undefined ? '-' : trDisp(o.train)) : '—') +
       stat('예비 훈련', oc.train === undefined ? '-' : trDisp(oc.train)) + '</div>';
     var pCap = SG3Engine.postCap(st, name);
     var capNote = '🏷 병력 상한 ' + fmt(SG3Engine.officerCap(st, name)) + ' = 직위 ' + pLabels.join('·') + ' ' + fmt(pCap) +
@@ -5334,7 +5339,10 @@
         R.say = '주공, ' + esc(ctx.city) + ' ' + NAM[kind] + '에 ' + esc(crew.join('·')) + '을(를) 넣으시면 ' + LAB[kind] + '이(가) +' + pl.gain +
           (pl.def ? ', 방어 +' + pl.def : '') + ' 오르겠사옵니다 (지금 ' + cur + ' · 금 ' + fmt(pl.gold) + (kind === 'patrol' ? '·쌀 ' + fmt(pl.food) : '') + ' · ' + esc(pl.label) + ').' +
           (crew.length > 1 ? ' 보조 장수는 힘의 절반씩만 보태옵니다.' : '');
-        if (cur + pl.gain >= 1000 && kind !== 'fortify' && kind !== 'patrol') R.facts.push('이미 ' + cur + '까지 올라 거의 한계(1,000)에 가깝사옵니다 — 다른 내정에 힘을 돌리소서.');
+        /* 94차 — 내정별 상한: 토지·상업·방어 3,000 · 치수 1,000 · 민충 100(비율) */
+        var devCap = kind === 'devLand' ? SG3Engine.LAND_MAX : (kind === 'devComm' ? SG3Engine.COMM_MAX :
+          (kind === 'devFlood' ? SG3Engine.FLOOD_MAX : (kind === 'fortify' ? SG3Engine.DEF_MAX : SG3Engine.ORDER_MAX)));
+        if (kind !== 'patrol' && cur + pl.gain >= devCap) R.facts.push('이미 ' + cur + '까지 올라 거의 한계(' + fmt(devCap) + ')에 가깝사옵니다 — 다른 내정에 힘을 돌리소서.');
         R.band = crit.length ? 'bad' : (pl.gain >= 5 ? 'good' : (pl.gain >= 2 ? 'mid' : 'bad'));
         R.badge = crit.length ? '주의' : (R.band === 'good' ? '효과 큼' : (R.band === 'mid' ? '무난' : '효과 작음'));
         break;
@@ -5354,12 +5362,29 @@
         crewT.forEach(function (n) { if (SG3Engine.troopsOf(st, n) > 0) withTr++; });
         var rsvT = 0;
         try { rsvT = SG3Engine.reserveOf(st, ctx.city); } catch (e) { rsvT = 0; }
+        /* 94차 — 예비병력 0명 + 병력 0명 장수가 함께하면 합동 조련 보조(+1~2)가 병력 있는 부대에 더해진다 */
+        var jointT = (rsvT <= 0 && withTr > 0 && crewT.length > withTr);
+        var supT = jointT ? SG3Engine.trainHelperBonus(st, crewT) : 0;
+        if (rsvT <= 0 && withTr > 0) {
+          /* 병력 있는 장수들의 실제 상승폭만 따로 센다 (병력 0명 장수의 몫은 빠고, 합동 조련 보조는 더한다) */
+          var totTr = 0;
+          crewT.forEach(function (n, i) {
+            if (SG3Engine.troopsOf(st, n) <= 0) return;
+            var ooT = SG3Engine.officerObj(st, n) || {};
+            var gT = SG3Engine.TRAIN_GAIN(ooT);
+            totTr += i === 0 ? gT : gT * 0.5;
+          });
+          tot = Math.max(1, Math.round(totTr)) + supT;
+          R.band = tot >= 5 ? 'good' : (tot >= 3 ? 'mid' : 'bad');
+          R.badge = tot >= 5 ? '훈련 상승 큼' : (tot >= 3 ? '무난' : '상승 작음');
+        }
         if (rsvT <= 0 && withTr === 0) {
           R.critical = true; R.band = 'bad'; R.badge = '훈련할 병력 없음';
           R.say = '주공, 이 성에는 <b>예비병력도 0명</b>이고 고른 장수 ' + crewT.length + '명에게 배정된 병력도 없사옵니다 — 훈련할 병력이 없어 이 명령은 이뤄지지 않으리이다. 먼저 징병하거나 [병력 배치]로 예비병력을 맡기소서.';
         } else if (rsvT <= 0) {
           R.say = '주공, 이 성에는 <b>예비병력이 없어</b> 예비병 훈련도는 오르지 않사옵니다. 병력을 맡은 ' + withTr + '명의 부대 훈련도만 +' + tot + ' 오르겠사옵니다' +
-            (crewT.length > withTr ? ' — 병력이 없는 ' + (crewT.length - withTr) + '명은 훈련할 병력이 없사옵니다.' : '.') +
+            (jointT ? ' — 병력이 없는 ' + (crewT.length - withTr) + '명은 <b>합동 조련 보조</b>로 함께 조련해 부대 훈련도에 +' + supT + '를 더하옵니다(본인 부대 훈련도는 그대로).'
+                     : (crewT.length > withTr ? ' — 병력이 없는 ' + (crewT.length - withTr) + '명은 훈련할 병력이 없사옵니다.' : '.')) +
             ' 금·군량은 들지 않고, 고른 장수 ' + crewT.length + '명은 모두 이번 달 행동을 쓰옵니다.';
         } else {
           R.say = '주공, ' + esc(crewT.join('·')) + '에게 훈련을 맡기시면 예비병력 훈련도가 +' + tot + ' 오르고(지금 ' + trDisp(c.train) + ' · 예비병력 ' + fmt(rsvT) + '명), 병력을 맡은 ' + withTr + '명의 부대 훈련도가 함께 올라가옵니다.' +
@@ -5597,20 +5622,21 @@
         note = '인구 ' + fmtPop(ppl) + ' — 지금 민충 <b>' + c.order + '</b>. 백성에게 쌀을 풀어 민심을 달랜다' +
                (c.food < SG3Engine.playerFoodCost(st, SG3Engine.patrolFood(c)) ? ' (지금 병량 ' + fmt(c.food) + '석뿐이라 효과가 줄어든다)' : '');
       } else if (act === 'fortify') {
-        note = '성벽을 쌓아 <b>방어 ' + c.def + '</b>를 올린다 (최대 ' + SG3Engine.DEF_MAX + '). 방어가 높으면 적의 성문 공략이 더뎌지고 수비가 튼튼해진다.';
+        note = '성벽을 쌓아 <b>방어 ' + fmt(c.def) + '</b>를 올린다 (최대 ' + fmt(SG3Engine.DEF_MAX) + '). 방어가 높으면 적의 성문 공략이 더뎌지고 수비가 튼튼해진다.';
       } else if (act === 'devLand') {
-        note = '지금 토지 <b>' + c.land + '</b> / 1000 — 7월 쌀 수확이 토지에 비례해 는다.';
+        note = '지금 토지 <b>' + fmt(c.land) + '</b> / ' + fmt(SG3Engine.LAND_MAX) + ' — 7월 쌀 수확이 토지에 비례해 는다.';
       } else if (act === 'devComm') {
-        note = '지금 상업 <b>' + c.comm + '</b> / 1000 — 1월 금 수확과 매달 수입이 상업에 비례한다.';
+        note = '지금 상업 <b>' + fmt(c.comm) + '</b> / ' + fmt(SG3Engine.COMM_MAX) + ' — 1월 금 수확과 매달 수입이 상업에 비례한다.';
       } else if (act === 'devFlood') {
-        note = '지금 치수 <b>' + c.flood + '</b> / 1000 — 홍수·가뭄·병충해를 막아 준다.';
+        note = '지금 치수 <b>' + fmt(c.flood) + '</b> / ' + fmt(SG3Engine.FLOOD_MAX) + ' — 홍수·가뭄·병충해를 막아 준다.';
       }
       pickCrew(act, act, note);
       return;
     }
     if (act === 'train') {
       var trRsv = SG3Engine.reserveOf(st, selCity);
-      pickCrew('train', 'train', '훈련은 <b>금·군량이 들지 않는다</b> (명령 1). 여러 명이 함께 조련하면 훈련도가 더 크게 오른다 — 지금 <b>가중평균 훈련도 ' + cityTrainTxt(selCity) + '</b> · 예비 훈련도 <b>' + trDisp(c.train) + '</b> · 예비병력 <b>' + fmt(trRsv) + '명</b>. <b>병력이 없는 장수</b>는 ' + (trRsv > 0 ? '부대 훈련도 없이 예비병 조련에만 참여한다.' : '예비병력도 없으면 훈련할 수 없다.'));
+      var trHead = '<b>가중평균 훈련도 ' + cityTrainTxt(selCity) + '</b> · 예비병력 <b>' + fmt(trRsv) + '명</b>' + (trRsv > 0 ? ' · 예비 훈련도 <b>' + trDisp(c.train) + '</b>' : '');
+      pickCrew('train', 'train', '훈련은 <b>금·군량이 들지 않는다</b> (명령 1). 여러 명이 함께 조련하면 훈련도가 더 크게 오른다 — 지금 ' + trHead + '. <b>병력이 없는 장수</b>는 ' + (trRsv > 0 ? '부대 훈련도 없이 예비병 조련에만 참여한다.' : '예비병력이 없어도 병력 있는 장수와 함께 조련하면 <b>합동 조련 보조</b>로 부대 훈련도를 +1~2 더 올린다(본인 훈련도는 그대로 · 전원 병력 0명이면 훈련 불가).'));
       return;
     }
     if (['recruit', 'search'].indexOf(act) >= 0) {
@@ -5749,14 +5775,14 @@
   var CDC = {
     troops: { act: 'recruit', tip: '병력 — 징병으로 늘리거나 [병력 배치]로 장수에게 맡긴다. 수비는 예비병력까지 모두 나선다.' },
     reserve: { act: 'assign', tip: '예비병력 — 병력 배치에서 장수에게 나눠 맡긴다. 출진은 장수가 맡은 병력만 이끌고 나간다.' },
-    train: { act: 'train', tip: '훈련 — 성의 훈련 수치는 배정 병력과 예비병력 훈련도를 병력 수로 가중평균한 값이다(병력이 없으면 —). 여러 장수를 한 번에 조련할 수 있고 금·군량이 들지 않는다(명령 1). 병력이 없는 장수는 예비병력 훈련도만 올리고, 예비병력도 없으면 훈련할 병력이 있어야 한다.' },
+    train: { act: 'train', tip: '훈련 — 성의 훈련 수치는 배정 병력과 예비병력 훈련도를 병력 수로 가중평균한 값이다(병력이 없으면 —). 여러 장수를 한 번에 조련할 수 있고 금·군량이 들지 않는다(명령 1). 병력이 없는 장수는 예비병력이 있으면 예비병 조련에 참여하고, 예비병력이 없어도 병력 있는 장수와 함께하면 합동 조련 보조로 부대 훈련도를 +1~2 높인다. 전원 병력 0명 · 예비병력 0명이면 훈련할 수 없다.' },
     order: { act: 'patrol', tip: '민충 — 순찰로 백성에게 쌀을 풀어 달랜다. 30 이하면 민란이 일어난다.' },
     pop: { tip: '인구 — 세금(1월 금·7월 쌀)·징병·순찰의 바탕이다. 성의 최대 병력도 인구에 비례한다.' },
     officers: { act: 'officers', tip: '장수 목록 — 표로 정렬해 보고, 이름을 누르면 열전과 보물을 살펴본다.' },
-    land: { act: 'devLand', tip: '토지 — 개간으로 올린다. 7월 쌀 수확이 토지에 비례해 늘어난다.' },
-    comm: { act: 'devComm', tip: '상업 — 상업으로 올린다. 1월 금 수확과 매달 소액 수입이 상업에 비례한다.' },
-    flood: { act: 'devFlood', tip: '치수 — 치수로 올린다. 홍수·가뭄·병충해를 막아 준다(강변 성은 특히 중요).' },
-    def: { act: 'fortify', tip: '방어 — 보수로 성벽을 쌓아 올린다(최대 ' + SG3Engine.DEF_MAX + '). 높을수록 성문이 단단하고 수비가 유리하다.' },
+    land: { act: 'devLand', tip: '토지 — 개간으로 올린다(최대 ' + fmt(SG3Engine.LAND_MAX) + '). 7월 쌀 수확이 토지에 비례해 늘어난다.' },
+    comm: { act: 'devComm', tip: '상업 — 상업으로 올린다(최대 ' + fmt(SG3Engine.COMM_MAX) + '). 1월 금 수확과 매달 소액 수입이 상업에 비례한다.' },
+    flood: { act: 'devFlood', tip: '치수 — 치수로 올린다(최대 ' + fmt(SG3Engine.FLOOD_MAX) + '). 홍수·가뭄·병충해를 막아 준다(강변 성은 특히 중요).' },
+    def: { act: 'fortify', tip: '방어 — 보수로 성벽을 쌓아 올린다(최대 ' + fmt(SG3Engine.DEF_MAX) + '). 높을수록 성문이 단단하고 수비가 유리하다.' },
     gold: { act: 'buyFood', tip: '금 — 상인에서 군량·군마·노궁·강노를 사고, 군량을 팔아 금을 만든다.' },
     food: { act: 'buyFood', tip: '병량 — 상인에서 사들이거나 매출한다. 바닥나면 탈영한다.' },
     horses: { tip: '군마 — 기마 부대는 병력 100명당 1점이 든다. 1점당 병력 100명을 배치할 수 있다.' },
@@ -7139,16 +7165,18 @@
   function askTrade(kind) {
     var c = st.cities[selCity];
     var mk = SG3Engine.pricesOf(c);    var conf = {
-      /* 82차 — 군량 10배 스케일: 쌀은 1,000석 단위(1,000석당 금)로 보여 주고, 기본 5,000석 */
-      buyFood: { t: '군량 매입', u: mk.foodBuy, unit: '석', gold: true, def: 5000, lot: 1000 },
-      sellFood: { t: '군량 매출', u: mk.foodSell, unit: '석', gold: false, def: 5000, lot: 1000 },
+      /* 82차 — 군량 10배 스케일: 쌀은 1,000석 단위(1,000석당 금)로 보여 주고, 94차 — 기본 0석에서 누적 버튼으로 더한다 */
+      buyFood: { t: '군량 매입', u: mk.foodBuy, unit: '석', gold: true, def: 0, lot: 1000 },
+      sellFood: { t: '군량 매출', u: mk.foodSell, unit: '석', gold: false, def: 0, lot: 1000 },
       buyHorse: { t: '군마 매입', u: mk.horse, unit: '점', gold: true, def: 20 },
       buyCrossbow: { t: '노궁 매입', u: mk.crossbow, unit: '점', gold: true, def: 20 },
       buyHeavy: { t: '강노 매입', u: mk.heavy, unit: '점', gold: true, def: 10 }
     }[kind];
     if (!conf) return;
     var maxQ = conf.gold ? Math.floor(c.gold / conf.u) : c.food;
-    var q = Math.max(1, Math.min(conf.def, maxQ || 1));
+    /* 94차 — 쌀 매매는 0에서 시작해 프리셋 버튼(+1,000석·+5,000석…)으로 누적해 정한다.
+       장비(군마·노궁·강노)는 지금처럼 기본 수량에서 시작한다. */
+    var q = conf.lot ? 0 : Math.max(1, Math.min(conf.def, maxQ || 1));
     var priceTxt = conf.lot ? (fmt(SG3Engine.foodPricePerLot(conf.u)) + '금')
       : (((conf.u % 1 !== 0) ? conf.u.toFixed(2) : String(conf.u)) + '금');
     var unitLbl = conf.lot ? ('1,000' + conf.unit) : ('1' + conf.unit);
@@ -7159,9 +7187,9 @@
       '<div style="flex:1"><div class="k" style="font-size:11px;color:#9a917d;margin-bottom:4px">' + conf.t + ' 수량 (' + conf.unit + ')</div>' +
       '<input id="mq" type="number" inputmode="numeric" value="' + q + '" style="width:100%;padding:9px;border-radius:8px;border:1px solid rgba(201,162,75,.3);background:#0b1018;color:#f0d48a;font-family:var(--f-num);font-size:15px"></div></div>';
     if (conf.lot) {
-      /* 쌀 1,000석 단위 빠른 버튼 */
-      h += '<div class="supq" style="margin:2px 0 8px"><button data-tq="1000">1,000석</button><button data-tq="5000">5,000석</button>' +
-        '<button data-tq="10000">10,000석</button><button data-tq="max">최대</button></div>';
+      /* 94차 — 쌀 1,000석 단위 누적 버튼: 누를 때마다 현재 수량에 더해진다(최대에서 막히고, 초기화는 0으로) */
+      h += '<div class="supq" style="margin:2px 0 8px;flex-wrap:wrap;row-gap:4px"><button data-tq="1000">+1,000석</button><button data-tq="5000">+5,000석</button>' +
+        '<button data-tq="10000">+10,000석</button><button data-tq="max">최대</button><button data-tq="reset">초기화</button></div>';
     }
     h += '<div class="sub">최대 ' + fmt(maxQ) + conf.unit + '까지 ' + (conf.gold ? '매입' : '매출') + '할 수 있다.' +
       (conf.lot ? ' · 쌀 시세는 1,000석당 금으로 표시된다.' : '') + '</div>';
@@ -7181,8 +7209,12 @@
         var inp = $('mq');
         if (!inp) return;
         var v = b.getAttribute('data-tq');
-        inp.value = (v === 'max') ? Math.max(1, Math.floor(maxQ)) : String(Math.min(maxQ, parseInt(v, 10)));
+        var cur = Math.max(0, Math.floor(Number(inp.value) || 0));
+        if (v === 'max') inp.value = String(Math.max(0, Math.floor(maxQ)));
+        else if (v === 'reset') inp.value = '0';
+        else inp.value = String(Math.max(0, Math.min(maxQ, cur + parseInt(v, 10))));
         sfx('click');
+        try { inp.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* 옛 브라우저 */ }
       };
     });
   }
@@ -7648,9 +7680,11 @@
       var o = st.officers[n];
       if (o.faction === st.playerFaction && o.status === 'active') {
         var b = SG3.OFF[n] || {};
+        var otT = SG3Engine.troopsOf(st, n);
         arr.push({
-          name: n, city: o.city || '', troops: SG3Engine.troopsOf(st, n), weapon: o.weapon || '보병',
-          train: trDisp(SG3Engine.trainOf(st, n)),
+          name: n, city: o.city || '', troops: otT, weapon: o.weapon || '보병',
+          /* 94차 — 배정 병력 0명 장수의 훈련도는 '—' (병력이 없으면 부대 훈련도가 없다) */
+          train: otT > 0 ? trDisp(SG3Engine.trainOf(st, n)) : '—',
           loyalty: isRuler(o) ? 999 : o.loyalty, treasure: (o.treasures || []).length,
           trait: (SG3.TRAITS[b.trait] ? SG3.TRAITS[b.trait].name : (b.trait || '')),
           acted: o.acted ? 1 : 0,
@@ -10968,7 +11002,8 @@
       '<b style="color:#f0d48a">내정</b><br>' +
       '· 개간(토지)·상업(금)·치수(홍수 방지)·<b>보수(성벽 방어)</b>·순찰(민충)은 장수의 정치·매력이 높을수록 효과가 크다.<br>' +
       '· 내정 한 번에 <b>최대 3명</b>을 함께 투입할 수 있다 — 첫 사람이 <b>주 담당(100%)</b>, 나머지는 <b>보조(50%씩)</b>로 힘을 보탠다. 보조 1명당 금이 더 든다(개간·상업·치수·보수 +' + SG3Engine.COSTS.GOLD_CREW + ', 순찰 +' + SG3Engine.COSTS.GOLD_PATROL_CREW + ').<br>' +
-      '· <b>보수</b>는 성벽을 쌓아 <b>방어</b>를 올린다(최대 ' + SG3Engine.DEF_MAX + '). 방어가 높으면 성문이 단단해지고 수비군이 유리하다.<br><br>' +
+      '· <b>보수</b>는 성벽을 쌓아 <b>방어</b>를 올린다(최대 ' + fmt(SG3Engine.DEF_MAX) + '). 방어가 높으면 성문이 단단해지고 수비군이 유리하다.<br>' +
+      '· 내정 상한 — 토지·상업·방어는 <b>최대 ' + fmt(SG3Engine.DEV_MAX) + '</b>까지, 치수는 <b>최대 ' + fmt(SG3Engine.FLOOD_MAX) + '</b>까지, 민충은 <b>' + SG3Engine.ORDER_MAX + '</b>까지 오른다.<br><br>' +
       '<b style="color:#f0d48a">인구</b><br>' +
       '· 성마다 <b>인구</b>가 있다. 많을수록 <b>세금(1월 금·7월 쌀)</b>이 늘고(<b>인구 20만 = ×1.0</b>, 13만 이하는 ×0.65, 31만 이상은 ×1.55), <b>한 번에 징병되는 병력</b>과 <b>최대 병력</b>(인구의 20%)도 커진다.<br>' +
       '· <b>순찰</b>에는 인구에 비례한 <b>쌀</b>이 든다(인구 10만당 1,500석, 최소 500석). 병량이 모자라면 있는 만큼만 풀어 효과가 줄어든다.<br>' +
@@ -10993,7 +11028,7 @@
       '· 기마는 이동력 8로 빠르지만 성벽을 넘지 못한다. 노궁은 사거리 2, 강노는 사거리 3의 원거리 부대다.<br>' +
       '· 원거리 부대는 <b>훈련도</b>가 높을수록 화살을 많이 쓤다. 부대가 피해를 입으면 무기도 같이 소모된다.<br>' +
       '· <b>훈련도는 장수마다 따로</b> 있다(장수 목록 표의 <b>훈련</b> 열). 훈련을 내리면 고른 장수들의 부대 훈련도와 성의 <b>예비병력 훈련도</b>가 함께 오르고, 징병하면 새 병사(훈련 ' + SG3Engine.RECRUIT_TRAIN + ')가 예비에 섞여 흐려진다. 병력을 맡기거나 거두면 병력 수로 가중 평균된다.<br>' +
-      '· 병력이 없는 장수(배정 0명)는 부대 훈련도 없이 <b>예비병 조련에만 참여</b>한다 — 예비병력 훈련도만 오른다. 예비병력도 0명이면 예비병력 훈련도는 오르지 않으며, 예비병력·배정 병력이 모두 0명이면 훈련할 수 없다.<br>' +
+      '· 병력이 없는 장수(배정 0명)는 부대 훈련도 없이 <b>예비병 조련에만 참여</b>한다 — 예비병력 훈련도만 오른다. 예비병력도 0명이면 <b>합동 조련 보조</b>로 함께 조련해 병력 있는 부대의 훈련도를 +1~2 높여 준다(본인 훈련도는 그대로). 예비병력·배정 병력이 모두 0명이면 훈련할 수 없다.<br>' +
       '· 성 정보의 <b>훈련</b> 수치는 <b>배정 병력과 예비병력 훈련도를 병력 수로 가중평균</b>한 값이다(예: 병력 1,000명 훈련 60 + 3,000명 훈련 80 → 75 · 병력이 없으면 —). 예비병력 훈련도는 따로 관리되어 훈련·징병으로 변한다.<br>' +
       '· 훈련도는 부대 <b>전투력</b>에 바로 걸린다 — 훈련 50이 기준(×1.0), 100이면 ×1.2.<br><br>' +
       '<b style="color:#f0d48a">상인</b><br>' +
