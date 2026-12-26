@@ -117,10 +117,20 @@
     trade: '상인', win: '승전', lose: '패전', duel: '일기토', turn: '월 진행',
     tax: '세율', revolt: '민란', pest: '병충해', drought: '가뭄'
   };
+  /* 96차 — 시대 초월 시나리오(ignoreAge: 영웅집결)에서는 나이를 매기지 않는다 */
+  function ignoreAgeAt(s0) {
+    var sc = (s0 && s0.scenario != null && SG3.scenario) ? SG3.scenario(s0.scenario) : null;
+    return !!(sc && sc.ignoreAge);
+  }
+  /* 96차 — 장수 나이 표기: 음수 나이(만 -14세)나 시대 초월 시나리오면 '시대 초월' */
+  function ageLabel(s0, o0) {
+    if (!o0 || typeof o0.age !== 'number' || !isFinite(o0.age) || o0.age < 0 || ignoreAgeAt(s0)) return '시대 초월';
+    return '만 ' + o0.age + '세';
+  }
   /* 장수 얼굴 — st가 있으면 나이를 반영한다 */
   function por(name, cls) {
     var o = SG3.OFF[name];
-    var age = (st && o) ? st.year - o.birth : null;
+    var age = (st && o) ? Math.max(0, st.year - o.birth) : null;
     /* 목록용 작은 얼굴은 간략 묘사로 그려 화면을 가볍게 한다 */
     var px = cls === 'lg' ? 92 : (cls === 'md' ? 48 : (cls === 'xs' ? 24 : 32));
     return '<span class="porimg ' + (cls || 'sm') + '">' + SG3Portrait.portrait(name, { age: age, size: px }) + '</span>';
@@ -4109,7 +4119,7 @@
     /* 84차 — 의리·원수: 등용 거부 대상 안내 */
     var ref = (SG3Engine.hireRefusalFor ? SG3Engine.hireRefusalFor(st, p, st.playerFaction) : null);
     var refNote = '';
-    if (ref) refNote = '⚠ ' + esc(ref.why) + ' — “' + esc(ref.line) + '”';
+    if (ref) refNote = '⚠ ' + esc(ref.why) + ((ref.line && String(ref.line).trim()) ? ' — “' + esc(ref.line) + '”' : '');
     var failMsg = tried ? ((st.officers[p] && st.officers[p].refusalMsg) ? st.officers[p].refusalMsg : '✖ 등용에 실패했다! 석방하거나 참수하라.') : '';
     var h = '<div class="row prow" style="width:100%;flex-wrap:wrap" data-prow="' + esc(p) + '">' + por(p, 'sm') +
       '<div class="grow"><div class="nm">' + esc(p) + treIcons(tre) + (ref ? ' <span class="tag hot">의리 거부</span>' : '') + '</div>' +
@@ -4217,7 +4227,7 @@
     var ref = (SG3Engine.hireRefusalFor ? SG3Engine.hireRefusalFor(st, p, st.playerFaction) : null);
     var defNote;
     if (tried) defNote = '✖ ' + (o.refusalMsg || '등용에 실패했다! 석방하거나 처형하라.');
-    else if (ref) defNote = '⚠ ' + ref.why + ' — “' + ref.line + '” (등용 불가) · 석방하거나 처형하라.';
+    else if (ref) defNote = '⚠ ' + ref.why + ((ref.line && String(ref.line).trim()) ? ' — “' + ref.line + '”' : '') + ' (등용 불가) · 석방하거나 처형하라.';
     else defNote = '등용은 한 번뿐 — 거절하면 석방하거나 처형해야 한다.';
     return '<div class="capcard">' +
       '<div class="capbanner"><span class="capq">⛓ 포로 ' + (idx + 1) + ' / ' + total + '</span>' +
@@ -4665,7 +4675,7 @@
     pairs.sort(function (a, b) { return b[1] - a[1]; });
     var where = o.faction ? (st.factions[o.faction] ? st.factions[o.faction].name + '군' : '한 세력') : '재야';
     var role = isRuler(o) ? '군주로서' : (o.city === selCity ? '이 성에서' : (o.city || '') + '에서');
-    var s = (base.birth ? base.birth + '년생. ' : '') +
+    var s = (base.birth && !ignoreAgeAt(st) ? base.birth + '년생. ' : '') +
       (tr.name ? tr.name + '의 재능을 지녔고 ' : '') +
       pairs[0][0] + ' ' + pairs[0][1] + '·' + pairs[1][0] + ' ' + pairs[1][1] + '이 뛰어나다. ' +
       where + '에 몸담아 ' + role + ' 명을 받든다.' +
@@ -4693,7 +4703,7 @@
       '<div class="grow"><div class="nm" style="font-size:20px">' + esc(name) + '</div>' +
       '<div class="osub">' + (o.faction ? st.factions[o.faction].name + '군' : (o.status === 'free' ? '재야' : o.status)) +
       ' · ' + esc(o.city || '-') + ' · ' + esc(post) + '</div>' +
-      '<div class="osub">' + esc(base.birth || '-') + '년생 · 만 ' + o.age + '세 · 충성 ' + (isRuler(o) ? '군주' : o.loyalty) + '</div>' +
+      '<div class="osub">' + (ignoreAgeAt(st) ? '시대 초월' : esc(base.birth || '-') + '년생 · ' + ageLabel(st, o)) + ' · 충성 ' + (isRuler(o) ? '군주' : o.loyalty) + '</div>' +
       '<div class="otrait">' + tr.icon + ' ' + esc(tr.name) + '</div></div></div>';
     /* 6대 능력치 막대 — 보물 보정분은 숫자 옆에 (+N)으로 */
     var tb = o.tb || {};
@@ -8520,7 +8530,7 @@
             (synU.on ? '<i class="synb" title="인연 시너지 — ' + esc(synU.bondName + ' (' + synU.partners.join('·') + ')') + '">✨</i>' : '') +
             /* 병종 아이콘 + 짧은 라벨 — 보병 🛡 · 기마 🐎 · 노궁 🏹 · 강노 🎯 (51차) */
             '<span class="tbadge" title="' + esc(u.type + ' 부대') + '">' + tpDef.icon + '<i>' + esc(tpDef.label || u.type) + '</i></span>' +
-            '<span class="unipor">' + SG3Portrait.portrait(u.officer || u.name, { age: st.year - (SG3.OFF[u.officer] ? SG3.OFF[u.officer].birth : 180), size: 18 }) + '</span>' +
+            '<span class="unipor">' + SG3Portrait.portrait(u.officer || u.name, { age: Math.max(0, st.year - (SG3.OFF[u.officer] ? SG3.OFF[u.officer].birth : 180)), size: 18 }) + '</span>' +
             /* 62차 — 육각 타일 3단: 병종(위) · 장군 이름(가운데 .unm) · 병력(아래 .uhp) */
             '<span class="unm">' + esc(u.name.slice(0, 2)) + (u.treasures && u.treasures.length ? '<i class="treico tb">💎</i>' : '') + '</span>' +
             (u.confused > 0 ? '<i class="conf" title="혼란 — ' + u.confused + '턴 행동 불가">惑</i>' : '') +

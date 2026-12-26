@@ -2320,7 +2320,9 @@ var SG3Engine = (function () {
         /* 84차 — ④ 의리·원수: 살아 있는 의리 동료·원수 관계 세력의 장수는 빼내오지 못한다 */
         var hireRef = hireRefusalFor(st, target, st.playerFaction);
         if (hireRef) {
-          return fail(target + ' 등용에 실패했다 — ' + hireRef.why + ' “' + hireRef.line + '”');
+          /* 96차 — 거절 안내문: 대사(line)가 없는 거절(가상 시나리오 flag 등)일 때 “undefined”가 붙지 않게 */
+          var hireRefLine = (hireRef.line && String(hireRef.line).trim()) ? ' “' + hireRef.line + '”' : '';
+          return fail(target + ' 등용에 실패했다 — ' + hireRef.why + hireRefLine);
         }
         var tgtCityName = to2.city;
         var tgtFid = to2.faction;
@@ -5109,10 +5111,11 @@ var SG3Engine = (function () {
     if (scR && scR.noGuanYuReturn && name === '관우') {
       var rft = st.factions[fid];
       if (rft && rft.alive && rft.ruler === '유비') {
-        return { kind: 'flag', bond: null, against: '유비', partner: '유비',
+        var flagLine = '나는 이미 승상과 더불어 천하를 도모하기로 맹세했다.';
+        return { kind: 'flag', bond: null, against: '유비', partner: '유비', line: flagLine,
           label: '가상 시나리오 — 위의 무신',
           why: '이 세계선의 관우는 조조의 위나라 무신으로 남는다',
-          msg: name + ' 등용에 실패했다 — 이 세계선의 관우는 유비에게 돌아가지 않는다.' };
+          msg: name + ' 등용에 실패했다 — 이 세계선의 관우는 유비에게 돌아가지 않는다. “' + flagLine + '”' };
       }
     }
     /* ① 원수 관계 세력 — 그 세력의 군주나 장수 중 원수가 있으면 거부 */
@@ -5132,17 +5135,21 @@ var SG3Engine = (function () {
       });
     }
     if (foe) {
-      return { kind: 'rival', bond: null, against: foeName, line: foe.line,
+      var foeLine = foe.line || '';
+      return { kind: 'rival', bond: null, against: foeName, line: foeLine,
         label: '원수 — ' + foeName,
         why: '원수 ' + foeName + '이(가) 있는 세력에는 항복하지 않는다',
-        msg: name + ' 등용에 실패했다 — 원수 ' + foeName + '의 세력에는 끝내 항복하지 않았다. “' + foe.line + '”' };
+        msg: name + ' 등용에 실패했다 — 원수 ' + foeName + '의 세력에는 끝내 항복하지 않았다.' + (foeLine ? ' “' + foeLine + '”' : '') };
     }
     /* ② 의리 — 맺어진 동료가 다른 살아 있는 세력에 있으면 거부 */
-    var originFid = (o.status === 'active' ? o.faction : null);
     var refusal = null;
     bondsOf(name).forEach(function (bd) {
       if (refusal) return;
       if (LOYAL_BOND_KINDS.indexOf(bd.kind) < 0) return;
+      /* 96차 — 위의 무신: 이 세계선의 관우는 유비·장비와의 의리(도원결의)를 이유로 다른 세력(특히 조조)의
+         등용까지 거절하지 않는다. 유비가 군주인 세력은 위의 flag 거부가 맡는다. 다른 원수 관계는 그대로 둔다. */
+      if (scR && scR.noGuanYuReturn && name === '관우' &&
+          (bd.members.indexOf('유비') >= 0 || bd.members.indexOf('장비') >= 0)) return;
       bd.members.forEach(function (m) {
         if (refusal || m === name) return;
         var mo = st.officers[m];
@@ -5150,14 +5157,11 @@ var SG3Engine = (function () {
         if (mo.faction === fid) return;
         var mf = st.factions[mo.faction];
         if (!mf || !mf.alive) return;
-        /* 잡혀 온 장수는 본래 세력의 동료에게, 타국 장수는 자기 세력의 동료에게 의리를 지킨다 */
-        if (originFid && mo.faction !== originFid && !mf.ruler === m) {
-          /* 본래 세력이 아닌 다른 세력의 동료라도, 인연의 맹우가 살아 있으면 거부한다 */
-        }
-        refusal = { kind: 'bond', bond: bd, against: m, partner: m, partnerFaction: mo.faction,
+        var bdLine = bd.line || '';
+        refusal = { kind: 'bond', bond: bd, against: m, partner: m, partnerFaction: mo.faction, line: bdLine,
           label: '의리 — ' + bd.n + '(' + m + ' 생존)',
           why: '「' + bd.n + '」' + josa(bd.n, '으로', '로') + ' 맺어진 ' + m + '이(가) 살아 있는 한 항복하지 않는다',
-          msg: name + ' 등용에 실패했다 — 「' + bd.n + '」의 의리를 지켜 ' + m + josa(m, '을', '를') + ' 배신하지 않았다. “' + bd.line + '”' };
+          msg: name + ' 등용에 실패했다 — 「' + bd.n + '」의 의리를 지켜 ' + m + josa(m, '을', '를') + ' 배신하지 않았다.' + (bdLine ? ' “' + bdLine + '”' : '') };
       });
     });
     return refusal;
@@ -5925,7 +5929,9 @@ var SG3Engine = (function () {
     var tb = SG3.OFF[target];
     var chance = 35 + Math.floor(best.charm / 3) + Math.floor(best.pol / 4) - Math.floor(tb.intel / 8);
     if (best.trait === '설전') chance += 20;
-    if (roll(chance)) {
+    /* 96차 — AI 재야 인재 등용도 의리·원수 거부(hireRefusalFor)를 거친다. roll(chance) 를 먼저 불러
+       난수 순서는 그대로 두고, 거부 대상이면 등용만 성사되지 않는다 (이미 낸 수색·등용 비용은 그대로). */
+    if (roll(chance) && !hireRefusalFor(st, target, f.id)) {
       st.officers[target].faction = f.id;
       st.officers[target].status = 'active';
       st.officers[target].loyalty = 70 + Math.floor(best.charm / 10);
