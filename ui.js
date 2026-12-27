@@ -44,9 +44,17 @@
     if (!animTimed) { fn(); return 0; }
     try { return setTimeout(fn, ms === undefined ? ANIM_STEP_MS : ms); } catch (e) { fn(); return 0; }
   }
-  /* 효과음 — 🔇 이면 SG3BGM.sfx 가 알아서 조용해진다 */
+  /* 효과음 — 100차: 소리 모드일 때만 재생 · 📳 진동 모드에서는 같은 순간에 햅틱 진동이 울린다 */
   function sfx(kind, n) {
     try { if (SG3BGM && SG3BGM.sfx) SG3BGM.sfx(kind, n); } catch (e) { /* 무시 */ }
+    /* 100차 — 📳 진동 모드: 전투 충돌·타격 [35] · 승리/패배/함락 [70,40,110] · 일반 [15] */
+    try { if (SG3BGM && SG3BGM.vibrateForSfx) SG3BGM.vibrateForSfx(kind, n); } catch (e) { /* 무시 */ }
+  }
+  /* 100차 — 창이 열릴 때의 공통 효과음/진동 (모달·가림막·타국 전쟁 결과 창).
+     sound=창 열림 효과음 · vibrate=가벼운 진동([15]) 또는 전쟁 결과(함락 [70,40,110] / 방어 [35]) · mute=없음 */
+  function modalSfx(kind, strong) {
+    try { if (SG3BGM && SG3BGM.modalSfx) return SG3BGM.modalSfx(kind, strong); } catch (e) { /* 무시 */ }
+    return false;
   }
   /* ── 화면 모드 ──
      wide : 가로 좌우 분할 (지도 + 상태·명령 패널)
@@ -449,6 +457,7 @@
     modalDismiss = typeof onDismiss === 'function' ? onDismiss : null;
     $('modalwrap').classList.remove('hidden');
     $('modalwrap').classList.toggle('center', !!center);
+    modalSfx('open');                 /* 100차 — 모든 창이 뜰 때 짧은 열림 효과음 (진동 모드면 가벼운 진동) */
     hideGuideToast();                 /* 83차 M3 — 창이 열리면 안내 문구를 숨긴다 */
     syncRotScroll();
     setTimeout(syncRotScroll, 120);
@@ -473,28 +482,39 @@
   function isModalOpen() { return !$('modalwrap').classList.contains('hidden'); }
   function isModalLocked() { return !!modalLocked; }
 
-  /* ---------- BGM 토글 ---------- */
+  /* ---------- 소리 모드 토글 (100차 — 🔊 소리 → 📳 진동 → 🔇 무음 3단계 순환) ---------- */
+  function soundModeLabel(m) {
+    return m === 'vibrate' ? '진동' : (m === 'mute' ? '무음' : '소리');
+  }
   function updateBgmBtn() {
+    var m = (SG3BGM && SG3BGM.mode) ? SG3BGM.mode() : (SG3BGM.isOn() ? 'sound' : 'mute');
+    var ic = SG3BGM.icon();
+    var tip = '소리 모드: ' + ic + ' ' + soundModeLabel(m) + ' — 누르면 소리 → 진동 → 무음';
     var btn = $('bgm');
     if (btn) {
-      btn.textContent = SG3BGM.icon();
-      btn.title = SG3BGM.isOn() ? '배경음악 끄기' : '배경음악 켜기';
+      btn.textContent = ic;
+      btn.title = tip;
+      btn.setAttribute('data-soundmode', m);
     }
     var q = $('qb-bgm');
-    if (q) q.textContent = SG3BGM.isOn() ? '🔊' : '🔇';
+    if (q) { q.textContent = ic; q.title = tip; q.setAttribute('data-soundmode', m); }
+    var gs = $('st-bgm');
+    if (gs) { gs.textContent = ic; gs.title = tip; gs.setAttribute('data-soundmode', m); }
+  }
+  /* 100차 — 상단 소리 버튼: 🔊 소리 → 📳 진동 → 🔇 무음 → 🔊 순환. localStorage samgukji3_sound_mode 에 저장 */
+  function cycleSoundMode() {
+    if (!SG3BGM || !SG3BGM.cycleMode) return 'sound';
+    var m = SG3BGM.cycleMode();
+    updateBgmBtn();
+    if (m === 'vibrate') toast('📳 진동 모드 — 소리 끔 · 전투·창 열림에 진동');
+    else if (m === 'mute') toast('🔇 무음 모드 — 소리·진동 모두 끔');
+    else toast('🔊 소리 모드 — 배경음·효과음 ON');
+    return m;
   }
   function bgmInit() {
     var btn = $('bgm');
     if (btn) {
-      btn.onclick = function () {
-        if (!SG3BGM.isSupported()) {
-          toast('이 기기에서는 배경음악을 낼 수 없다.');
-          return;
-        }
-        var now = SG3BGM.toggle();
-        updateBgmBtn();
-        toast(now ? '배경음악 ON' : '배경음악 OFF');
-      };
+      btn.onclick = function () { cycleSoundMode(); };
     }
     updateBgmBtn();
     /* 안드로이드 웹뷰는 사용자 제스처 전에는 AudioContext 를 suspended 로 잡아 둔다.
@@ -753,7 +773,7 @@
           : '<button class="stb" id="st-rot">🔄 ' + (rot ? '세로' : '가로') + '</button>'));
     return '<div class="stbar">' + left + '<span class="sp"></span>' +
       '<span class="wel"><i>主</i>주공, 환영합니다.</span>' +
-      '<button class="stb" id="st-bgm">' + (SG3BGM.isOn() ? '🔊' : '🔇') + '</button></div>';
+      '<button class="stb" id="st-bgm">' + SG3BGM.icon() + '</button></div>';
   }
   function wireStartTop() {
     var b = $('st-back');
@@ -2209,6 +2229,7 @@
     bgmTheme('map');
     FCOL = {};
     Object.keys(st.factions).forEach(function (k) { FCOL[k] = st.factions[k].color; });
+    terrFxReset();                    /* 100차 — 새 판·불러오기: 영토 전환 기록 초기화(전체가 한꺼번에 번쩍이지 않게) */
     var cs = SG3Engine.citiesOf(st, st.playerFaction);
     if (cs.length) {
       var cap = st.factions[st.playerFaction].capital;
@@ -2663,9 +2684,241 @@
       else if (c.owner === st.playerFaction) cls += ' own';
       var col = c.owner ? lighten(FCOL[c.owner] || '#7a6a4a', 0.30) : '#4a4030';
       h += '<path class="terr-border casing" d="' + t.d + '"/>';
-      h += '<path class="' + cls + ' line" d="' + t.d + '" stroke="' + col + '"/>';
+      h += '<path class="' + cls + ' line" data-tz="' + esc(n) + '" d="' + t.d + '" stroke="' + col + '"/>';
     });
     return h;
+  }
+  /* ============================================================
+     100차 — 지도 영토 색 부드러운 전환 애니메이션
+     · 성의 주인이 바뀌면(아군 함락 · 타국 전쟁) 영토 색이 이전 세력 색 → 새 세력 색으로
+       TERR_ANIM_MS(1.2초) 동안 크로스페이드되고, 성 노드에서 펄스 링이 퍼진다.
+     · renderMap 이 지도 DOM 을 다시 그릴 때마다 TERR_LAST(마지막으로 그린 색)와 견줘 바뀐 성을 찾아낸다.
+     · 타국 전쟁은 연출 동안 TERR_HOLD 로 옛 세력 색을 잡아 두고, 결과 창이 뜰 때 그 성을 새 색으로 animate 한다.
+     · 테스트·디버깅용: UI.terrFx.state(name) · data-terranim="hold|running|done" 속성
+     ============================================================ */
+  var TERR_ANIM_MS = 1200;
+  var TERR_COLOR_EMPTY = '#c3b190';
+  var TERR_FX = {};          /* name → { state:'running'|'done', from, to, t0, ms, timer } */
+  var TERR_HOLD = {};        /* name → 옛 세력 색 (타국 전쟁 결과 창을 기다리는 동안 잡아 둔 색) */
+  var TERR_LAST = {};        /* name → 마지막으로 지도에 그린 fill */
+  var TERR_READY = false;    /* 첫 renderMap 뒤부터 소유주 변화를 감지한다 */
+
+  function terrFillOf(name) {
+    var c = (st && st.cities) ? st.cities[name] : null;
+    if (!c) return null;
+    return c.owner ? (FCOL[c.owner] || '#7a6a4a') : TERR_COLOR_EMPTY;
+  }
+  function terrBorderColor(fill) {
+    return (fill === TERR_COLOR_EMPTY) ? '#4a4030' : lighten(fill, 0.30);
+  }
+  function terrPathEl(name) {
+    return document.querySelector('#terra path[data-tz="' + name + '"]');
+  }
+  function terrBorderEl(name) {
+    return document.querySelector('#terrb path.line[data-tz="' + name + '"]');
+  }
+  function terrFxReset() {
+    Object.keys(TERR_FX).forEach(function (n) {
+      var f = TERR_FX[n];
+      if (f && f.timer) { try { clearTimeout(f.timer); } catch (e) { /* 무시 */ } }
+    });
+    TERR_FX = {}; TERR_HOLD = {}; TERR_LAST = {}; TERR_READY = false;
+    var g = $('terrfx');
+    if (g) g.innerHTML = '';
+  }
+  /* 영토 path·국경선의 색을 맞춘다 — animate 면 fromFill 에서 toFill 로 transition 을 건다 */
+  function terrFxPaint(name, fromFill, toFill, state, animate, ms) {
+    var el = terrPathEl(name), bd = terrBorderEl(name);
+    if (el) {
+      try {
+        el.style.transition = 'none';
+        el.style.fill = fromFill;
+        el.setAttribute('fill', fromFill);
+        el.setAttribute('data-terranim', state);
+        el.setAttribute('data-tanim-from', fromFill);
+        el.setAttribute('data-tanim-to', toFill || fromFill);
+        if (animate && toFill && toFill !== fromFill) {
+          void el.getBoundingClientRect();          /* 강제 리플로 — transition 시작점 고정 */
+          el.style.transition = 'fill ' + ((ms || TERR_ANIM_MS) / 1000) + 's ease-in-out';
+          el.style.fill = toFill;
+        }
+      } catch (e) { /* 무시 */ }
+    }
+    if (bd) {
+      try {
+        bd.style.transition = 'none';
+        bd.style.stroke = terrBorderColor(fromFill);
+        bd.setAttribute('stroke', terrBorderColor(fromFill));
+        bd.setAttribute('data-terranim', state);
+        if (animate && toFill && toFill !== fromFill) {
+          void bd.getBoundingClientRect();
+          bd.style.transition = 'stroke ' + ((ms || TERR_ANIM_MS) / 1000) + 's ease-in-out';
+          bd.style.stroke = terrBorderColor(toFill);
+        }
+      } catch (e) { /* 무시 */ }
+    }
+  }
+  function terrFxLayer() {
+    var svg = $('map');
+    if (!svg) return null;
+    var g = $('terrfx');
+    if (!g) {
+      g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('id', 'terrfx');
+      svg.appendChild(g);
+    }
+    return g;
+  }
+  /* 성 노드에서 퍼지는 펄스 링 두 겹 */
+  function terrPulse(name, color) {
+    var p = SG3.city(name);
+    var g = terrFxLayer();
+    if (!p || !g) return false;
+    var ns = 'http://www.w3.org/2000/svg';
+    for (var k = 0; k < 2; k++) {
+      (function (k2) {
+        var c = document.createElementNS(ns, 'circle');
+        c.setAttribute('class', 'terr-ring' + (k2 ? ' r2' : ''));
+        c.setAttribute('cx', p.x);
+        c.setAttribute('cy', p.y);
+        c.setAttribute('r', 16);
+        c.setAttribute('stroke', color || '#ffe08a');
+        c.setAttribute('fill', 'none');
+        c.setAttribute('data-terrring', name);
+        if (k2) c.style.animationDelay = '0.28s';
+        g.appendChild(c);
+        try {
+          setTimeout(function () { if (c && c.parentNode) c.parentNode.removeChild(c); }, 2000);
+        } catch (e) { /* 무시 */ }
+      })(k);
+    }
+    return true;
+  }
+  function terrFxStart(name, fromFill, toFill, ms) {
+    ms = ms || TERR_ANIM_MS;
+    if (!toFill) toFill = fromFill;
+    var prev = TERR_FX[name];
+    if (prev && prev.timer) { try { clearTimeout(prev.timer); } catch (e) { /* 무시 */ } }
+    var rec = { state: 'running', from: fromFill, to: toFill, t0: Date.now(), ms: ms, timer: 0 };
+    TERR_FX[name] = rec;
+    TERR_LAST[name] = toFill;
+    if (fromFill === toFill) {
+      rec.state = 'done';
+      var el0 = terrPathEl(name);
+      if (el0) { el0.style.transition = 'none'; el0.style.fill = ''; el0.setAttribute('fill', toFill); el0.setAttribute('data-terranim', 'done'); el0.setAttribute('data-tanim-from', fromFill); el0.setAttribute('data-tanim-to', toFill); }
+      var bd0 = terrBorderEl(name);
+      if (bd0) { bd0.style.transition = 'none'; bd0.style.stroke = ''; bd0.setAttribute('stroke', terrBorderColor(toFill)); bd0.setAttribute('data-terranim', 'done'); }
+      return rec;
+    }
+    terrFxPaint(name, fromFill, toFill, 'running', true, ms);
+    terrPulse(name, toFill);
+    rec.timer = setTimeout(function () { terrFxDone(name, rec); }, ms + 40);
+    return rec;
+  }
+  function terrFxDone(name, rec) {
+    if (!rec || TERR_FX[name] !== rec) return;
+    rec.timer = 0;
+    rec.state = 'done';
+    var el = terrPathEl(name), bd = terrBorderEl(name);
+    if (el) {
+      try { el.style.transition = 'none'; el.style.fill = ''; el.setAttribute('fill', rec.to); el.setAttribute('data-terranim', 'done'); } catch (e) { /* 무시 */ }
+    }
+    if (bd) {
+      try { bd.style.transition = 'none'; bd.style.stroke = ''; bd.setAttribute('stroke', terrBorderColor(rec.to)); bd.setAttribute('data-terranim', 'done'); } catch (e) { /* 무시 */ }
+    }
+  }
+  /* 타국 전쟁: 함락될 성을 옛 세력 색으로 잡아 둔다(목록을 뒤에서부터 칠해 가장 이른 옛 색이 남는다) */
+  function terrHoldFor(list) {
+    if (!list || !list.length) return 0;
+    var i, b;
+    for (i = list.length - 1; i >= 0; i--) {
+      b = list[i];
+      if (!b || !b.captured || !b.to) continue;
+      TERR_HOLD[b.to] = b.defColor || '#9a8f78';
+    }
+    Object.keys(TERR_HOLD).forEach(function (name) {
+      TERR_LAST[name] = TERR_HOLD[name];
+      terrFxPaint(name, TERR_HOLD[name], TERR_HOLD[name], 'hold', false, 0);
+    });
+    return Object.keys(TERR_HOLD).length;
+  }
+  /* 잡아 둔 옛 색을 풀고 실제 새 주인 색으로 되돌린다(건너뛰기·연출 종료) */
+  function terrReleaseHolds() {
+    Object.keys(TERR_HOLD).forEach(function (name) {
+      delete TERR_HOLD[name];
+      var cur = terrFillOf(name);
+      if (cur === null) return;
+      var el = terrPathEl(name), bd = terrBorderEl(name);
+      if (el) {
+        el.style.transition = 'none'; el.style.fill = '';
+        el.setAttribute('fill', cur);
+        el.removeAttribute('data-terranim'); el.removeAttribute('data-tanim-from'); el.removeAttribute('data-tanim-to');
+      }
+      if (bd) {
+        bd.style.transition = 'none'; bd.style.stroke = '';
+        bd.setAttribute('stroke', terrBorderColor(cur));
+        bd.removeAttribute('data-terranim');
+      }
+      TERR_LAST[name] = cur;
+    });
+  }
+  /* renderMap 이 #terra·#terrb 를 새로 그린 직후 — 전환 중/대기 중인 색을 다시 얹고, 소유주가 바뀐 성을 찾아 전환을 시작한다 */
+  function terrFxAfterRender() {
+    if (typeof st === 'undefined' || !st || !st.cities) return;
+    /* 1) 지도 DOM 이 새로 그려졌으니 진행 중이던 전환은 최종 색으로 마무리 */
+    Object.keys(TERR_FX).forEach(function (n) {
+      var f = TERR_FX[n];
+      if (f && f.state === 'running') {
+        if (f.timer) { try { clearTimeout(f.timer); } catch (e) { /* 무시 */ } }
+        f.state = 'done'; f.timer = 0;
+        var el = terrPathEl(n);
+        if (el) { el.style.fill = ''; el.style.transition = 'none'; el.setAttribute('fill', f.to); el.setAttribute('data-terranim', 'done'); el.setAttribute('data-tanim-from', f.from); el.setAttribute('data-tanim-to', f.to); }
+        var bd = terrBorderEl(n);
+        if (bd) { bd.style.stroke = ''; bd.style.transition = 'none'; bd.setAttribute('stroke', terrBorderColor(f.to)); bd.setAttribute('data-terranim', 'done'); }
+        TERR_LAST[n] = f.to;
+      }
+    });
+    /* 2) 타국 전쟁이 잡아 둔 옛 색(hold)을 새 DOM 에 다시 칠한다 */
+    Object.keys(TERR_HOLD).forEach(function (n) {
+      var el = terrPathEl(n), bd = terrBorderEl(n);
+      if (el) {
+        el.style.transition = 'none'; el.style.fill = TERR_HOLD[n];
+        el.setAttribute('fill', TERR_HOLD[n]); el.setAttribute('data-terranim', 'hold');
+      }
+      if (bd) {
+        bd.style.transition = 'none'; bd.style.stroke = terrBorderColor(TERR_HOLD[n]);
+        bd.setAttribute('stroke', terrBorderColor(TERR_HOLD[n])); bd.setAttribute('data-terranim', 'hold');
+      }
+      TERR_LAST[n] = TERR_HOLD[n];
+    });
+    /* 3) 소유주가 바뀐 성 — 이전 색 → 새 색 천천히 전환.
+       단 이번 달 타국 전쟁 기록(st.aiBattleLog)에 함락으로 남은 성은 곧 결과 창 연출이 보여 주므로
+       지금은 옛 세력 색으로 잡아 두기만 한다(결과 창이 뜰 때 번지게). */
+    var pendLog = (aiWarEnabled() && st.aiBattleLog && st.aiBattleLog.length) ? st.aiBattleLog : null;
+    Object.keys(st.cities).forEach(function (n) {
+      var cur = terrFillOf(n);
+      if (cur === null || TERR_HOLD[n]) return;
+      var prev = TERR_LAST[n];
+      if (pendLog && TERR_READY && prev !== undefined && prev !== cur) {
+        var holdFrom = null;
+        for (var li = 0; li < pendLog.length; li++) {
+          var lb = pendLog[li];
+          if (lb && lb.captured && lb.to === n) { holdFrom = lb.defColor || '#9a8f78'; break; }
+        }
+        if (holdFrom) {
+          TERR_HOLD[n] = holdFrom;
+          TERR_LAST[n] = holdFrom;
+          terrFxPaint(n, holdFrom, holdFrom, 'hold', false, 0);
+          return;
+        }
+      }
+      if (TERR_READY && prev !== undefined && prev !== cur) {
+        terrFxStart(n, prev, cur, TERR_ANIM_MS);
+        return;
+      }
+      TERR_LAST[n] = cur;
+    });
+    TERR_READY = true;
   }
   /* 지도 탭 → 영토 안이면 그 성 (성 핀에서 먼 곳을 눌렀을 때) */
   function terrPolys() {
@@ -2865,8 +3118,15 @@
   function setAiWar(on) {
     aiWarOn = !!on;
     try { localStorage.setItem(AIWAR_KEY, aiWarOn ? '1' : '0'); } catch (e) { /* 무시 */ }
-    if (!aiWarOn && aiWarState) aiWarEndAll();
+    if (!aiWarOn && (aiWarState || aiWarResState)) aiWarEndAll();
+    if (!aiWarOn) { terrReleaseHolds(); aiWarCine(false); }
     return aiWarOn;
+  }
+  /* 100차 — 타국 전쟁 연출·결과 창이 뜨는 동안 세로 화면에서는 지도를 화면 가득 크게 보여 준다(명령 패널·하단 바 잠시 숨김) */
+  function aiWarCine(on) {
+    var app = $('app');
+    if (app && app.classList) app.classList.toggle('aiwar-cine', !!on);
+    if (st) { try { applyView(); } catch (e) { /* 무시 — 지도 크기가 바뀌었으니 viewBox 를 새 크기에 맞춘다 */ } }
   }
   var aiWarState = null;
   var aiWarViewSaved = null;
@@ -2913,17 +3173,19 @@
   }
   /* 두 성이 모두 화면(viewBox) 밖이거나 아래쪽 승패 배너에 가리면, 두 성이 배너 위로 들어오도록 잠시 시점을 옮긴다
      (연출이 끝나면 aiWarRestoreView 가 원래 시점으로 되돌린다) */
-  function aiWarFitView(b) {
+  function aiWarFitView(b, reservePx) {
     var A = SG3.city(b.from), B = SG3.city(b.to);
     if (!A || !B) return;
     var vb = aiWarBox();
     var pad = Math.max(46, Math.min(vb.w, vb.h) * 0.10);
-    var banU = vb.h * (66 / vb.ph);            /* 아래쪽 배너(약 66px)가 가리지 않을 여유 — 지도 단위 */
+    /* 100차 — reservePx(기본 66px=승패 배너) · 결과 창이 뜰 때는 결과 카드가 가리는 높이를 넘겨 준다 */
+    var rpx = (typeof reservePx === 'number' && isFinite(reservePx) && reservePx > 0) ? reservePx : 66;
+    var banU = vb.h * (rpx / vb.ph);           /* 아래쪽 배너/결과 창이 가리지 않을 여유 — 지도 단위 */
     var inside = function (p) { return p.x >= vb.x0 + pad && p.x <= vb.x1 - pad && p.y >= vb.y0 + pad && p.y <= vb.y1 - pad - banU; };
     if (inside(A) && inside(B)) return;
     var x0 = Math.min(A.x, B.x), x1 = Math.max(A.x, B.x);
     var y0 = Math.min(A.y, B.y), y1 = Math.max(A.y, B.y);
-    var f = Math.min(0.30, 68 / vb.ph);        /* viewBox 높이에서 아래 배너가 차지하는 비율 */
+    var f = Math.min(0.62, (rpx + 2) / vb.ph); /* viewBox 높이에서 아래 배너/결과 창이 차지하는 비율 */
     var needW = (x1 - x0) + pad * 2;
     var needH = ((y1 - y0) + pad) / Math.max(0.2, 1 - f);   /* viewBox 높이(지도 단위) 하한 — 아래 배너 여유 포함 */
     var w = Math.max(vb.w, needW, needH / vb.aspect);
@@ -3039,15 +3301,18 @@
     if (wrap && wrap.classList) wrap.classList.remove('aiwar-on');
   }
   function aiWarPlay(list, done) {
-    if (aiWarState) aiWarStop(true);
+    if (aiWarState || aiWarResState) aiWarStop(true);
     aiWarClearDom();
     var arr = (list || []).filter(function (x) { return x && x.from && x.to && SG3.city(x.from) && SG3.city(x.to); });
-    if (!aiWarEnabled() || !arr.length) { if (typeof done === 'function') done(); return false; }
+    if (!aiWarEnabled() || !arr.length) { terrReleaseHolds(); aiWarCine(false); if (typeof done === 'function') done(); return false; }
     var wrap = $('mapwrap');
     if (wrap && wrap.classList) wrap.classList.add('aiwar-on');
+    aiWarCine(true);
     if (!aiWarViewSaved) aiWarViewSaved = { cx: view.cx, cy: view.cy, zoom: view.zoom };
     aiWarState = { list: arr.slice(0, AIWAR_MAX), total: arr.length, overflow: Math.max(0, arr.length - AIWAR_MAX),
       idx: 0, timer: null, done: typeof done === 'function' ? done : null, summary: false, seq: ++aiWarSeq };
+    /* 100차 — 함락될 성의 영토는 연출 동안 옛 세력 색으로 잡아 둔다(결과 창이 뜰 때 새 색으로 천천히 번지게) */
+    terrHoldFor(aiWarState.list);
     aiWarStep();
     return true;
   }
@@ -3083,29 +3348,46 @@
     aiWarStep();
     return true;
   }
-  function aiWarEndAll() {        /* 건너뛰기 — 연출 즉시 종료 */
-    if (!aiWarState) return false;
-    aiWarFinish();
-    return true;
+  function aiWarEndAll() {        /* 건너뛰기 — 연출(과 결과 창) 즉시 종료 */
+    if (aiWarState) { aiWarFinish(true); return true; }
+    if (aiWarResState) { aiWarResFinish(); return true; }
+    return false;
   }
-  function aiWarFinish() {
+  function aiWarFinish(skipRes) {
     var s = aiWarState;
     if (!s) return;
     var cb = s.done;
+    var list = s.list;
     aiWarState = null;
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
     aiWarClearDom();
+    /* 100차 — 건너뛰기가 아니면 연출 직후 결과 창 단계로 (그동안 지도 UI 숨김·시점 저장은 유지) */
+    if (!skipRes && aiWarResPlay(list, cb)) return;
+    aiWarCine(false);
     aiWarRestoreView();
+    terrReleaseHolds();
     if (typeof cb === 'function') cb();
   }
   function aiWarStop(silent) {    /* 새 연출·재시작 때 이전 것 정리 */
     var s = aiWarState;
-    if (!s) return;
-    if (s.timer) { clearTimeout(s.timer); s.timer = null; }
-    aiWarState = null;
-    aiWarClearDom();
-    aiWarRestoreView();
-    if (!silent && typeof s.done === 'function') s.done();
+    var r = aiWarResState;
+    if (s) {
+      if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+      aiWarState = null;
+      aiWarClearDom();
+      aiWarRestoreView();
+      if (!silent && typeof s.done === 'function') s.done();
+    }
+    if (r) {
+      if (r.timer) { clearTimeout(r.timer); r.timer = null; }
+      aiWarResState = null;
+      var el = $('aiwarres');
+      if (el) { el.className = 'hidden'; el.innerHTML = ''; el.style.bottom = ''; el.onclick = null; el.removeAttribute('data-awr-idx'); el.removeAttribute('data-awr-total'); }
+      var wrap = $('mapwrap');
+      if (wrap && wrap.classList) wrap.classList.remove('aiwar-on');
+      if (!silent && typeof r.done === 'function') r.done();
+    }
+    if (s || r) { aiWarCine(false); terrReleaseHolds(); }
   }
   /* st.aiBattleLog 를 한 번만 소비해 연출을 재생한다 (중복 재생 방지) */
   function aiWarFromState(next) {
@@ -3119,6 +3401,172 @@
     return aiWarPlay(list, cb);
   }
 
+  /* ============================================================
+     100차 — 타국 전쟁 결과 창 (AI vs AI)
+     · 95차 지도 연출(화살표·불꽃·배너)이 끝나면 이번 달 타국 전쟁을 한 건씩 결과 창으로 보여 준다.
+     · 표시: 출발 성 → 목표 성 · 공격 군주/수비 군주(세력 색 뱃지) · 결과(함락 (승리) / 방어 성공 (격퇴))
+       ※ 세부 병력 손실 숫자는 보여 주지 않는다.
+     · AIWAR_RES_MS(2.8초) 자동 넘김 + 진행 바 · [확인 · 다음 ▶] 즉시 넘기기 · [모두 건너뛰기]
+     · 창이 떠 있는 동안 지도에서는 함락된 성의 영토 색이 옛 색 → 새 색으로 천천히 바뀐다(TERR_ANIM_MS).
+     · z-index 84 — 모달(85)·토스트(90)·패스 앤 플레이 가림막(92)보다 아래.
+     ============================================================ */
+  var AIWAR_RES_MS = 2800;
+  var aiWarResState = null;
+  function aiWarResEl() {
+    var el = $('aiwarres');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'aiwarres';
+      el.className = 'hidden';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', '타국 전쟁 결과');
+      if (document.body) document.body.appendChild(el);
+    }
+    return el;
+  }
+  function hexRgba(hex, a) {
+    var s = String(hex || '#d6a24a').replace('#', '');
+    if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+    var r = parseInt(s.substr(0, 2), 16), g = parseInt(s.substr(2, 2), 16), b = parseInt(s.substr(4, 2), 16);
+    if (isNaN(r) || isNaN(g) || isNaN(b)) return 'rgba(214,162,74,' + a + ')';
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+  }
+  /* 한쪽 진영 정보 — 세력 이름·색 뱃지·군주 이름 (기록이 오래돼도 안전하게 지금 세력 정보를 우선) */
+  function aiWarSideInfo(b, side) {
+    var isAtk = side === 'atk';
+    var fid = isAtk ? b.atkFid : b.defFid;
+    var f = (fid && st && st.factions) ? st.factions[fid] : null;
+    var nm = (f && f.name) ? f.name : ((isAtk ? b.atkName : b.defName) || (isAtk ? '적' : '재야'));
+    var color = (f && f.color) ? f.color : ((isAtk ? b.atkColor : b.defColor) || (isAtk ? '#d6a24a' : '#9a8f78'));
+    var ruler = (f && f.ruler) ? f.ruler : '';
+    return { fid: fid || null, name: nm, badge: (nm === '재야' ? nm : nm + '군'), color: color, ruler: ruler,
+      role: isAtk ? '공격' : '수비', city: isAtk ? b.from : b.to };
+  }
+  function aiWarResCardHtml(b, idx, total) {
+    var A = aiWarSideInfo(b, 'atk'), D = aiWarSideInfo(b, 'def');
+    var cap = !!b.captured;
+    var ra = (A.ruler ? '군주 ' + A.ruler : (A.badge === '재야' ? '재야 세력' : '군주 미상'));
+    var rd = (D.ruler ? '군주 ' + D.ruler : (D.badge === '재야' ? '재야 세력' : '군주 미상'));
+    var sub = cap ? (A.badge + '이 ' + D.badge + '의 ' + b.to + '을(를) 함락했다')
+                  : (D.badge + '이 ' + b.to + '에서 ' + A.badge + '의 침공을 격퇴했다');
+    return '<div class="awr-card' + (cap ? ' cap' : ' rep') + '" data-awr-card="1" data-awr-result="' + (cap ? 'captured' : 'defended') + '">' +
+      '<div class="awr-top"><span class="awr-kicker">⚔ 타국 전쟁 결과</span>' +
+        '<span class="awr-count" data-awr-count="1">' + (idx + 1) + ' / ' + total + '</span></div>' +
+      '<div class="awr-route"><span class="awr-city" data-awr-from="1">' + esc(b.from) + '</span>' +
+        '<span class="awr-arrow" aria-hidden="true">➜</span>' +
+        '<span class="awr-city to" data-awr-to="1">' + esc(b.to) + '</span></div>' +
+      '<div class="awr-sides">' +
+        '<div class="awr-f atk" data-awr-atk="1">' +
+          '<span class="awr-badge" style="border-color:' + esc(A.color) + ';color:' + esc(A.color) + ';background:' + hexRgba(A.color, 0.22) + '">' + esc(A.badge) + '</span>' +
+          '<span class="awr-ruler">' + esc(ra) + '</span>' +
+          '<span class="awr-role">' + A.role + '</span></div>' +
+        '<span class="awr-vs" aria-hidden="true">VS</span>' +
+        '<div class="awr-f def" data-awr-def="1">' +
+          '<span class="awr-badge" style="border-color:' + esc(D.color) + ';color:' + esc(D.color) + ';background:' + hexRgba(D.color, 0.22) + '">' + esc(D.badge) + '</span>' +
+          '<span class="awr-ruler">' + esc(rd) + '</span>' +
+          '<span class="awr-role">' + D.role + '</span></div>' +
+      '</div>' +
+      '<div class="awr-verdict" data-awr-verdict="1">' + (cap ? '🔥 함락 (승리)' : '🛡 방어 성공 (격퇴)') + '</div>' +
+      '<div class="awr-sub" data-awr-sub="1">' + esc(sub) + '</div>' +
+      '<div class="awr-prog" aria-hidden="true"><i data-awr-prog="1" style="animation-duration:' + AIWAR_RES_MS + 'ms"></i></div>' +
+      '<div class="awr-btns">' +
+        '<button type="button" class="awr-btn primary" data-awr-next="1">확인 · 다음 ▶</button>' +
+        '<button type="button" class="awr-btn skip" data-awr-skip="1">모두 건너뛰기</button>' +
+      '</div></div>';
+  }
+  function aiWarResShow(b, idx, total) {
+    var el = aiWarResEl();
+    if (!el) return false;
+    el.innerHTML = aiWarResCardHtml(b, idx, total);
+    el.className = 'show';
+    el.setAttribute('data-awr-idx', String(idx + 1));
+    el.setAttribute('data-awr-total', String(total));
+    try { clearToasts(); } catch (eCt) { /* 무시 — 결과 창 위에 토스트가 겹치지 않게 */ }
+    /* 세로: 명령 패널 높이만큼 비워 결과 창이 지도 아래쪽에 뜨게 한다(지도·영토 변화가 가려지지 않게) */
+    try {
+      var pb = 0;
+      if (!isWideLayout()) {
+        var pn = $('panel'), pr = pn ? pn.getBoundingClientRect() : null;
+        if (pr && pr.height > 0 && pr.top > 40) pb = Math.max(0, Math.round(window.innerHeight - pr.top));
+      }
+      el.style.bottom = pb ? (pb + 'px') : '';
+    } catch (e) { /* 무시 */ }
+    /* 결과 창이 가리는 높이만큼 지도 시점을 위로 올려 두 성과 영토 색 변화가 보이게 맞춘다 */
+    try {
+      var mw = $('mapwrap'), mr = mw ? mw.getBoundingClientRect() : null;
+      var cr = el.querySelector('.awr-card'), crr = cr ? cr.getBoundingClientRect() : null;
+      var reserve = 66;
+      if (mr && crr && !isWideLayout()) reserve = Math.max(66, Math.round(mr.bottom - crr.top + 8));
+      aiWarFitView(b, reserve);
+    } catch (e2) { /* 무시 */ }
+    var wrap = $('mapwrap');
+    if (wrap && wrap.classList) wrap.classList.add('aiwar-on');
+    var nx = el.querySelector('[data-awr-next]');
+    if (nx) nx.onclick = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); aiWarResNext(); };
+    var sk = el.querySelector('[data-awr-skip]');
+    if (sk) sk.onclick = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); aiWarResSkip(); };
+    el.onclick = function () { aiWarResNext(); };
+    return true;
+  }
+  function aiWarResPlay(list, done) {
+    if (!list || !list.length) return false;
+    if (aiWarResState && aiWarResState.timer) { try { clearTimeout(aiWarResState.timer); } catch (e0) { /* 무시 */ } }
+    if (!aiWarViewSaved) aiWarViewSaved = { cx: view.cx, cy: view.cy, zoom: view.zoom };
+    aiWarResState = { list: list.slice(), idx: 0, timer: 0, done: typeof done === 'function' ? done : null };
+    aiWarResStep();
+    return true;
+  }
+  function aiWarResStep() {
+    var s = aiWarResState;
+    if (!s) return;
+    if (s.timer) { clearTimeout(s.timer); s.timer = 0; }
+    if (s.idx >= s.list.length) { aiWarResFinish(); return; }
+    var b = s.list[s.idx];
+    aiWarResShow(b, s.idx, s.list.length);
+    /* 함락이면 지도 영토 색이 옛 색 → 새 색으로 천천히 번지고 성 주위에 펄스 링이 퍼진다 */
+    if (b && b.captured && b.to) {
+      var fromFill = (TERR_HOLD[b.to] !== undefined) ? TERR_HOLD[b.to] : (TERR_LAST[b.to] || b.defColor || '#9a8f78');
+      delete TERR_HOLD[b.to];
+      var toFill = b.atkColor || terrFillOf(b.to) || '#d6a24a';
+      terrFxStart(b.to, fromFill, toFill, TERR_ANIM_MS);
+    }
+    /* 창 열림 효과음/진동 — 함락은 묵직한 패턴, 방어는 짧은 패턴 */
+    modalSfx('war', !!(b && b.captured));
+    s.timer = setTimeout(function () {
+      if (aiWarResState !== s) return;
+      s.timer = 0;
+      s.idx++;
+      aiWarResStep();
+    }, AIWAR_RES_MS);
+  }
+  function aiWarResNext() {
+    var s = aiWarResState;
+    if (!s) return false;
+    if (s.timer) { clearTimeout(s.timer); s.timer = 0; }
+    s.idx++;
+    aiWarResStep();
+    return true;
+  }
+  function aiWarResSkip() {
+    if (!aiWarResState) return false;
+    aiWarResFinish();
+    return true;
+  }
+  function aiWarResFinish() {
+    var s = aiWarResState;
+    if (!s) return;
+    if (s.timer) { clearTimeout(s.timer); s.timer = 0; }
+    aiWarResState = null;
+    var el = $('aiwarres');
+    if (el) { el.className = 'hidden'; el.innerHTML = ''; el.style.bottom = ''; el.onclick = null; el.removeAttribute('data-awr-idx'); el.removeAttribute('data-awr-total'); }
+    terrReleaseHolds();
+    aiWarCine(false);
+    var wrap = $('mapwrap');
+    if (wrap && wrap.classList) wrap.classList.remove('aiwar-on');
+    aiWarRestoreView();
+    if (typeof s.done === 'function') s.done();
+  }
+
   function renderMap() {
     var g = $('mapin');
     var h = '';
@@ -3127,6 +3575,7 @@
     if (tg) tg.innerHTML = terrHtml();
     var tb = $('terrb');
     if (tb) tb.innerHTML = terrBorderHtml();
+    terrFxAfterRender();              /* 100차 — 소유주가 바뀐 성은 이전 색 → 새 색 천천히 전환 (타국 전쟁은 hold 유지) */
     var done = {};
     SG3.CITIES.forEach(function (c) {
       c.adj.forEach(function (n) {
@@ -3370,11 +3819,8 @@
 
   /* ---------- 지도 위 빠른 아이콘 바 · 가로/세로 전환 ---------- */
   function bgmToggle() {
-    var b = $('bgm');
-    if (b && b.onclick) b.onclick();
-    updateBgmBtn();
-    var q = $('qb-bgm');
-    if (q) q.textContent = SG3BGM.isOn() ? '🔊' : '🔇';
+    /* 100차 — 시작 화면·가로 빠른 아이콘 바의 소리 버튼도 같은 3단계 순환 */
+    return cycleSoundMode();
   }
   function wireQuickbar() {
     var qc = $('qb-cur'), qo = $('qb-off'), qb = $('qb-bgm'), qh = $('qb-help'), qr = $('qb-rot'), rb = $('rotbtn');
@@ -4224,6 +4670,7 @@
     el.innerHTML = h;
     el.classList.remove('hidden', 'out');
     el.classList.add('show');
+    modalSfx('open');                 /* 100차 — 결과 팝업이 뜰 때 창 열림 효과음 */
     el.onclick = function () { dismissActionPop(true); };
     var apClose = $('actionpop-close');
     if (apClose) apClose.onclick = function (ev) {
@@ -8544,6 +8991,7 @@
       '<div class="cinline">' + esc(line) + '</div>' +
       '<div class="cinhint">탭하면 바로 전장으로</div></div>';
     el.classList.remove('hidden');
+    modalSfx('open');                 /* 100차 — 출진 컷인 창 열림 효과음 */
     var cs = { next: next, done: false, timer: 0, line: line, info: info };
     cutinState = cs;
     el.onclick = function () { finishCutin(true); };
@@ -9213,6 +9661,7 @@
       '<div class="brfoot"><button class="btn primary" id="br-ok">확인</button></div>' +
       '<div class="brhint">⏱ 1초 뒤 저절로 닫힌다 · 탭하면 바로 닫힌다</div></div>';
     el.classList.remove('hidden');
+    modalSfx('open');                 /* 100차 — 전투 결과 카드 창 열림 효과음 */
     var ok = $('br-ok');
     if (ok) ok.onclick = function () { closeBattleResult(); };
     el.onclick = function (e) {
@@ -10652,6 +11101,7 @@
     el.setAttribute('data-p', String(info.pnum));
     el.style.setProperty('--hsc-color', info.color);
     el.classList.remove('hidden');
+    modalSfx('open');                 /* 100차 — 가림막이 뜰 때 창 열림 효과음/진동 */
     if (opts.first) clearToasts();
     return true;
   }
@@ -11257,6 +11707,8 @@
     if (battle) { $('battle').classList.add('hidden'); battle = null; bsel = null; }
     if (document.documentElement && document.documentElement.classList) document.documentElement.classList.remove('inbattle');
     animating = false;
+    if (aiWarState || aiWarResState) aiWarStop(true);
+    terrFxReset();
     st = null;
     startScreen = 'menu';
     $('start').classList.remove('hidden');
@@ -12417,7 +12869,57 @@
         if (!b || b.className.indexOf('hidden') >= 0) return null;
         return { text: (b.querySelector('.awb-txt') || {}).textContent || '', counter: (b.querySelector('.awb-n') || {}).textContent || '',
           cls: b.className, skip: !!b.querySelector('.awb-skip') };
+      },
+      /* 100차 — 타국 전쟁 결과 창 (연출이 끝난 뒤 차례로 · 2.8초 자동 넘김 · [확인·다음] · [모두 건너뛰기]) */
+      resMs: function () { return AIWAR_RES_MS; },
+      resActive: function () { return !!aiWarResState; },
+      resNext: aiWarResNext,
+      resSkip: aiWarResSkip,
+      resState: function () {
+        var s = aiWarResState;
+        if (!s) return null;
+        return { idx: s.idx, total: s.list.length, cur: s.list[s.idx] || null };
+      },
+      resCard: function () {
+        var el = $('aiwarres');
+        if (!el || el.className.indexOf('show') < 0) return null;
+        var q = function (sel) { var x = el.querySelector(sel); return x ? x.textContent : ''; };
+        var card = el.querySelector('.awr-card');
+        return { count: q('[data-awr-count]'), from: q('[data-awr-from]'), to: q('[data-awr-to]'),
+          atk: q('[data-awr-atk] .awr-badge'), atkRuler: q('[data-awr-atk] .awr-ruler'),
+          def: q('[data-awr-def] .awr-badge'), defRuler: q('[data-awr-def] .awr-ruler'),
+          verdict: q('[data-awr-verdict]'), sub: q('[data-awr-sub]'),
+          result: card ? card.getAttribute('data-awr-result') : '', text: el.textContent,
+          progress: !!el.querySelector('[data-awr-prog]') };
       }
+    },
+    /* 100차 — 영토 색 전환 애니메이션 (테스트·디버깅용) */
+    terrFx: {
+      ms: function () { return TERR_ANIM_MS; },
+      state: function (name) {
+        if (name) { var f = TERR_FX[name]; if (!f) return null; return { state: f.state, from: f.from, to: f.to, ms: f.ms, elapsed: Math.max(0, Date.now() - f.t0) }; }
+        var out = {};
+        Object.keys(TERR_FX).forEach(function (n) { var q = TERR_FX[n]; out[n] = { state: q.state, from: q.from, to: q.to, ms: q.ms }; });
+        return out;
+      },
+      hold: function () { return JSON.parse(JSON.stringify(TERR_HOLD)); },
+      animate: function (name, from, to) { return terrFxStart(name, from, to, TERR_ANIM_MS); },
+      rings: function () { var g = $('terrfx'); return g ? g.querySelectorAll('circle.terr-ring').length : 0; },
+      reset: terrFxReset
+    },
+    /* 100차 — 3단계 소리 모드(🔊 소리 · 📳 진동 · 🔇 무음) 테스트·디버깅용 */
+    soundMode: {
+      KEY: 'samgukji3_sound_mode',
+      mode: function () { return SG3BGM.mode(); },
+      icon: function () { return SG3BGM.icon(); },
+      cycle: cycleSoundMode,
+      set: function (m) { var r = SG3BGM.setMode(m); updateBgmBtn(); return r; },
+      modalSfx: modalSfx,
+      play: function (kind, n) { sfx(kind, n); },
+      vibLog: function () { return SG3BGM.vibLog(); },
+      clearVibLog: function () { SG3BGM.clearVibLog(); },
+      sfxLog: function () { return SG3BGM.sfxLog(); },
+      clearSfxLog: function () { SG3BGM.clearSfxLog(); }
     },
     /* 92차 — 명령 실행 전 군사·참모 조언 확인 (테스트·디버깅용) */
     advisorConfirm: {

@@ -36,6 +36,12 @@ var SG3BGM = (function () {
   'use strict';
 
   var KEY = 'samgukji3_bgm';
+  /* 100차 — 3단계 소리 모드: sound(🔊 소리) · vibrate(📳 진동) · mute(🔇 무음) */
+  var MODE_KEY = 'samgukji3_sound_mode';
+  var MODES = ['sound', 'vibrate', 'mute'];
+  var MODE_ICON = { sound: '🔊', vibrate: '📳', mute: '🔇' };
+  var MODE_LABEL = { sound: '소리', vibrate: '진동', mute: '무음' };
+  var mode = 'sound';
   var VOL = 0.20;                        // 기본 음량 (75차 — MP3·효과음에 뭍히지 않게 0.34 → 0.20)
   var STEP = { title: 0.60, map: 0.46, battle: 0.155, duel: 0.135, victory: 0.30, crisis: 0.34 };
   /* 계절 — map 테마의 선율·음색·빠르기를 바꾼다 (0 봄 · 1 여름 · 2 가을 · 3 겨울) */
@@ -255,22 +261,54 @@ var SG3BGM = (function () {
     return after;
   }
 
-  /* ---------- 설정 기억 ---------- */
+  /* ---------- 설정 기억 (100차 — 3단계 소리 모드: sound 🔊 · vibrate 📳 · mute 🔇) ----------
+     · samgukji3_sound_mode 에 'sound'|'vibrate'|'mute' 로 저장한다.
+     · 예전 samgukji3_bgm('1'/'0')도 함께 갱신해 옛 코드와 호환한다 — 없던 예전 저장값은 '0'이면 mute, '1'이면 sound. */
   function store() {
     try {
       if (typeof localStorage !== 'undefined' && localStorage) {
-        var v = localStorage.getItem(KEY);
-        if (v === '0') on = false;
-        if (v === '1') on = true;
+        var m = localStorage.getItem(MODE_KEY);
+        if (m === 'sound' || m === 'vibrate' || m === 'mute') mode = m;
+        else {
+          var v = localStorage.getItem(KEY);
+          mode = (v === '0') ? 'mute' : 'sound';
+        }
       }
     } catch (e) { /* 무시 */ }
+    on = (mode === 'sound');
   }
   function persist() {
     try {
       if (typeof localStorage !== 'undefined' && localStorage) {
         localStorage.setItem(KEY, on ? '1' : '0');
+        localStorage.setItem(MODE_KEY, mode);
       }
     } catch (e) { /* 무시 */ }
+  }
+  /* 100차 — 모드 바꾸기: 소리면 BGM·효과음 재생, 진동이면 소리 끄고 가벼운 확인 진동, 무음이면 모두 끔 */
+  function setMode(m) {
+    if (MODES.indexOf(m) < 0) return mode;
+    var wasOn = on;
+    mode = m;
+    on = (mode === 'sound');
+    persist();
+    if (mode === 'vibrate') vibDo('light');
+    if (on && !wasOn) {
+      if (TRACK_THEMES[theme] && audioSupported()) {
+        startTrack(false);
+        if (theme === 'duel') startSynth();
+      } else {
+        startSynth();
+      }
+    } else if (!on) {
+      stopSynth();
+      stopTrack();
+    }
+    return mode;
+  }
+  function cycleMode() {
+    var i = MODES.indexOf(mode);
+    return setMode(MODES[(i + 1) % MODES.length]);
   }
 
   /* ---------- 준비 ---------- */
@@ -733,21 +771,9 @@ var SG3BGM = (function () {
     if (timer) { stopSynth(); startSynth(); }
   }
 
+  /* 예전 2단계 토글(호환용) — 소리 ↔ 무음 */
   function toggle() {
-    on = !on;
-    persist();
-    if (on) {
-      if (TRACK_THEMES[theme] && audioSupported()) {
-        startTrack(false);
-        if (theme === 'duel') startSynth();
-      } else {
-        startSynth();
-      }
-    } else {
-      stopSynth();
-      stopTrack();
-    }
-    return on;
+    return setMode(on ? 'mute' : 'sound') === 'sound';
   }
 
   /* ---------- 효과음 (SFX) ----------
@@ -987,6 +1013,26 @@ var SG3BGM = (function () {
       tone(t + 0.30, f(14), 0.45, 0.10, 'sine');
       noiseHit(t, 0.10, 0.08, 4200, 'highpass');
     },
+    /* 100차 — 창 열림(open): 짧고 깔끔한 '퐁' — 두 음이 위로 올라가는 맑은 종 */
+    open: function (t) {
+      tone(t, f(9), 0.16, 0.13, 'triangle');
+      tone(t + 0.055, f(12), 0.22, 0.11, 'triangle');
+      noiseHit(t, 0.05, 0.08, 4200, 'highpass');
+    },
+    /* 100차 — 타국 전쟁 결과 창(방어 성공): 낮은 북 한 번 + 짧게 내려가는 두 음 */
+    warRep: function (t) {
+      tone(t, 96, 0.20, 0.16, 'sine', 60);
+      noiseHit(t, 0.10, 0.20, 620, 'lowpass');
+      tone(t + 0.05, f(4), 0.24, 0.12, 'triangle', f(2));
+    },
+    /* 100차 — 타국 전쟁 결과 창(함락): 북 + 묵직한 종 + 올라가는 두 음 */
+    warCap: function (t) {
+      noiseHit(t, 0.14, 0.26, 300, 'lowpass');
+      tone(t, 88, 0.26, 0.20, 'sine', 46);
+      tone(t + 0.05, f(0), 0.55, 0.14, 'sine');
+      tone(t + 0.10, f(7), 0.34, 0.12, 'triangle');
+      tone(t + 0.20, f(12), 0.42, 0.11, 'triangle');
+    },
     /* 실패 — 낮고 무겁게 가라앉는 소리 (거절·결렬·빈손) */
     fail: function (t) {
       tone(t, f(4), 0.34, 0.18, 'sine', f(2));
@@ -998,7 +1044,7 @@ var SG3BGM = (function () {
 
   /* 효과음 하나 — on 이 꾼지면 즉시 무음, 모르는 이름도 조용히 무시 */
   function sfx(kind, n) {
-    if (!on) return false;
+    if (mode !== 'sound' || !on) return false;
     /* 83차 L4 — 첫 제스처 전에는 소리를 만들지 않는다 (AudioContext 생성 경고 방지) */
     if (!userGestured) return false;
     if (!ensure()) return false;
@@ -1008,12 +1054,76 @@ var SG3BGM = (function () {
     /* 75차 — 효과음이 날 때 BGM 을 잠시 낮춘다 (짧은 UI 클릭 click 은 제외해 음악이 울렁이지 않게) */
     if (kind !== 'click') duckBgm();
     try { fn(now() + 0.004, n); } catch (e) { return false; }
+    logSfx(kind);
     return true;
   }
   function sfxKinds() {
     var k = [];
     for (var n in SFX) { if (SFX.hasOwnProperty(n)) k.push(n); }
     return k;
+  }
+
+  /* ---------- 100차 — 햅틱 진동 · 창 열림 효과음 ----------
+     · 📳 진동 모드(mode==='vibrate')일 때만 navigator.vibrate 를 부른다. 소리·무음 모드에서는 절대 부르지 않는다.
+     · navigator.vibrate 가 없는 환경(데스크톱/iOS/headless)에서도 예외가 나지 않게 try/catch 로 감싼다.
+     · 최근 진동·효과음 기록을 남겨 테스트가 호출 여부를 확인할 수 있다(SG3BGM.vibLog() · sfxLog()). */
+  var VIB_PAT = { light: [15], hit: [35], major: [70, 40, 110] };
+  var VIB_FOR_SFX = {
+    clash: 'hit', attack: 'hit', charge: 'hit', arrow: 'hit', fire: 'hit', gate: 'hit', rock: 'hit', water: 'hit',
+    duel: 'hit', cheer: 'hit', drum: 'hit',
+    win: 'major', lose: 'major', fanfare: 'major',
+    ok: 'light', fail: 'hit', turn: 'light', harvest: 'light', coin: 'light', work: 'light'
+  };
+  var vibLogArr = [], sfxLogArr = [];
+  var LOG_MAX = 80;
+  function logSfx(kind) {
+    try {
+      sfxLogArr.push({ kind: kind, at: Date.now() });
+      if (sfxLogArr.length > LOG_MAX) sfxLogArr.shift();
+    } catch (e) { /* 무시 */ }
+  }
+  function vibDo(kind) {
+    var pat = VIB_PAT[kind] || VIB_PAT.light;
+    try {
+      vibLogArr.push({ kind: kind, pat: pat.slice(), at: Date.now() });
+      if (vibLogArr.length > LOG_MAX) vibLogArr.shift();
+    } catch (e) { /* 무시 */ }
+    try { if (typeof navigator !== 'undefined' && navigator && typeof navigator.vibrate === 'function') navigator.vibrate(pat); } catch (e) { /* 무시 */ }
+    return pat;
+  }
+  function vibrate(kind) {
+    if (mode !== 'vibrate') return null;
+    return vibDo(kind || 'light');
+  }
+  /* ui.js 의 sfx() 가 함께 부른다 — 📳 진동 모드에서 전투 충돌·타격은 [35], 승패·중요 이벤트는 [70,40,110] */
+  function vibrateForSfx(kind) {
+    if (mode !== 'vibrate') return null;
+    var vk = VIB_FOR_SFX[kind];
+    if (!vk) return null;
+    return vibDo(vk);
+  }
+  /* 창 열림 효과음/진동 — 150ms 쿨다운(연속 렌더로 중복 재생 방지)
+     kind: 'open' → 창 열림 소리(open) / 가벼운 진동([15])
+           'war'  → 타국 전쟁 결과 창: strong(함락)=warCap·[70,40,110], 아니면 warRep·[35] */
+  var MODAL_CD_MS = 150;
+  var lastModalAt = 0;
+  function modalSfx(kind, strong) {
+    var t = Date.now();
+    if (t - lastModalAt < MODAL_CD_MS) return false;
+    lastModalAt = t;
+    kind = kind || 'open';
+    try {
+      if (mode === 'sound') {
+        var k = (kind === 'war') ? (strong ? 'warCap' : 'warRep') : 'open';
+        return sfx(k);
+      }
+      if (mode === 'vibrate') {
+        var vk = (kind === 'war') ? (strong ? 'major' : 'hit') : 'light';
+        vibDo(vk);
+        return true;
+      }
+    } catch (e) { /* 무시 */ }
+    return false;
   }
 
   /* ---------- 테마 전환 ---------- */
@@ -1075,7 +1185,8 @@ var SG3BGM = (function () {
     return theme;
   }
   function icon() {
-    if (!on) return '🔇';
+    if (mode === 'vibrate') return '📳';
+    if (mode === 'mute' || !on) return '🔇';
     return isSupported() ? '🔊' : '🔇';
   }
   function themes() {
@@ -1148,6 +1259,24 @@ var SG3BGM = (function () {
     playing: function () { return !!timer || !!audioPlaying; },
     state: function () { return ctx ? ctx.state : 'none'; },
     icon: icon,
+    /* 100차 — 3단계 소리 모드 · 진동 · 창 열림 효과음 */
+    MODE_KEY: MODE_KEY,
+    modes: function () { return MODES.slice(); },
+    mode: function () { return mode; },
+    modeIcon: function (m) { return MODE_ICON[m || mode] || '🔊'; },
+    modeLabel: function (m) { return MODE_LABEL[m || mode] || '소리'; },
+    setMode: setMode,
+    cycleMode: cycleMode,
+    modalSfx: modalSfx,
+    playOpenSfx: modalSfx,
+    modalCdMs: function () { return MODAL_CD_MS; },
+    vibrate: vibrate,
+    vibrateForSfx: vibrateForSfx,
+    vibPatterns: function () { var o = {}; Object.keys(VIB_PAT).forEach(function (k) { o[k] = VIB_PAT[k].slice(); }); return o; },
+    vibLog: function () { return vibLogArr.slice(); },
+    clearVibLog: function () { vibLogArr = []; },
+    sfxLog: function () { return sfxLogArr.slice(); },
+    clearSfxLog: function () { sfxLogArr = []; },
     KEY: KEY
   };
 })();
