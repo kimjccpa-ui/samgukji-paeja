@@ -9,6 +9,7 @@
   var selCity = null;
   var lastOwnCity = null;        /* 70차 — 가장 최근에 보고/명령한 우리 성 (🎯 현재 성 복귀용) */
   var tab = 'dev';
+  var pDetail = false;           /* 97차 — 세로 패널 [세부 정보 ▾] 펼침 상태(기본 접힘) */
   var view = { cx: 640, cy: 420, zoom: 1.7 };
   var battle = null;
   var bsel = null;
@@ -3267,7 +3268,7 @@
     renderCmdBadges();          /* 52차 — 성을 바꿔도 헤더의 명령 배지가 바로 맞춰진다 */
     if (wide) { renderWidePanel(); syncRotScroll(); return; }
     var owner = c.owner ? st.factions[c.owner] : null;
-    $('p-title').innerHTML = esc(selCity) + (c.owner === st.playerFaction && st.factions[st.playerFaction].ruler === c.gov ? ' <span style="font-size:11px;color:#c9a24b">치소</span>' : '');
+    $('p-title').innerHTML = esc(selCity) + (c.owner === st.playerFaction && st.factions[st.playerFaction].ruler === c.gov ? ' <span style="font-size:12px;color:#c9a24b">치소</span>' : '');
     var ow = $('p-owner');
     ow.textContent = owner ? owner.name : '무소속';
     ow.style.borderColor = owner ? owner.color : '#555';
@@ -3278,27 +3279,23 @@
     var html = '';
     if (lastRes && lastRes.city === selCity && c.owner === st.playerFaction) html += resCard(lastRes);
     var reserve = c.owner === st.playerFaction ? SG3Engine.reserveOf(st, selCity) : 0;
-    /* 83차 — 핵심 수치 6가지(병력·금·군량·행동력·훈련·민충)를 맨 앞 두 줄에 나란히 (가로 .keystrip 과 같은 순서) */
+    /* 97차 — 세로 가독성 개편: 핵심 6지표(병력·금·군량·행동력·훈련·민충)를 한 줄 스트립(.p97keys)에 크게 두고,
+       나머지 수치(예비·방어·인구·토지·상업·치수·부상병)와 무기·태수·세율 상세는 [세부 정보 ▾] 접기/펼치기로 나눠
+       명령 탭과 버튼이 첫 화면에 바로 보이게 한다. (가로 모드는 아래 renderWidePanel 이 따로 그린다) */
     var actN = c.owner === st.playerFaction ? (noPlayable() ? 0 : playableAll()) + '/' + cmdMaxOf() : '—';
-    html += '<div class="stats">' +
+    var trTxt = fog.hidden ? '배정 병력+예비병력 가중평균' : '병력 가중평균(배정 병력+예비병력) · 예비 ' + fmt(reserve) + '명 · 예비 훈련도 ' + trDisp(c.train);
+    html += '<div class="p97keys" data-act="cityDetail" title="도시 정보 크게 보기">' +
       stat('병력', fogVal(fmt(c.troops), fog)) + stat('금', fogVal(fmt(c.gold), fog)) +
       stat('군량', fogVal(fmt(c.food), fog)) + stat('행동력', actN) +
+      stat('훈련', fogVal(cityTrainTxt(selCity), fog), trTxt) + stat('민충', fogVal(c.order, fog)) +
       '</div>';
-    html += '<div class="stats">' +
-      stat('훈련', fogVal(cityTrainTxt(selCity), fog), fog.hidden ? '배정 병력+예비병력 가중평균' : '병력 가중평균(배정 병력+예비병력) · 예비 ' + fmt(reserve) + '명 · 예비 훈련도 ' + trDisp(c.train)) + stat('민충', fogVal(c.order, fog)) +
-      stat('예비', c.owner === st.playerFaction ? fmt(reserve) : '—') + stat('방어', fogVal(c.def, fog)) +
-      '</div>';
-    html += '<div class="stats">' +
-      stat('인구', fogVal(fmtPop(SG3Engine.cityPop(c)), fog)) +
-      stat('토지', fogVal(c.land, fog)) + stat('상업', fogVal(c.comm, fog)) + stat('치수', fogVal(c.flood, fog)) +
-      '</div>';
-    /* 53차 — 부상병: 전투 손실의 30%가 성에 남아 매달 일부가 병력으로 회복된다
-       59차 — 성마다 똑같은 '고정 규칙' 칸(부상병 비율·최소 회복)은 걷어냈다.
-              남은 두 칸은 성마다 값이 달라지는 부상병·월 회복뿐이고(2칸이라 두 칸 폭으로),
-              고정 규칙은 부상병이 있을 때의 .woundrow 안내 줄과 도움말·도시 정보가 맡는다. */
+    /* 53차 — 부상병: 전투 손실의 30%가 성에 남아 매달 일부가 병력으로 회복된다 */
     var wnd = Math.max(0, Math.round(c.wounded || 0));
     var wndRate = c.owner === st.playerFaction ? SG3Engine.woundedHealRate(st, c) : 0;
-    html += '<div class="stats w2">' +
+    var detailHtml = '<div class="stats p97sub">' +
+      stat('예비', c.owner === st.playerFaction ? fmt(reserve) : '—') + stat('방어', fogVal(c.def, fog)) +
+      stat('인구', fogVal(fmtPop(SG3Engine.cityPop(c)), fog)) +
+      stat('토지', fogVal(c.land, fog)) + stat('상업', fogVal(c.comm, fog)) + stat('치수', fogVal(c.flood, fog)) +
       stat('부상병', fogVal(fmt(wnd), fog)) +
       stat('월 회복', c.owner === st.playerFaction && wnd > 0 ? Math.round(wndRate * 100) + '%' : '—') +
       '</div>';
@@ -3306,10 +3303,10 @@
       /* 81차 — 부상병 정액법: 최초 발생 부상병 원금 기준 고정량을 매달 회복한다 */
       var wndHeal = SG3Engine.woundedHealAmount ? SG3Engine.woundedHealAmount(st, c) : Math.min(wnd, Math.max(SG3Engine.WOUNDED_HEAL_MIN, Math.round(wnd * wndRate)));
       var wndBase = SG3Engine.woundedBaseOf ? SG3Engine.woundedBaseOf(c) : wnd;
-      html += '<div class="woundrow">🩹 부상병 <b>' + fmt(wnd) + '</b> — 매달 민충·태수 정치력에 비례해 원금 <b>' + fmt(wndBase) + '</b>의 약 <span class="wrate">' +
+      detailHtml += '<div class="woundrow">🩹 부상병 <b>' + fmt(wnd) + '</b> — 매달 민충·태수 정치력에 비례해 원금 <b>' + fmt(wndBase) + '</b>의 약 <span class="wrate">' +
         Math.round(wndRate * 100) + '%</span>(최소 ' + fmt(SG3Engine.WOUNDED_HEAL_MIN) + '명), 곧 <b>' + fmt(wndHeal) + '명</b>이 예비병력으로 회복된다</div>';
     }
-    html += '<div class="wline">' +
+    detailHtml += '<div class="wline">' +
       '<span class="tap" data-cdc="horses">🐎 군마 <b>' + fogVal(fmt(c.horses), fog) + '</b><i>' + mk.horse + '금</i></span>' +
       '<span class="tap" data-cdc="crossbows">🏹 노궁 <b>' + fogVal(fmt(c.crossbows), fog) + '</b><i>' + mk.crossbow + '금</i></span>' +
       '<span class="tap" data-cdc="heavyCrossbows">🎯 강노 <b>' + fogVal(fmt(c.heavyCrossbows), fog) + '</b><i>' + mk.heavy + '금</i></span>' +
@@ -3326,31 +3323,41 @@
         '<span>최근 ' + disName(c.lastDisaster) + ' 피해 — 치수·순찰로 회복하라.</span></div>';
     }
 
+    /* 세율 칩 + [세부 정보 ▾] 토글 — 한 줄(.p97chips)에 나란히 */
+    var trate = c.owner === st.playerFaction ? SG3Engine.taxRateOf(st, selCity) : 0;
+    var tpv = c.owner === st.playerFaction ? SG3Engine.taxPreview(st, selCity) : null;
+    html += '<div class="p97chips">';
     if (c.owner === st.playerFaction) {
-      /* 70차 — 성 정보 상단: 이번 달 행동 가능 N/M명 (다른 성에 남은 장수도 함께) */
-      html += actLineHtml(selCity);
-      /* 세율 칩 — 누르면 세율 창(나라 전체 / 이 성) */
-      var trate = SG3Engine.taxRateOf(st, selCity);
-      var tpv = SG3Engine.taxPreview(st, selCity);
-      html += '<button class="taxline" data-act="tax">' +
+      html += '<button class="taxline p97tax" data-act="tax" title="세율 — 나라 전체 / 이 성">' +
         '<span class="lb">세율</span><b>' + trate + '%</b>' +
         '<span class="tg ' + (trate >= 75 ? 'hot' : (trate <= 30 ? 'low' : '')) + '">' + SG3Engine.taxLabel(trate) + '</span>' +
-        '<span class="sub">' + (c.taxRate === null || c.taxRate === undefined ? '나라 따름' : '성 개별') +
-        ' · 1월 금 ' + fmt(tpv.gold) + ' · 7월 쌀 ' + fmt(tpv.food) +
-        ' · 인구 ' + fmtPop(tpv.pop) + '×' + tpv.popFactor +
-        ' · 민충 ' + (tpv.order > 0 ? '+' : (tpv.order < 0 ? '' : '±')) + tpv.order + '/달</span>' +
         '<span class="arrow">›</span></button>';
+    }
+    html += '<button class="p97more' + (pDetail ? ' on' : '') + '" id="p97more" aria-expanded="' + (pDetail ? 'true' : 'false') + '">' +
+      '<span>세부 정보</span><span class="ar">' + (pDetail ? '▴' : '▾') + '</span></button>';
+    html += '</div>';
+
+    if (c.owner === st.playerFaction) {
       if (c.order <= 30) {
         html += '<div class="revwarn">⚑ 민충 ' + c.order + ' — 민란 위험. 순찰·세율 인하로 민심을 달래라.</div>';
       }
-      /* 위임 상태 배지 — 누르면 위임 설정 창 */
-      html += '<button class="delegchip ' + SG3Engine.delegOf(c) + '" data-act="delegate">' +
-        '<span>📋 위임</span><b>' + esc(SG3Engine.delegTag(st, c)) + '</b><span class="arrow">›</span></button>';
+      /* 70차 — 성 정보 상단: 이번 달 행동 가능 N/M명 (다른 성에 남은 장수도 함께) */
+      html += actLineHtml(selCity);
+    }
+    if (pDetail) {
+      html += '<div class="p97more-box">' + detailHtml;
+      if (c.owner === st.playerFaction) {
+        html += '<div class="p97taxsub"><span class="k">세율 </span>' + (c.taxRate === null || c.taxRate === undefined ? '나라 따름' : '성 개별') +
+          ' · 1월 금 ' + fmt(tpv.gold) + ' · 7월 쌀 ' + fmt(tpv.food) +
+          ' · 인구 ' + fmtPop(tpv.pop) + '×' + tpv.popFactor +
+          ' · 민충 ' + (tpv.order > 0 ? '+' : (tpv.order < 0 ? '' : '±')) + tpv.order + '/달</div>';
+      }
+      html += '</div>';
     }
 
     if (c.owner === st.playerFaction) {
-      /* 가로 패널과 똑같은 8개 명령 구분 */
-      html += '<div class="tabs cats">' + CMDCATS.map(function (w) { return tabBtn(w.k, w.n); }).join('') + '</div>';
+      /* 가로 패널과 똑같은 8개 명령 구분 — 세로는 4×2 격자(.tabs.cats) */
+      html += '<div class="tabs cats">' + CMDCATS.map(function (w) { return tabBtn(w.k, w.n, w.e); }).join('') + '</div>';
       var noCmd = playableHere(selCity) <= 0;
       var noActN = noPlayable();
       if (noCmd && noActN) html += '<div class="cmdzero-note">이번 달 행동 가능 장수 없음 — 모든 장수 행동 완료 · [다음 달로 ▶] 로 달을 넘기세요</div>';
@@ -3389,6 +3396,8 @@
     }
     $('p-body').innerHTML = html;
 
+    var p97m = $('p97more');
+    if (p97m) p97m.onclick = function () { pDetail = !pDetail; renderPanel(); };
     Array.prototype.forEach.call($('p-body').querySelectorAll('.tabs button'), function (b) {
       b.onclick = function () { tab = b.getAttribute('data-tab'); renderPanel(); };
     });
@@ -4634,8 +4643,8 @@
     if (isNaN(n)) return dflt || 0;
     return n;
   }
-  function tabBtn(id, label) {
-    return '<button data-tab="' + id + '" class="' + (tab === id ? 'on' : '') + '">' + label + '</button>';
+  function tabBtn(id, label, ico) {
+    return '<button data-tab="' + id + '" class="' + (tab === id ? 'on' : '') + '">' + (ico ? '<i class="te" aria-hidden="true">' + ico + '</i>' : '') + label + '</button>';
   }
   function cmd(id, label, cost) {
     return '<button class="cmd" data-cmd="' + id + '">' + label + '<span class="c">' + cost + '</span></button>';

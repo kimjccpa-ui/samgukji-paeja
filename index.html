@@ -3225,6 +3225,526 @@ html[data-rot="1"] .hvn{gap:5px}
 html[data-rot="1"] .hvn-total{font-size:28px}
 @media (max-height:420px){ .advc-say{font-size:11.5px;line-height:1.5} }
 
+
+
+
+
+
+
+
+/* ── 97차 (1/2) — 세로 화면 공유 UI(모달·목록·전투·첫 화면·안내) 최소 글자 12px 보장.
+   기존 CSS 의 11.5px 이하 규칙을 html:not(.is-wide) 한정으로 12px 로 올린다(가로모드 무영향). ── */
+html:not(.is-wide) #topbar .res{font-size:12px}
+html:not(.is-wide) .cmdbadge i{font-size:12px}
+html:not(.is-wide) .cmdbadge s{font-size:12px}
+html:not(.is-wide) #topbar .res .cmdzero{font-size:12px}
+html:not(.is-wide) #topbar .exitbtn{font-size:12px}
+html:not(.is-wide) #topbar .ym{font-size:12px}
+html:not(.is-wide) #topbar .ttag{font-size:12px}
+html:not(.is-wide) #topbar .res .cmdbadge b{font-size:12px}
+html:not(.is-wide) #topbar .res .cmdbadge i, html:not(.is-wide) #topbar .res .cmdbadge s{font-size:12px}
+html:not(.is-wide) #map .mfx-lb{font-size:12px}
+html:not(.is-wide) #aiwarban .awb-n{font-size:12px}
+html:not(.is-wide) #aiwarban .awb-skip{font-size:12px}
+html:not(.is-wide) .regions button{font-size:12px}
+html:not(.is-wide) .mapctl button.wide{font-size:12px}
+html:not(.is-wide) #legend .lg{font-size:12px}
+html:not(.is-wide) #panel .bar .owner{font-size:12px}
+html:not(.is-wide) #panel .bar #p-cmd{font-size:12px}
+html:not(.is-wide) #panel .bar #p-cmd i{font-size:12px}
+html:not(.is-wide) #panel .bar #p-deleg{font-size:12px}
+html:not(.is-wide) #panel .bar #p-deleg .ic{font-size:12px}
+html:not(.is-wide) #panel .bar #p-deleg b{font-size:12px}
+html:not(.is-wide) .stat .k{font-size:12px}
+html:not(.is-wide) .cmd .c{font-size:12px}
+html:not(.is-wide) .officer{font-size:12px}
+html:not(.is-wide) .officer .lo{font-size:12px}
+html:not(.is-wide) .officer .tp{font-size:12px}
+html:not(.is-wide) .asgb .btn{font-size:12px}
+html:not(.is-wide) .asgpm .btn{font-size:12px}
+html:not(.is-wide) .asgnote{font-size:12px}
+html:not(.is-wide) .asgcard .nm .tag{font-size:12px}
+html:not(.is-wide) .asgcard .sub{font-size:12px}
+html:not(.is-wide) .asgmore{font-size:12px}
+html:not(.is-wide) .asg2-who .sub{font-size:12px}
+html:not(.is-wide) .asg2-meta{font-size:12px}
+html:not(.is-wide) .asg2-unitnow{font-size:12px}
+html:not(.is-wide) .asg2-foot{font-size:12px}
+html:not(.is-wide) .row .sub{font-size:12px}
+html:not(.is-wide) .statsline{font-size:12px}
+html:not(.is-wide) .statnums .nt i{font-size:12px}
+html:not(.is-wide) .statnums .nt.up em{font-size:12px}
+html:not(.is-wide) .treb{font-size:12px}
+html:not(.is-wide) .treico{font-size:12px}
+html:not(.is-wide) .treico.tb{font-size:12px}
+html:not(.is-wide) .tredot{font-size:12px}
+html:not(.is-wide) .trerow .sub{font-size:12px}
+html:not(.is-wide) .trebtn i{font-size:12px}
+html:not(.is-wide) .btn.mini{font-size:12px}
+html:not(.is-wide) .treline{font-size:12px}
+html:not(.is-wide) .hireb i{font-size:12px}
+html:not(.is-wide) .hireb span{font-size:12px}
+html:not(.is-wide) .trehead .sub{font-size:12px}
+html:not(.is-wide) .trx .ef{font-size:12px}
+html:not(.is-wide) .trx .ow{font-size:12px}
+html:not(.is-wide) .wline{font-size:12px}
+html:not(.is-wide) .wline i{font-size:12px}
+html:not(.is-wide) .mkline{font-size:12px}
+html:not(.is-wide) .mkline span{font-size:12px}
+html:not(.is-wide) .taxline .lb{font-size:12px}
+html:not(.is-wide) .taxline .tg{font-size:12px}
+html:not(.is-wide) .taxline .sub{font-size:12px}
+html:not(.is-wide) .revwarn{font-size:12px}
+html:not(.is-wide) .diswarn{font-size:12px}
+html:not(.is-wide) .secline2{font-size:12px}
+html:not(.is-wide) .taxbtn i{font-size:12px}
+html:not(.is-wide) .taxprev .hd{font-size:12px}
+html:not(.is-wide) .taxprev .hdrow{font-size:12px}
+html:not(.is-wide) .revopt .sub{font-size:12px}
+html:not(.is-wide) .tag{font-size:12px}
+html:not(.is-wide) .gal-chip{font-size:12px}
+html:not(.is-wide) .gal-card .st{font-size:12px}
+html:not(.is-wide) .gardet .role{font-size:12px}
+html:not(.is-wide) .gardet .desc{font-size:12px}
+html:not(.is-wide) .gardesc{font-size:12px}
+html:not(.is-wide) .gloryhd{font-size:12px}
+html:not(.is-wide) .glorybest{font-size:12px}
+html:not(.is-wide) .gloryrow .rk{font-size:12px}
+html:not(.is-wide) .gloryrow .sub{font-size:12px}
+html:not(.is-wide) .cfsec{font-size:12px}
+html:not(.is-wide) .cfrow .lb{font-size:12px}
+html:not(.is-wide) .cfchip{font-size:12px}
+html:not(.is-wide) .cftotal{font-size:12px}
+html:not(.is-wide) .cfitem .sub{font-size:12px}
+html:not(.is-wide) .cfitem .del{font-size:12px}
+html:not(.is-wide) .cfpor.on::after{font-size:12px}
+html:not(.is-wide) .cfupdel{font-size:12px}
+html:not(.is-wide) .cfuphint{font-size:12px}
+html:not(.is-wide) #start .wel{font-size:12px}
+html:not(.is-wide) #start .wel i{font-size:12px}
+html:not(.is-wide) #start .stbrand .en, html:not(.is-wide) #start .brand .en{font-size:12px}
+html:not(.is-wide) #start .mpbtn em{font-size:12px}
+html:not(.is-wide) #start .savelink{font-size:12px}
+html:not(.is-wide) #start .stfoot{font-size:12px}
+html:not(.is-wide) .scard .y{font-size:12px}
+html:not(.is-wide) .scard .ds{font-size:12px}
+html:not(.is-wide) .scard .sn{font-size:12px}
+html:not(.is-wide) .sctab .n{font-size:12px}
+html:not(.is-wide) .scard .ifb{font-size:12px}
+html:not(.is-wide) .scard .go{font-size:12px}
+html:not(.is-wide) .s1foot{font-size:12px}
+html:not(.is-wide) .rback{font-size:12px}
+html:not(.is-wide) .rstep{font-size:12px}
+html:not(.is-wide) .rhead .rr{font-size:12px}
+html:not(.is-wide) .rhead .rds{font-size:12px}
+html:not(.is-wide) .rhead .rsum{font-size:12px}
+html:not(.is-wide) .fcard .fdiff{font-size:12px}
+html:not(.is-wide) .fcard .fd{font-size:12px}
+html:not(.is-wide) .slotcard .sl-f{font-size:12px}
+html:not(.is-wide) .slotcard .sl-d{font-size:12px}
+html:not(.is-wide) .slotcard .sl-w{font-size:12px}
+html:not(.is-wide) .slotcard .sl-over{font-size:12px}
+html:not(.is-wide) .slotcard .sl-del{font-size:12px}
+html:not(.is-wide) .slotfoot{font-size:12px}
+html:not(.is-wide) .slotcard .sl-auto-tag{font-size:12px}
+html:not(.is-wide) .sl-sep{font-size:12px}
+html:not(.is-wide) .slotpick .sl-hint{font-size:12px}
+html:not(.is-wide) .slconfirm .sc-k{font-size:12px}
+html:not(.is-wide) #cutin .cinhint{font-size:12px}
+html:not(.is-wide) #battle .bhead .t{font-size:12px}
+html:not(.is-wide) #battle .bhead .sm{font-size:12px}
+html:not(.is-wide) #battle .bhead .sup, html:not(.is-wide) #battle .bhead .wx{font-size:12px}
+html:not(.is-wide) #battle .bhead .bexit{font-size:12px}
+html:not(.is-wide) #battle .bhead .wx{font-size:12px}
+html:not(.is-wide) #battle .bhead .sup{font-size:12px}
+html:not(.is-wide) .row.prow .pmsg{font-size:12px}
+html:not(.is-wide) .duelbubble{font-size:12px}
+html:not(.is-wide) .duelquote{font-size:12px}
+html:not(.is-wide) .duelstage .dhp{font-size:12px}
+html:not(.is-wide) .duelstage .dmid .dr{font-size:12px}
+html:not(.is-wide) .duelstage .dmid .dl{font-size:12px}
+html:not(.is-wide) .dfeed{font-size:12px}
+html:not(.is-wide) .endroll{font-size:12px}
+html:not(.is-wide) .endgen .eg .en{font-size:12px}
+html:not(.is-wide) .endgen .eg .ek{font-size:12px}
+html:not(.is-wide) .endstat .stat .k{font-size:12px}
+html:not(.is-wide) .endpoem{font-size:12px}
+html:not(.is-wide) .endpoem i{font-size:12px}
+html:not(.is-wide) .endsecsub{font-size:12px}
+html:not(.is-wide) .endjoint{font-size:12px}
+html:not(.is-wide) .chrow{font-size:12px}
+html:not(.is-wide) .chrow .chico{font-size:12px}
+html:not(.is-wide) .chrow .chym{font-size:12px}
+html:not(.is-wide) .rolltrack .rsub2{font-size:12px}
+html:not(.is-wide) .rolltrack .rsep{font-size:12px}
+html:not(.is-wide) .rolltrack .rline{font-size:12px}
+html:not(.is-wide) .rolltrack .rline .rym{font-size:12px}
+html:not(.is-wide) .rolltrack .rnames{font-size:12px}
+html:not(.is-wide) .gjoint{font-size:12px}
+html:not(.is-wide) #battle .side{font-size:12px}
+html:not(.is-wide) #battle .side .box .k{font-size:12px}
+html:not(.is-wide) .brhd .bw{font-size:12px}
+html:not(.is-wide) .brside .bt{font-size:12px}
+html:not(.is-wide) .brmid .bl{font-size:12px}
+html:not(.is-wide) .brline{font-size:12px}
+html:not(.is-wide) .brtags span{font-size:12px}
+html:not(.is-wide) .brhint{font-size:12px}
+html:not(.is-wide) #bstrike{font-size:12px}
+html:not(.is-wide) #battle .info{font-size:12px}
+html:not(.is-wide) #battle .bcat-h{font-size:12px}
+html:not(.is-wide) #battle .bcmds button{font-size:12px}
+html:not(.is-wide) .reltag{font-size:12px}
+html:not(.is-wide) .dipsub{font-size:12px}
+html:not(.is-wide) .dipbtns .btn{font-size:12px}
+html:not(.is-wide) .dipopt i{font-size:12px}
+html:not(.is-wide) .dipcmd .c{font-size:12px}
+html:not(.is-wide) .dipcmd .d{font-size:12px}
+html:not(.is-wide) .dipinfo .dipcost{font-size:12px}
+html:not(.is-wide) .dipcond{font-size:12px}
+html:not(.is-wide) .dipintro{font-size:12px}
+html:not(.is-wide) .fogline{font-size:12px}
+html:not(.is-wide) .fogbox{font-size:12px}
+html:not(.is-wide) #blog{font-size:12px}
+html:not(.is-wide) .battlecall .bsub{font-size:12px}
+html:not(.is-wide) .reinfopt{font-size:12px}
+html:not(.is-wide) .reinfopt .reinfmeta{font-size:12px}
+html:not(.is-wide) .reinfnote{font-size:12px}
+html:not(.is-wide) .reinfsel{font-size:12px}
+html:not(.is-wide) .bsubline{font-size:12px}
+html:not(.is-wide) .bfactors li{font-size:12px}
+html:not(.is-wide) .bside .bsh{font-size:12px}
+html:not(.is-wide) .bside .bnum{font-size:12px}
+html:not(.is-wide) .bside .bsub{font-size:12px}
+html:not(.is-wide) .bhero .sub{font-size:12px}
+html:not(.is-wide) .bduel{font-size:12px}
+html:not(.is-wide) .histhead .sub{font-size:12px}
+html:not(.is-wide) .histhead .yr{font-size:12px}
+html:not(.is-wide) .histeff{font-size:12px}
+html:not(.is-wide) .histbadge{font-size:12px}
+html:not(.is-wide) .rescard .restxt{font-size:12px}
+html:not(.is-wide) .rescard .restxt .hd{font-size:12px}
+html:not(.is-wide) .trsub{font-size:12px}
+html:not(.is-wide) .trrow .lbl{font-size:12px}
+html:not(.is-wide) .trrow .lbl i{font-size:12px}
+html:not(.is-wide) .trpair s{font-size:12px}
+html:not(.is-wide) .trpair i{font-size:12px}
+html:not(.is-wide) .trpair u{font-size:12px}
+html:not(.is-wide) .trpair em{font-size:12px}
+html:not(.is-wide) .trnote{font-size:12px}
+html:not(.is-wide) .trnote b{font-size:12px}
+html:not(.is-wide) .duelcard .dn{font-size:12px}
+html:not(.is-wide) #map .city .cmdok{font-size:12px}
+html:not(.is-wide) .bkpbar .btn.mini{font-size:12px}
+html:not(.is-wide) #advguide .ag-ttl{font-size:12px}
+html:not(.is-wide) #advguide .ag-step{font-size:12px}
+html:not(.is-wide) #advguide .ag-tx{font-size:12px}
+html:not(.is-wide) #advguide .ag-btns button{font-size:12px}
+html:not(.is-wide) .rescard .resdate, html:not(.is-wide) .aphead .apdate, html:not(.is-wide) .trhd .trdate, html:not(.is-wide) .histeff .hh .trdate{font-size:12px}
+html:not(.is-wide) .govwarn{font-size:12px}
+html:not(.is-wide) .actline{font-size:12px}
+html:not(.is-wide) .actline .oth{font-size:12px}
+html:not(.is-wide) .cmdzero-note{font-size:12px}
+html:not(.is-wide) .tabs.cats button{font-size:12px}
+html:not(.is-wide) .ctip{font-size:12px}
+html:not(.is-wide) .cdcell .k{font-size:12px}
+html:not(.is-wide) .cdrow .k{font-size:12px}
+html:not(.is-wide) .cdcell.tap::after{font-size:12px}
+html:not(.is-wide) .cdnote{font-size:12px}
+html:not(.is-wide) .othead .sub{font-size:12px}
+html:not(.is-wide) .otbadge{font-size:12px}
+html:not(.is-wide) .otbadge span{font-size:12px}
+html:not(.is-wide) .otbl{font-size:12px}
+html:not(.is-wide) .otbl th{font-size:12px}
+html:not(.is-wide) .otrk{font-size:12px}
+html:not(.is-wide) .otdone{font-size:12px}
+html:not(.is-wide) .otwait{font-size:12px}
+html:not(.is-wide) .otlord{font-size:12px}
+html:not(.is-wide) .otbl td.wp{font-size:12px}
+html:not(.is-wide) .otnavh{font-size:12px}
+html:not(.is-wide) .crewrow .nm .tag{font-size:12px}
+html:not(.is-wide) .crewrow .ord{font-size:12px}
+html:not(.is-wide) .crewrow .tp{font-size:12px}
+html:not(.is-wide) .devlvhd span{font-size:12px}
+html:not(.is-wide) .devlv .g{font-size:12px}
+html:not(.is-wide) .devlv .e{font-size:12px}
+html:not(.is-wide) .devlvnote{font-size:12px}
+html:not(.is-wide) .aplead{font-size:12px}
+html:not(.is-wide) .apbtn .apc{font-size:12px}
+html:not(.is-wide) .apbtn .apd{font-size:12px}
+html:not(.is-wide) .apbtn .apwho{font-size:12px}
+html:not(.is-wide) .apbtn .apwho em{font-size:12px}
+html:not(.is-wide) .aprule{font-size:12px}
+html:not(.is-wide) .aprow .k{font-size:12px}
+html:not(.is-wide) .apnone .apd{font-size:12px}
+html:not(.is-wide) .apnone .apd b{font-size:12px}
+html:not(.is-wide) .osub{font-size:12px}
+html:not(.is-wide) .stbar .k{font-size:12px}
+html:not(.is-wide) .stbar b em{font-size:12px}
+html:not(.is-wide) .osdesc{font-size:12px}
+html:not(.is-wide) .dgtag{font-size:12px}
+html:not(.is-wide) .dghead .sub{font-size:12px}
+html:not(.is-wide) .dgdsc{font-size:12px}
+html:not(.is-wide) .dgt{font-size:12px}
+html:not(.is-wide) .dgt .tg{font-size:12px}
+html:not(.is-wide) .dgrow .gv{font-size:12px}
+html:not(.is-wide) .dgr{font-size:12px}
+html:not(.is-wide) .delegchip{font-size:12px}
+html:not(.is-wide) .dglink{font-size:12px}
+html:not(.is-wide) .kst{font-size:12px}
+html:not(.is-wide) .kst i{font-size:12px}
+html:not(.is-wide) .stateline{font-size:12px}
+html:not(.is-wide) .sortchk{font-size:12px}
+html:not(.is-wide) .sortbar .sortinfo{font-size:12px}
+html:not(.is-wide) .tpchip{font-size:12px}
+html:not(.is-wide) .suph i{font-size:12px}
+html:not(.is-wide) .suprow .k{font-size:12px}
+html:not(.is-wide) .supq button{font-size:12px}
+html:not(.is-wide) .supq .pct{font-size:12px}
+html:not(.is-wide) .supnote{font-size:12px}
+html:not(.is-wide) .supline{font-size:12px}
+html:not(.is-wide) .cheerfx i{font-size:12px}
+html:not(.is-wide) .schcard{font-size:12px}
+html:not(.is-wide) .schhd .schcost{font-size:12px}
+html:not(.is-wide) .schcard .schc{font-size:12px}
+html:not(.is-wide) .schsec{font-size:12px}
+html:not(.is-wide) .woundrow{font-size:12px}
+html:not(.is-wide) .ttag{font-size:12px}
+html:not(.is-wide) .offcard .han{font-size:12px}
+html:not(.is-wide) .offcard .sub{font-size:12px}
+html:not(.is-wide) .offcard .hold{font-size:12px}
+html:not(.is-wide) .bondrow, html:not(.is-wide) .rivalrow{font-size:12px}
+html:not(.is-wide) .bondrow .bk, html:not(.is-wide) .rivalrow .rk{font-size:12px}
+html:not(.is-wide) .bondrow .sub, html:not(.is-wide) .rivalrow .sub{font-size:12px}
+html:not(.is-wide) .dbside .sub{font-size:12px}
+html:not(.is-wide) .dbvs{font-size:12px}
+html:not(.is-wide) .dbpips{font-size:12px}
+html:not(.is-wide) .dblog .ln{font-size:12px}
+html:not(.is-wide) .dbcard .han{font-size:12px}
+html:not(.is-wide) .dbcard i{font-size:12px}
+html:not(.is-wide) .dbresult .sub{font-size:12px}
+html:not(.is-wide) .dbresult .bonus{font-size:12px}
+html:not(.is-wide) .factionbox{font-size:12px}
+html:not(.is-wide) .factionbox .pr{font-size:12px}
+html:not(.is-wide) .promobuf{font-size:12px}
+html:not(.is-wide) #actionpop .apcity{font-size:12px}
+html:not(.is-wide) #actionpop .apwho{font-size:12px}
+html:not(.is-wide) #actionpop .apk{font-size:12px}
+html:not(.is-wide) #actionpop .apchip{font-size:12px}
+html:not(.is-wide) #actionpop .apnote{font-size:12px}
+html:not(.is-wide) #monthbanner .mbseason{font-size:12px}
+html:not(.is-wide) #monthbanner .mbi{font-size:12px}
+html:not(.is-wide) .rs-seg{font-size:12px}
+html:not(.is-wide) .rs-chip{font-size:12px}
+html:not(.is-wide) #actionpop .apnote .rs-head{font-size:12px}
+html:not(.is-wide) #actionpop .apnote .rs-seg{font-size:12px}
+html:not(.is-wide) .cdnav-b{font-size:12px}
+html:not(.is-wide) .cdnav-chip{font-size:12px}
+html:not(.is-wide) .otscope-btn{font-size:12px}
+html:not(.is-wide) .otscope-btn i{font-size:12px}
+html:not(.is-wide) .otscopenote{font-size:12px}
+html:not(.is-wide) .vaultsec .tresechd .cnt{font-size:12px}
+html:not(.is-wide) .vaultsec .sub{font-size:12px}
+html:not(.is-wide) .r2s-ruler{font-size:12px}
+html:not(.is-wide) .r2sum .fdiff{font-size:12px}
+html:not(.is-wide) .r2s-row{font-size:12px}
+html:not(.is-wide) .r2s-lbl{font-size:12px}
+html:not(.is-wide) .r2s-top em{font-size:12px}
+html:not(.is-wide) .r2diffhd span{font-size:12px}
+html:not(.is-wide) .r2diffb span{font-size:12px}
+html:not(.is-wide) .r2difftip{font-size:12px}
+html:not(.is-wide) .r2card .r2cardsub{font-size:12px}
+html:not(.is-wide) .r2card .r2cardst{font-size:12px}
+html:not(.is-wide) .r2card .fdiff{font-size:12px}
+html:not(.is-wide) .r2foot{font-size:12px}
+html:not(.is-wide) .mpbrand .en{font-size:12px}
+html:not(.is-wide) .mpbrand .sub{font-size:12px}
+html:not(.is-wide) .mpsec i{font-size:12px}
+html:not(.is-wide) .mpnote{font-size:12px}
+html:not(.is-wide) .mpsub{font-size:12px}
+html:not(.is-wide) .mplinkbox{font-size:12px}
+html:not(.is-wide) .mpplayer .mpwho i{font-size:12px}
+html:not(.is-wide) .mpplayer .mpfid{font-size:12px}
+html:not(.is-wide) .mpplayer .mpready{font-size:12px}
+html:not(.is-wide) .mpruler .mr-t i{font-size:12px}
+html:not(.is-wide) .mpruler .mr-tag{font-size:12px}
+html:not(.is-wide) .mpstarthint{font-size:12px}
+html:not(.is-wide) .mpnet{font-size:12px}
+html:not(.is-wide) .mpnetnote{font-size:12px}
+html:not(.is-wide) .mpretry{font-size:12px}
+html:not(.is-wide) #mpbar{font-size:12px}
+html:not(.is-wide) .mpchip{font-size:12px}
+html:not(.is-wide) .mpchip i{font-size:12px}
+html:not(.is-wide) .capsum .capno{font-size:12px}
+html:not(.is-wide) .capbanner .caporg{font-size:12px}
+html:not(.is-wide) .capst span{font-size:12px}
+html:not(.is-wide) .capnote{font-size:12px}
+html:not(.is-wide) .capauto{font-size:12px}
+html:not(.is-wide) .retnote{font-size:12px}
+html:not(.is-wide) .picktools .sub{font-size:12px}
+html:not(.is-wide) #actionpop .apclose{font-size:12px}
+html:not(.is-wide) .mstat span{font-size:12px}
+html:not(.is-wide) .mstat span i{font-size:12px}
+html:not(.is-wide) .mstat span b{font-size:12px}
+html:not(.is-wide) .advc-post{font-size:12px}
+html:not(.is-wide) .advc-nm .tag{font-size:12px}
+html:not(.is-wide) .advc-badge{font-size:12px}
+html:not(.is-wide) .advc-fact{font-size:12px}
+html:not(.is-wide) .advc-act{font-size:12px}
+html:not(.is-wide) .trrow.notroop .trno{font-size:12px}
+html:not(.is-wide) .hvn-hd .hvdate{font-size:12px}
+html:not(.is-wide) .hvn-sub{font-size:12px}
+html:not(.is-wide) .hvn-row .meta{font-size:12px}
+html:not(.is-wide) .hvn-note{font-size:12px}
+html:not(.is-wide) .gal-pgi{font-size:12px}
+
+/* ════════════════════════════════════════════════════════════════════════
+   97차 — 바형 기본형 폰 세로 화면 가독성 개편 (글자 확대 + 패널 압축 + 명령 탭 4×2)
+   · 이 블록의 규칙은 전부 html:not(.is-wide) 전용이다.
+   · 가로모드(html.is-wide · data-rot=1 · PC)에는 한 글자도 닿지 않는다 → 가로 레이아웃 회귀 0.
+   ════════════════════════════════════════════════════════════════════════ */
+
+/* ── 상단바: 두 줄 그리드 — 1줄 [☰ · 날짜 · 세력명 · 🔊 · 🏠], 2줄 [작위·난이도 태그 · 금/량 · 남은 명령·성 수] ── */
+html:not(.is-wide) #topbar{
+  display:grid;align-items:center;
+  grid-template-columns:auto auto minmax(0,1fr) auto auto;
+  grid-template-areas:"menu ym fn bgm exit" "menu tags res res res";
+  column-gap:7px;row-gap:2px;
+  padding:calc(5px + env(safe-area-inset-top)) 10px 5px;
+}
+html:not(.is-wide) #topbar > div:not(.res){display:contents}
+html:not(.is-wide) #topbar > div.res{margin-left:0}
+html:not(.is-wide) #topbar #btnmenu{grid-area:menu;width:32px;height:32px;font-size:16px;align-self:center}
+html:not(.is-wide) #topbar .ym{grid-area:ym;font-size:15px;letter-spacing:.3px;line-height:1.2}
+html:not(.is-wide) #topbar .fname{grid-area:fn;display:block;font-size:14px;line-height:1.2;align-self:center;opacity:.95}
+html:not(.is-wide) #topbar .ftags{grid-area:tags;display:flex;flex-wrap:nowrap;gap:4px;margin-top:0;align-items:center;min-width:0}
+html:not(.is-wide) #topbar .ttag{font-size:12px;line-height:1.45;padding:1px 8px}
+html:not(.is-wide) #topbar .res{grid-area:res;font-size:12px;line-height:1.25;min-width:0}
+html:not(.is-wide) #topbar .res .cmdrow{margin-top:1px;gap:4px}
+html:not(.is-wide) #topbar .res .sep{font-size:12px}
+html:not(.is-wide) #topbar .res .cmdbadge{padding:0 7px 0 6px}
+html:not(.is-wide) #topbar .res .cmdbadge i,html:not(.is-wide) #topbar .res .cmdbadge s{font-size:12px}
+html:not(.is-wide) #topbar .res .cmdbadge b{font-size:13.5px}
+html:not(.is-wide) #topbar .res .cmdzero{font-size:12px;max-width:124px}
+html:not(.is-wide) #topbar #bgm{grid-area:bgm;width:32px;height:32px;font-size:16px}
+html:not(.is-wide) #topbar .exitbtn{grid-area:exit;align-self:center;padding:5px 8px;font-size:12px}
+
+/* ── 도시 패널: 최대 높이를 조금 키워 명령 버튼까지 첫 화면에 들어오게 ── */
+html:not(.is-wide) #panel{max-height:58vh}
+html:not(.is-wide) #panel .bar{padding:6px 10px;gap:7px}
+html:not(.is-wide) #panel .bar .ctitle{font-size:17px}
+html:not(.is-wide) #panel .bar .ctitle span{font-size:12px !important}
+html:not(.is-wide) #panel .bar .owner{font-size:12px;padding:1px 9px}
+html:not(.is-wide) #panel .bar #p-cmd{font-size:12px;padding:0 8px 0 7px}
+html:not(.is-wide) #panel .bar #p-cmd b{font-size:13.5px}
+html:not(.is-wide) #panel .bar #p-cmd i{font-size:12px}
+html:not(.is-wide) #panel .bar #p-deleg{font-size:12px;padding:3px 9px 3px 8px;gap:4px}
+html:not(.is-wide) #panel .bar #p-deleg .ic{font-size:12.5px}
+html:not(.is-wide) #panel .bar #p-deleg b{font-size:12.5px}
+html:not(.is-wide) #panel .bar #p-deleg .arrow{font-size:14px}
+html:not(.is-wide) #panel .bar #p-deleg .arrow{display:inline}
+html:not(.is-wide) #panel .bar .iconbtn{width:34px;height:34px;font-size:16px}
+html:not(.is-wide) #panel .body{padding:6px 10px calc(10px + env(safe-area-inset-bottom))}
+
+/* ── 핵심 6지표 한 줄 스트립 (병력·금·군량·행동력·훈련·민충) ── */
+html:not(.is-wide) .p97keys{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:0 0 7px;padding:5px 4px;
+  border-radius:9px;border:1px solid rgba(201,162,75,.32);background:rgba(201,162,75,.07);cursor:pointer}
+html:not(.is-wide) .p97keys:active{background:rgba(201,162,75,.16)}
+html:not(.is-wide) .p97keys .stat{padding:0;border:none;background:none;border-radius:0;min-width:0;text-align:center}
+html:not(.is-wide) .p97keys .stat .k{font-size:12px;letter-spacing:0;color:#bdb298;line-height:1.25;white-space:nowrap}
+html:not(.is-wide) .p97keys .stat .v{font-size:14px;line-height:1.3;letter-spacing:-.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ── 세율 칩 + [세부 정보 ▾] 토글 한 줄 ── */
+html:not(.is-wide) .p97chips{display:flex;gap:6px;align-items:stretch;margin:0 0 5px}
+html:not(.is-wide) .taxline.p97tax{flex:1 1 auto;width:auto;min-width:0;margin:0;padding:5px 9px;min-height:36px;gap:6px;border-radius:9px}
+html:not(.is-wide) .p97tax .lb{font-size:12.5px;color:#b8ad93}
+html:not(.is-wide) .p97tax b{font-size:17px}
+html:not(.is-wide) .p97tax .tg{font-size:12px;padding:1px 7px}
+html:not(.is-wide) .p97tax .arrow{margin-left:auto;font-size:16px}
+html:not(.is-wide) .p97more{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 12px;min-height:36px;
+  border-radius:9px;border:1px solid rgba(201,162,75,.45);background:rgba(201,162,75,.09);
+  font-family:var(--f-title);font-size:13px;color:#f0d48a;white-space:nowrap}
+html:not(.is-wide) .p97more:active{background:rgba(201,162,75,.24)}
+html:not(.is-wide) .p97more.on{border-color:#f0d48a;background:rgba(201,162,75,.24);color:#fff2cd}
+html:not(.is-wide) .p97more .ar{font-size:12px;line-height:1;opacity:.9}
+
+/* ── 세부 정보 펼침 상자 (예비·방어·인구·토지·상업·치수·부상병 + 무기·태수 + 세율 상세) ── */
+html:not(.is-wide) .p97more-box{margin:0 0 8px;padding:7px 8px 8px;border-radius:9px;
+  border:1px solid rgba(201,162,75,.30);background:rgba(255,255,255,.028)}
+html:not(.is-wide) .p97sub{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 0 7px}
+html:not(.is-wide) .p97sub .stat{padding:3px 4px;border-radius:7px}
+html:not(.is-wide) .p97sub .stat .k{font-size:12px;letter-spacing:0}
+html:not(.is-wide) .p97sub .stat .v{font-size:13px}
+html:not(.is-wide) .p97more-box .wline{font-size:12px;gap:5px;margin-bottom:6px}
+html:not(.is-wide) .p97more-box .wline span{padding:2px 8px;gap:3px}
+html:not(.is-wide) .p97more-box .wline b{font-size:12px}
+html:not(.is-wide) .p97more-box .wline i{font-size:12px}
+html:not(.is-wide) .p97more-box .woundrow{font-size:12px;line-height:1.55;margin:0 0 6px}
+html:not(.is-wide) .p97taxsub{font-size:12px;line-height:1.55;color:#b8ad93;word-break:keep-all}
+html:not(.is-wide) .p97taxsub .k{color:#e0c884}
+
+/* ── 명령 탭: 4열 × 2행 그리드 (내정·군사·인사·이동 / 외교·모략·상인·정보) ── */
+html:not(.is-wide) .tabs.cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px 6px;overflow:visible;margin-bottom:7px}
+html:not(.is-wide) .tabs.cats button{min-width:0;min-height:38px;padding:5px 4px;font-size:13.5px;letter-spacing:0;
+  display:flex;align-items:center;justify-content:center;gap:4px;overflow:visible}
+html:not(.is-wide) .tabs.cats button .te{font-style:normal;font-size:13px;line-height:1;opacity:.95}
+html:not(.is-wide) .tabs.cats button.on{box-shadow:inset 0 0 0 1px rgba(240,212,138,.35),0 0 8px rgba(240,212,138,.16)}
+
+/* ── 명령 버튼 · 안내 · 장수 칩 ── */
+html:not(.is-wide) .cmds{gap:6px}
+html:not(.is-wide) .cmd{padding:8px 5px;font-size:14px;min-height:48px;min-width:0;max-width:100%}
+html:not(.is-wide) .cmd .c{font-size:12px;margin-top:2px;letter-spacing:-.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html:not(.is-wide) .ctip{font-size:12.5px;line-height:1.55;padding:7px 2px 0}
+html:not(.is-wide) .officers{gap:6px;margin-top:9px}
+html:not(.is-wide) .officer{font-size:13px;padding:5px 9px;gap:4px;min-height:36px}
+html:not(.is-wide) .officer .lo{font-size:12px}
+html:not(.is-wide) .officer .tp{font-size:12px;padding:0 4px}
+html:not(.is-wide) .officer .tredot{font-size:12px}
+html:not(.is-wide) .empty{font-size:13px}
+html:not(.is-wide) .cmdzero-note{font-size:12.5px;line-height:1.45}
+html:not(.is-wide) .revwarn{font-size:12px;line-height:1.5}
+html:not(.is-wide) .diswarn{font-size:12px}
+html:not(.is-wide) .govwarn{font-size:12px;line-height:1.45}
+html:not(.is-wide) .mkline{font-size:12.5px}
+html:not(.is-wide) .mkline span{font-size:12px}
+html:not(.is-wide) .actline{font-size:12.5px;padding:3px 9px;margin:0 0 5px;line-height:1.35}
+html:not(.is-wide) .actline b{font-size:14px}
+html:not(.is-wide) .actline .oth{font-size:12px}
+
+/* ── 하단바: 저장 · ? · 다음 성 · 다음 달로 — 글자·터치 여백 확대, 360px 에서도 넘침 0 ── */
+html:not(.is-wide) .footbar{gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+html:not(.is-wide) .footbar .mini{font-size:13.5px;padding:0 11px;min-height:44px;white-space:nowrap}
+html:not(.is-wide) #footbar #btn-helps{min-width:38px;padding:0;justify-content:center}
+html:not(.is-wide) #footbar #nextcity{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;line-height:44px;font-size:13.5px}
+html:not(.is-wide) #turnbtn{font-size:15.5px;padding:10px 12px;min-width:0;white-space:nowrap}
+
+@media (max-height:700px){
+  html:not(.is-wide) #panel{max-height:50vh}
+}
+
+/* ── 모달·전투의 인라인 작은 글씨(style="font-size:10.5px" 등)도 세로에서는 12px 로 ── */
+html:not(.is-wide) #modal [style*="font-size:9px"],
+html:not(.is-wide) #modal [style*="font-size:10px"],
+html:not(.is-wide) #modal [style*="font-size:10.5px"],
+html:not(.is-wide) #modal [style*="font-size:11px"],
+html:not(.is-wide) #modal [style*="font-size:11.5px"],
+html:not(.is-wide) #battle [style*="font-size:9px"],
+html:not(.is-wide) #battle [style*="font-size:10px"],
+html:not(.is-wide) #battle [style*="font-size:10.5px"],
+html:not(.is-wide) #battle [style*="font-size:11px"],
+html:not(.is-wide) #adv-battle-note{font-size:12px !important}
+
+/* ── 전투 격자의 성문 수치 판(판 크기에 비례)도 조금 크게 ── */
+html:not(.is-wide) #grid .c.gate .gd{font-size:calc(var(--cs) * .30)}
+html:not(.is-wide) #grid .c.gate .gv{font-size:calc(var(--cs) * .23)}
+
+/* ── 지도 위 AI 전쟁 배너: 세로에서는 지도가 짧아졌으므로 아래 여백·패딩을 줄여 성 마커를 가리지 않게 ── */
+html:not(.is-wide) #aiwarban{bottom:6px;padding:3px 7px 3px 9px;gap:6px}
+html:not(.is-wide) #aiwarban .awb-skip{min-height:26px;padding:1px 7px}
+
+@media (max-width:380px){
+  /* 360px 소형 폰: 명령 버튼 좌우 여백을 줄여 비용 라벨(금 25~100 · 3단계)이 잘리지 않게 */
+  html:not(.is-wide) .cmds .cmd{padding-left:2px;padding-right:2px}
+}
 </style>
 </head>
 <body>
