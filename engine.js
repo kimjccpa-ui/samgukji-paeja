@@ -1676,6 +1676,26 @@ var SG3Engine = (function () {
     c.woundedBase = c.wounded;       // 원금 갱신 — 남은 부상병 + 신규
     return c.wounded;
   }
+  /* 98차 — 부상병을 다른 성으로 내보낼 때(이동·수송 100% 동반):
+     남은 부상병에는 원금(woundedBase)을 비례해서 남기고, 남은 부상병이 0이면 원금도 0으로 초기화한다.
+     (81차 정액법 — 원금은 '최초 발생 부상병'이므로 옮긴 몫만큼 줄어야 남은 성의 회복량이 어긋나지 않는다) */
+  function takeWoundedOut(c, mw) {
+    if (!c) return 0;
+    var w = Math.max(0, Math.round(c.wounded || 0));
+    var n = clamp(Math.floor(Number(mw) || 0), 0, w);
+    if (n <= 0) return 0;
+    var b = woundedBaseOf(c);
+    var left = w - n;
+    c.wounded = left;
+    if (left <= 0) {
+      c.wounded = 0;
+      c.woundedBase = 0;
+    } else {
+      var nb = Math.round(b * (left / w));
+      c.woundedBase = Math.max(left, Math.min(b, nb));
+    }
+    return n;
+  }
   /* 이번 달 회복량 — 원금 기준 정액 (최소 50명, 남은 부상병을 넘지 않는다) */
   function woundedHealAmount(st, c) {
     if (!c) return 0;
@@ -2255,8 +2275,10 @@ var SG3Engine = (function () {
         var g = Math.max(0, Math.floor(p.gold || 0));
         var f = Math.max(0, Math.floor(p.food || 0));
         var tr = Math.max(0, Math.floor(p.troops || 0));
-        /* 89차 N8 — 금·군량·병력이 모두 0이면 수송을 거절한다 */
-        if (g + f + tr <= 0) return fail('보낼 금·군량·병력을 하나 이상 정하라.');
+        /* 98차 — 부상병 100% 동반 수송: 0 ~ 성 부상병 범위로 자른다 */
+        var mw = clamp(Math.floor(Number(p.wounded) || 0), 0, Math.max(0, Math.floor(city.wounded || 0)));
+        /* 89차 N8 — 금·군량·병력·부상병이 모두 0이면 수송을 거절한다 (98차: 부상병만 단독 수송 허용) */
+        if (g + f + tr + mw <= 0) return fail('보낼 금·군량·병력·부상병을 하나 이상 정하라.');
         if (g > city.gold || f > city.food) return fail('가진 것보다 많이 보낼 수 없다.');
         if (tr > reserveOf(st, city.name)) return fail('예비병력보다 많은 병력을 보낼 수 없다. (예비 ' + reserveOf(st, city.name).toLocaleString() + ')');
         city.gold -= g; city.food -= f;
@@ -2268,7 +2290,12 @@ var SG3Engine = (function () {
           /* 옮겨 간 예비병의 훈련도가 받는 성 예비 훈련도에 섞인다 */
           to.train = blendTrain(to.train, toRsv, city.train, tr);
         }
-        msg = city.name + ' → ' + to.name + ' 수송 — 금 ' + g + ', 병량 ' + f + (tr > 0 ? ', 병력 ' + tr.toLocaleString() + '명' : '');
+        if (mw > 0) {
+          takeWoundedOut(city, mw);        /* 출발 성: 부상병 차감 + 원금 비례 축소(0이면 원금 0) */
+          addWounded(to, mw);               /* 도착 성: 부상병 추가 + 새 원금(남은+신규) */
+        }
+        msg = city.name + ' → ' + to.name + ' 수송 — 금 ' + g + ', 병량 ' + f + (tr > 0 ? ', 병력 ' + tr.toLocaleString() + '명' : '') +
+          (mw > 0 ? ', 부상병 ' + mw.toLocaleString() + '명' : '');
         break;
       }
       case 'search': {
@@ -2462,10 +2489,10 @@ var SG3Engine = (function () {
       }
       case 'move': {
         /* 51차 — 장수 여러 명 + 금·군량미 동반 이동 (명령 1회)
-           p.officers 배열(여럿) 또는 p.officer 하나, 옛 호출은 p.target 도 받는다. */
+           p.officers 배열(여럿) 또는 p.officer 하나, 옛 호출은 p.target 도 받는다.
+           98차 — 부상병 100% 동반 이동 + 아군 활동 장수가 0명이 되는 성은 공백지(owner=null)로 전환 */
         var dest = st.cities[p.to];
-        if (!dest || dest.owner !== st.playerFaction) return fail('아군 성을 골라라.');
-        if (!isAdj(city.name, dest.name)) return fail('인접한 성으로만 이동할 수 있다.');
+        if (!dest) return fail('아군 성을 골라라.');
         var moving = crewNames(p);
         if (!moving.length && p.target) moving = [p.target];
         moving = moving.filter(function (n, i) { return !!n && moving.indexOf(n) === i; });
@@ -2474,12 +2501,25 @@ var SG3Engine = (function () {
           var mo = st.officers[moving[mi]];
           if (!mo || mo.city !== city.name) return fail(moving[mi] + '은(는) 이 성에 없다.');
           if (mo.faction !== st.playerFaction) return fail(moving[mi] + '은(는) 우리 장수가 아니다.');
+          if (mo.status !== 'active') return fail(moving[mi] + '은(는) 지금 옮길 수 없는 장수다.');
         }
+        /* 98차 — 이동 뒤 이 성에 남는 아군 활동 장수가 0명인가.
+           재야(free)·포로(prisoner)가 성 명단에 남아 있어도 아군 활동(active) 장수가 없으면 공백지다. */
+        var activeHere = officersOf(st, city.name).filter(function (o) { return o.faction === st.playerFaction; });
+        var activeStay = activeHere.filter(function (o) { return moving.indexOf(o.name) < 0; });
+        var becomesEmpty = activeStay.length === 0;
+        if (becomesEmpty && citiesOf(st, st.playerFaction).length <= 1) {
+          return fail('마지막 영토는 비울 수 없다 — 이 성을 지킬 장수가 필요하다.');
+        }
+        if (dest.owner !== st.playerFaction) return fail('아군 성을 골라라.');
+        if (!isAdj(city.name, dest.name)) return fail('인접한 성으로만 이동할 수 있다.');
         var carry = 0;
         moving.forEach(function (n) { carry += troopsOf(st, n); });
         /* 금·군량미 — 성 보유량까지만, 음수는 0 */
         var mg = clamp(Math.floor(Number(p.gold) || 0), 0, Math.max(0, Math.floor(city.gold)));
         var mf = clamp(Math.floor(Number(p.food) || 0), 0, Math.max(0, Math.floor(city.food)));
+        /* 98차 — 부상병 100% 동반 이동: 0 ~ 성 부상병 범위 */
+        var mw = clamp(Math.floor(Number(p.wounded) || 0), 0, Math.max(0, Math.floor(city.wounded || 0)));
         moving.forEach(function (n) {
           st.cities[city.name].officers = city.officers.filter(function (x) { return x !== n; });
           if (dest.officers.indexOf(n) < 0) dest.officers.push(n);
@@ -2491,11 +2531,47 @@ var SG3Engine = (function () {
         }
         if (mg > 0) { city.gold = Math.max(0, city.gold - mg); dest.gold += mg; }
         if (mf > 0) { city.food = Math.max(0, city.food - mf); dest.food += mf; }
+        if (mw > 0) {
+          takeWoundedOut(city, mw);          /* 출발 성: 부상병 차감 + 원금 비례 축소(0이면 원금 0) */
+          addWounded(dest, mw);               /* 도착 성: 부상병 추가 + 새 원금(남은+신규) */
+        }
         var mvLabel = moving.length > 1 ? moving[0] + ' 외 ' + (moving.length - 1) + '명' : moving[0];
         msg = '이동 — ' + mvLabel + '이(가) ' + city.name + '에서 ' + dest.name + '(으)로 향했다.' +
           (moving.length > 1 ? ' (장수 ' + moving.length + '명)' : '') +
           (carry > 0 ? ' (병력 ' + carry.toLocaleString() + '명 함께)' : '') +
+          (mw > 0 ? ' (부상병 ' + mw.toLocaleString() + '명 함께)' : '') +
           (mg > 0 || mf > 0 ? ' (금 ' + mg + ' · 군량 ' + mf + ')' : '');
+        if (becomesEmpty) {
+          /* 98차 — 빈 성 공백지 전환: 포로 석방 · 남은 예비병/부상병 해산 · 금·군량은 땅에 남긴다 */
+          var freedPrisoners = [];
+          Object.keys(st.officers).forEach(function (on) {
+            var po = st.officers[on];
+            if (!po || po.status !== 'prisoner' || po.prisonCity !== city.name) return;
+            collect(st, on, true);           /* status='free', faction=null, 이 성의 재야로 */
+            freedPrisoners.push(on);
+          });
+          var disbandTroops = Math.max(0, Math.round(city.troops || 0));
+          var disbandWounded = Math.max(0, Math.round(city.wounded || 0));
+          city.troops = 0;
+          city.wounded = 0;
+          city.woundedBase = 0;
+          city.owner = null;
+          city.gov = null;
+          city.advisor = null;
+          dropDelegations(st, city.name);
+          if (st.ambushes && st.ambushes[city.name]) {
+            releaseAmbush(st, city.name, '그 성이 주인 없는 땅이 되어');
+          }
+          var emptyTail = (disbandTroops > 0 ? ' 남은 예비병 ' + disbandTroops.toLocaleString() + '명 해산.' : '') +
+            (disbandWounded > 0 ? ' 부상병 ' + disbandWounded.toLocaleString() + '명 해산.' : '') +
+            (freedPrisoners.length ? ' 붙잡아 둔 포로 ' + freedPrisoners.length + '명 석방(' + freedPrisoners.join('·') + ').' : '');
+          addLog(st, '🏳 ' + city.name + ' — 아군 장수가 모두 떠나 주인 없는 땅(공백지)이 되었다.' + emptyTail);
+          notice(st, '🏳 ' + city.name + '이(가) 주인 없는 땅(공백지)이 되었다' +
+            (freedPrisoners.length ? ' — 포로 ' + freedPrisoners.length + '명이 풀려났다' : '') + '.');
+          chronAdd(st, st.playerFaction, 'battle', city.name + ' — 장수들이 모두 떠나 주인 없는 땅(공백지)이 되다', 3);
+          msg += ' · ' + city.name + '은(는) 주인 없는 땅(공백지)이 되었다' +
+            (freedPrisoners.length ? ' (포로 ' + freedPrisoners.length + '명 석방)' : '') + '.';
+        }
         break;
       }
       case 'appoint': {

@@ -5700,14 +5700,17 @@
       case 'transport': {
         var tdc = st.cities[ctx.to] || {};
         var tg = Math.max(0, Math.floor(ctx.gold || 0)), tf = Math.max(0, Math.floor(ctx.food || 0)), tt = Math.max(0, Math.floor(ctx.troops || 0));
+        var tw = Math.max(0, Math.floor(ctx.wounded || 0));
         var rsvT = SG3Engine.reserveOf(st, ctx.city);
-        if (tg + tf + tt <= 0) crit.push('보낼 금·군량·병력을 하나 이상 정하소서 — 아무것도 싣지 않으면 수송이 이뤄지지 않으리이다.');
+        if (tg + tf + tt + tw <= 0) crit.push('보낼 금·군량·병력·부상병을 하나 이상 정하소서 — 아무것도 싣지 않으면 수송이 이뤄지지 않으리이다.');
         if (tg > c.gold || tf > c.food) crit.push('가진 것보다 많이 보낼 수 없사옵니다 (이 성 금 ' + fmt(c.gold) + '·군량 ' + fmt(c.food) + ').');
         if (tt > rsvT) crit.push('예비병력보다 많은 병력을 보낼 수 없사옵니다 (예비 ' + fmt(rsvT) + '명).');
         var leftF = Math.max(0, c.food - tf);
         R.say = '주공, ' + esc(ctx.city) + '에서 ' + esc(String(ctx.to || '')) + '로 금 ' + fmt(tg) + '·병량 ' + fmt(tf) + (tt > 0 ? '·병력 ' + fmt(tt) + '명' : '') +
+          (tw > 0 ? '·부상병 ' + fmt(tw) + '명' : '') +
           '을 보내시겠사옵니까. 보내신 뒤 이 성에는 금 ' + fmt(Math.max(0, c.gold - tg)) + '·병량 ' + fmt(leftF) + '이 남고, ' + esc(String(ctx.to || '')) +
           '에는 병력 ' + fmt((tdc.troops || 0) + tt) + '·병량 ' + fmt((tdc.food || 0) + tf) + '이 되옵니다.';
+        if (tw > 0) R.facts.push('부상병 ' + fmt(tw) + '명이 손실 없이 함께 옮겨지옵니다 (이 성 부상병 ' + fmt(Math.round(c.wounded || 0)) + '명 · 도착 성 부상병 ' + fmt(Math.round(tdc.wounded || 0) + tw) + '명).');
         if (leftF < 1000) R.facts.push('보내신 뒤 이 성에 남는 병량이 ' + fmt(leftF) + '석뿐이옵니다 — 살피소서.');
         R.band = crit.length ? 'bad' : (leftF < 1000 ? 'mid' : 'good');
         R.badge = crit.length ? '주의' : (leftF < 1000 ? '병량 주의' : '무난');
@@ -5719,11 +5722,19 @@
         try {
           stay = SG3Engine.officersOf(st, ctx.city).filter(function (o) { return o.faction === st.playerFaction && crewM.indexOf(o.name) < 0; });
         } catch (e) { stay = []; }
+        var twM = Math.max(0, Math.floor(ctx.wounded || 0));
         if (!crewM.length) crit.push('데려갈 장수를 골라 주소서.');
-        if (!stay.length) crit.push('이 성의 장수를 모두 옮기시면 성을 비우게 되옵니다 — 적이 노리면 지킬 장수가 없사옵니다.');
+        if (!stay.length) {
+          var onlyOne = false;
+          try { onlyOne = SG3Engine.citiesOf(st, st.playerFaction).length <= 1; } catch (e2) { onlyOne = false; }
+          crit.push(onlyOne
+            ? '마지막 영토라 이 성의 장수를 모두 옮길 수 없사옵니다 — 이 성을 지켜야 하옵니다.'
+            : '이 성의 장수를 모두 옮기시면 ' + esc(ctx.city || '') + '이(가) 주인 없는 땅(공백지)이 되옵니다 — 남은 예비병·부상병은 해산되옵니다.');
+        }
         R.say = '주공, ' + esc(crewM.join('·')) + '을(를) ' + esc(String(ctx.to || '')) + '(으)로 옮기시면 이 성에는 ' +
           (stay.length ? esc(stay.slice(0, 5).map(function (o) { return o.name; }).join('·')) + ' 등 ' + stay.length + '명' : '아무도') + ' 남사옵니다. ' +
-          ((ctx.gold || ctx.food) ? ('금 ' + fmt(ctx.gold || 0) + '·병량 ' + fmt(ctx.food || 0) + '도 함께 실리옵니다.') : '물자는 싣지 않으시옵니다.');
+          ((ctx.gold || ctx.food) ? ('금 ' + fmt(ctx.gold || 0) + '·병량 ' + fmt(ctx.food || 0) + '도 함께 실리옵니다.') : '물자는 싣지 않으시옵니다.') +
+          (twM > 0 ? ' 부상병 ' + fmt(twM) + '명도 손실 없이 함께 옮기옵니다.' : '');
         R.band = crit.length ? 'bad' : 'mid';
         R.badge = crit.length ? '주의' : '무난';
         break;
@@ -6761,29 +6772,60 @@
 
   function askTransport(dest) {
     var c = st.cities[selCity];
+    var maxW = Math.max(0, Math.floor(c.wounded || 0));
+    var trW = 0;                         /* 98차 — 부상병 동반 수송량 */
     var h = '<div class="row"><div class="grow"><div class="nm">' + selCity + ' → ' + dest + '</div>' +
-      '<div class="sub">현재 금 ' + fmt(c.gold) + ' · 병량 ' + fmt(c.food) + '</div></div></div>' +
+      '<div class="sub">현재 금 ' + fmt(c.gold) + ' · 병량 ' + fmt(c.food) + ' · 부상병 ' + fmt(maxW) + '명</div></div></div>' +
       '<div style="display:flex;gap:8px;margin:12px 0">' +
-      '<div style="flex:1"><div class="k" style="font-size:11px;color:#9a917d;margin-bottom:4px">금</div>' +
+      '<div style="flex:1"><div class="v98lbl">금</div>' +
       '<input id="tr-gold" type="number" inputmode="numeric" value="' + Math.floor(c.gold / 3) + '" style="width:100%;padding:9px;border-radius:8px;border:1px solid rgba(201,162,75,.3);background:#0b1018;color:#f0d48a;font-family:var(--f-num);font-size:15px"></div>' +
-      '<div style="flex:1"><div class="k" style="font-size:11px;color:#9a917d;margin-bottom:4px">병량</div>' +
+      '<div style="flex:1"><div class="v98lbl">병량</div>' +
       '<input id="tr-food" type="number" inputmode="numeric" value="' + Math.floor(c.food / 3) + '" style="width:100%;padding:9px;border-radius:8px;border:1px solid rgba(201,162,75,.3);background:#0b1018;color:#f0d48a;font-family:var(--f-num);font-size:15px"></div>' +
-      '<div style="flex:1"><div class="k" style="font-size:11px;color:#9a917d;margin-bottom:4px">병력 (예비 ' + fmt(SG3Engine.reserveOf(st, selCity)) + ')</div>' +
-      '<input id="tr-troops" type="number" inputmode="numeric" value="0" style="width:100%;padding:9px;border-radius:8px;border:1px solid rgba(201,162,75,.3);background:#0b1018;color:#f0d48a;font-family:var(--f-num);font-size:15px"></div></div>';
+      '<div style="flex:1"><div class="v98lbl">병력 (예비 ' + fmt(SG3Engine.reserveOf(st, selCity)) + ')</div>' +
+      '<input id="tr-troops" type="number" inputmode="numeric" value="0" style="width:100%;padding:9px;border-radius:8px;border:1px solid rgba(201,162,75,.3);background:#0b1018;color:#f0d48a;font-family:var(--f-num);font-size:15px"></div></div>' +
+      /* 98차 — 부상병 100% 동반 수송 (손실 없이 고른 만큼 옮긴다) */
+      '<div class="supbox v98wbox">' +
+      '<div class="suph">🩹 부상병 동반 <i>(손실 없이 100% 함께 옮긴다)</i></div>' +
+      (maxW > 0
+        ? '<div class="suprow v98wrow"><span class="k">부상병</span>' +
+          '<input id="tr-wounded" type="range" min="0" max="' + maxW + '" step="1" value="0">' +
+          '<b id="tr-wounded-v">0</b></div>' +
+          '<div class="supq"><button type="button" data-tw="0">0</button><button type="button" data-tw="0.5">절반</button>' +
+          '<button type="button" data-tw="1">전체</button>' +
+          '<span class="pct">이 성 부상병 ' + fmt(maxW) + '명</span></div>'
+        : '<div class="supnote">이 성에 옮길 부상병이 없다 (0명).</div>') +
+      '</div>';
     openModal('수송량', h, [{ label: '취소' }, {
       label: '수송', cls: 'primary', onClick: function () {
         var g = inputVal('tr-gold', 0);
         var f = inputVal('tr-food', 0);
         var tr = inputVal('tr-troops', 0);
+        var wEl = $('tr-wounded');
+        var tw = wEl ? Math.max(0, Math.min(maxW, inputVal('tr-wounded', trW))) : 0;
         /* 92차 — 실행 전 조언 확인 */
-        advConfirm('transport', { city: selCity, to: dest, gold: g, food: f, troops: tr, title: '수송 — ' + selCity + ' → ' + dest }, function () {
+        advConfirm('transport', { city: selCity, to: dest, gold: g, food: f, troops: tr, wounded: tw, title: '수송 — ' + selCity + ' → ' + dest }, function () {
           closeModal();
-          var r = SG3Engine.perform(st, 'transport', { city: selCity, to: dest, gold: g, food: f, troops: tr });
+          var r = SG3Engine.perform(st, 'transport', { city: selCity, to: dest, gold: g, food: f, troops: tr, wounded: tw });
           if (r.ok) lastMarch = { from: selCity, to: dest, kind: 'transport' };
           toast(r.msg); afterAction(r);
         });
       }
     }]);
+    var twi = $('tr-wounded'), twl = $('tr-wounded-v');
+    if (twi) twi.oninput = function () {
+      trW = Math.max(0, Math.min(maxW, parseInt(twi.value, 10) || 0));
+      if (twl) twl.textContent = fmt(trW);
+    };
+    Array.prototype.forEach.call($('m-body').querySelectorAll('[data-tw]'), function (b) {
+      b.onclick = function () {
+        trW = Math.round(maxW * parseFloat(b.getAttribute('data-tw')));
+        if (twi) twi.value = trW;
+        if (twl) twl.textContent = fmt(trW);
+        Array.prototype.forEach.call($('m-body').querySelectorAll('[data-tw]'), function (x) {
+          if (x.classList) x.classList.toggle('on', x === b);
+        });
+      };
+    });
   }
 
   /* ---------- 이동 (51차) — 장수 여러 명 + 금·군량미 동반 이동 ----------
@@ -6801,12 +6843,25 @@
     if (preset && base.some(function (o) { return o.name === preset; })) sel.push(preset);
     else if (base.length) sel.push(base[0].name);
     var dest = null;
-    var amt = { gold: 0, food: 0 };
+    var amt = { gold: 0, food: 0, wounded: 0 };
 
     function selTroops() {
       var t = 0;
       sel.forEach(function (n) { t += SG3Engine.troopsOf(st, n); });
       return t;
+    }
+    /* 98차 — 이 성의 아군 활동 장수 전원을 골랐는가 = 옮기면 공백지가 되는가 */
+    function allActiveSelected() {
+      return base.length > 0 && base.every(function (o) { return sel.indexOf(o.name) >= 0; });
+    }
+    /* 98차 — 공백지로 바뀔 때 석방될 포로 수 */
+    function heldPrisonerCount(cityName) {
+      var n = 0;
+      Object.keys(st.officers || {}).forEach(function (k) {
+        var o = st.officers[k];
+        if (o && o.status === 'prisoner' && o.prisonCity === cityName) n++;
+      });
+      return n;
     }
     /* ① 장수 여러 명 */
     function stepOfficers() {
@@ -6819,7 +6874,7 @@
         /* 80차 — 상단 [전체 선택] / [선택 해제] 토글 · 성을 완전히 비우는 전원 이동도 된다 */
         '<div class="picktools">' +
         '<button class="btn mini selall' + (allOn ? ' on' : '') + '" data-allpick="1">' + (allOn ? '선택 해제' : '전체 선택') + '</button>' +
-        '<span class="sub">' + (allOn ? '전원 선택됨 — [선택 해제]로 모두 푼다.' : '이 성의 장수를 모두 고른다 (성을 비우는 이동도 가능).') + '</span></div>' +
+        '<span class="sub">' + (allOn ? '전원 선택됨 — 이대로 옮기면 이 성은 공백지가 된다.' : '이 성의 장수를 모두 고른다 (전원을 옮기면 성이 공백지가 된다).') + '</span></div>' +
         '<div class="sub" style="margin:2px 0 8px;line-height:1.55;color:#d8c9a4">체크한 장수를 <b>한 번에</b> 옮긴다 (명령 1회). 병력은 장수마다 맡은 만큼 따라간다.</div>' +
         '<div class="supnote">선택 <b>' + sel.length + '명</b> · 병력 <b>' + fmt(selTroops()) + '명</b>' +
         (sel.length ? ' — ' + esc(sel[0]) + (sel.length > 1 ? ' 외 ' + (sel.length - 1) + '명' : '') : '') + '</div>';
@@ -6879,12 +6934,14 @@
         b.onclick = function () { dest = b.getAttribute('data-d'); stepAmount(); };
       });
     }
-    /* ③ 금·군량미 동반 */
+    /* ③ 금·군량미·부상병 동반 */
     function stepAmount() {
       var maxG = Math.max(0, Math.floor(c.gold)), maxF = Math.max(0, Math.floor(c.food));
+      var maxW = Math.max(0, Math.floor(c.wounded || 0));
+      if (amt.wounded > maxW) amt.wounded = maxW;
       var h = '<div class="row"><div class="grow"><div class="nm">' + esc(sel[0]) +
         (sel.length > 1 ? ' 외 ' + (sel.length - 1) + '명' : '') + ' → ' + esc(dest) + '</div>' +
-        '<div class="sub">' + selCity + ' 금 ' + fmt(maxG) + ' · 군량 ' + fmt(maxF) + '</div></div></div>' +
+        '<div class="sub">' + selCity + ' 금 ' + fmt(maxG) + ' · 군량 ' + fmt(maxF) + ' · 부상병 ' + fmt(maxW) + '명</div></div></div>' +
         '<div class="supbox">' +
         '<div class="suph">🎒 함께 실어 보낼 물자 <i>(이동은 명령 1회)</i></div>' +
         '<div class="suprow"><span class="k">💰 금</span>' +
@@ -6897,34 +6954,79 @@
         '<b id="mv-food-v">' + fmt(amt.food) + '</b></div>' +
         '<div class="supq"><button data-mf="0">0</button><button data-mf="0.25">25%</button>' +
         '<button data-mf="0.5">50%</button><button data-mf="1">최대</button></div>' +
+        /* 98차 — 부상병 100% 동반 이동 (손실 없이 고른 만큼 함께 옮긴다) */
+        (maxW > 0
+          ? '<div class="suprow v98wrow"><span class="k">🩹 부상병</span>' +
+            '<input id="mv-wounded" type="range" min="0" max="' + maxW + '" step="1" value="' + amt.wounded + '">' +
+            '<b id="mv-wounded-v">' + fmt(amt.wounded) + '</b></div>' +
+            '<div class="supq"><button data-mw="0">0</button><button data-mw="0.5">절반</button>' +
+            '<button data-mw="1">전체</button>' +
+            '<span class="pct">이 성 부상병 ' + fmt(maxW) + '명 — 손실 없이 함께 옮긴다</span></div>'
+          : '<div class="supnote">🩹 부상병 0명 — 함께 옮길 부상병이 없다.</div>') +
         '<div class="supnote">물자를 싣지 않고 장수·병력만 옮겨도 된다 (0).</div></div>';
       openModal('이동 — 물자', h, [
         { label: '뒤로', close: false, onClick: function () { stepDest(); } },
         {
           label: '이동!', cls: 'primary', onClick: function () {
-            var gi = $('mv-gold'), fi = $('mv-food');
+            var gi = $('mv-gold'), fi = $('mv-food'), wi = $('mv-wounded');
             var g = gi ? Math.max(0, inputVal('mv-gold', amt.gold)) : amt.gold;
             var f = fi ? Math.max(0, inputVal('mv-food', amt.food)) : amt.food;
+            var w = wi ? Math.max(0, Math.min(maxW, inputVal('mv-wounded', amt.wounded))) : amt.wounded;
             var from = selCity;
-            /* 92차 — 실행 전 조언 확인 (취소하면 장수 고르기로 돌아간다) */
-            advConfirm('move', { city: from, to: dest, officers: sel.slice(), gold: g, food: f, title: '이동 — ' + sel[0] + (sel.length > 1 ? ' 외 ' + (sel.length - 1) + '명' : '') + ' → ' + dest, onCancel: stepOfficers }, function () {
-              closeModal();
-              var r = SG3Engine.perform(st, 'move', { city: from, officers: sel.slice(), to: dest, gold: g, food: f });
-              toast(r.msg || '', r.ok ? null : 'warn');
-              if (r.ok) lastMarch = { from: from, to: dest, kind: 'move' };
-              afterAction(r);
-            });
+            var doMove = function () {
+              /* 92차 — 실행 전 조언 확인 (취소하면 장수 고르기로 돌아간다) */
+              advConfirm('move', { city: from, to: dest, officers: sel.slice(), gold: g, food: f, wounded: w, title: '이동 — ' + sel[0] + (sel.length > 1 ? ' 외 ' + (sel.length - 1) + '명' : '') + ' → ' + dest, onCancel: stepOfficers }, function () {
+                closeModal();
+                var r = SG3Engine.perform(st, 'move', { city: from, officers: sel.slice(), to: dest, gold: g, food: f, wounded: w });
+                toast(r.msg || '', r.ok ? null : 'warn');
+                if (r.ok) lastMarch = { from: from, to: dest, kind: 'move' };
+                afterAction(r);
+              });
+            };
+            /* 98차 — 전원 이동으로 이 성의 아군 활동 장수가 0명이 되면 공백지 전환 경고 확인창 */
+            if (allActiveSelected()) {
+              if (SG3Engine.citiesOf(st, st.playerFaction).length <= 1) {
+                toast('마지막 영토는 비울 수 없다 — 이 성을 지킬 장수가 필요하다.', 'warn');
+                return;
+              }
+              var prCnt = heldPrisonerCount(from);
+              var leftRsv = Math.max(0, Math.floor(c.troops) - selTroops());
+              var leftW = Math.max(0, maxW - w);
+              var lostParts = [];
+              if (leftRsv > 0) lostParts.push('예비병 ' + fmt(leftRsv) + '명');
+              if (leftW > 0) lostParts.push('부상병 ' + fmt(leftW) + '명');
+              var wl = '<div class="v98warnb" data-emptywarn="1">' +
+                '<div class="v98warnt">⚠ 공백지 전환</div>' +
+                '<div class="v98warnd">이 장수까지 이동하면 <b>' + esc(from) + '</b>이(가) 주인 없는 땅(공백지)이 됩니다.</div>' +
+                '<ul class="v98warnl">' +
+                '<li>' + (lostParts.length ? '남은 ' + lostParts.join('·') + '이(가) 해산됩니다.' : '남길 예비병·부상병이 없어 해산할 병력도 없습니다.') +
+                  (maxW > 0 && leftW <= 0 ? ' 부상병 ' + fmt(maxW) + '명은 손실 없이 함께 옮겨진다.' : '') + '</li>' +
+                (prCnt ? '<li>붙잡아 둔 포로 ' + prCnt + '명은(는) 풀려나 재야가 됩니다.</li>' : '') +
+                '<li>성의 금·군량은 이 땅에 그대로 남습니다.</li>' +
+                '</ul></div>';
+              openModal('⚠ 공백지 전환 확인', wl, [
+                { label: '취소', cls: 'off', close: false, onClick: function () { stepAmount(); } },
+                { label: '이동한다', cls: 'primary', close: false, onClick: function () { doMove(); } }
+              ], false);
+              return;
+            }
+            doMove();
           }
         }
       ]);
       var gi2 = $('mv-gold'), fi2 = $('mv-food'), gl = $('mv-gold-v'), fl = $('mv-food-v');
       if (gi2) gi2.oninput = function () { amt.gold = Math.max(0, parseInt(gi2.value, 10) || 0); if (gl) gl.textContent = fmt(amt.gold); };
       if (fi2) fi2.oninput = function () { amt.food = Math.max(0, parseInt(fi2.value, 10) || 0); if (fl) fl.textContent = fmt(amt.food); };
+      var wi2 = $('mv-wounded'), wl2 = $('mv-wounded-v');
+      if (wi2) wi2.oninput = function () { amt.wounded = Math.max(0, Math.min(maxW, parseInt(wi2.value, 10) || 0)); if (wl2) wl2.textContent = fmt(amt.wounded); };
       Array.prototype.forEach.call($('m-body').querySelectorAll('[data-mg]'), function (b) {
         b.onclick = function () { amt.gold = Math.round(maxG * parseFloat(b.getAttribute('data-mg'))); stepAmount(); };
       });
       Array.prototype.forEach.call($('m-body').querySelectorAll('[data-mf]'), function (b) {
         b.onclick = function () { amt.food = Math.round(maxF * parseFloat(b.getAttribute('data-mf'))); stepAmount(); };
+      });
+      Array.prototype.forEach.call($('m-body').querySelectorAll('[data-mw]'), function (b) {
+        b.onclick = function () { amt.wounded = Math.round(maxW * parseFloat(b.getAttribute('data-mw'))); stepAmount(); };
       });
     }
     stepOfficers();
