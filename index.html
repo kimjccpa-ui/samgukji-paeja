@@ -3232,6 +3232,96 @@ html[data-rot="1"] .hvn-total{font-size:28px}
 
 
 
+/* ── 99차 — 패스 앤 플레이(한 폰 2~4인 · 핫시트) ──
+   · #hs-curtain : 턴 교대 가림막 — 전체 화면을 불투명하게 덮어 앞사람의 지도·자원·밀정 정보를 완전히 가린다
+   · .hs-setup / .hs-fcard : 시작 설정(인원·난이도·1P→2P→(3P→4P) 군주 선택)
+   · 세로(html:not(.is-wide)) 글자는 모두 12px 이상 — 97차 가독성 가드 유지 */
+#hs-curtain{position:fixed;inset:0;z-index:92;display:flex;align-items:center;justify-content:center;padding:20px 16px;
+  background:radial-gradient(circle at 50% 28%,#13253f 0%,#080e18 60%,#03060b 100%);overflow-y:auto}
+#hs-curtain.hidden{display:none}
+#hs-curtain .hsc-card{width:min(430px,100%);margin:auto;padding:22px 16px 18px;border-radius:16px;text-align:center;
+  border:2px solid var(--hsc-color,#d6a24a);background:linear-gradient(180deg,#18233a 0%,#0b101b 100%);
+  box-shadow:0 0 0 1px rgba(0,0,0,.65),0 16px 46px rgba(0,0,0,.7)}
+#hs-curtain .hsc-kicker{font-family:var(--f-num);font-size:13px;letter-spacing:5px;color:#cbbd9a}
+#hs-curtain .hsc-who{margin:10px 0 2px;font-family:var(--f-title);font-size:clamp(23px,7.2vw,32px);line-height:1.3;color:#ffe9a8;word-break:keep-all}
+#hs-curtain .hsc-badges{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:10px 0 2px}
+#hs-curtain .hsc-badge{display:inline-flex;align-items:center;padding:3px 11px;border-radius:20px;border:1.5px solid #d6a24a;
+  font-size:15px;font-weight:700;background:rgba(255,255,255,.05)}
+#hs-curtain .hsc-ruler{font-size:13.5px;color:#cbbd9a}
+#hs-curtain .hsc-sub{margin:14px 0 2px;font-size:15px;color:#ded5c0}
+#hs-curtain .hsc-seq{margin:0 0 16px;font-size:12.5px;color:#9f9784;line-height:1.5;word-break:keep-all}
+#hs-curtain .hsc-go{display:block;width:100%;min-height:54px;padding:12px 14px;border-radius:12px;border:1px solid #ffe6a8;
+  background:linear-gradient(180deg,#c99a3a 0%,#7c5a18 100%);color:#fff8e0;font-family:var(--f-title);font-size:19px;letter-spacing:2px;
+  box-shadow:0 3px 0 #3a2a0c;cursor:pointer}
+#hs-curtain .hsc-go:active{transform:translateY(2px);box-shadow:0 1px 0 #3a2a0c}
+html.is-wide #hs-curtain{padding:12px 16px}
+html.is-wide #hs-curtain .hsc-card{width:min(620px,96%);padding:12px 18px 14px;display:flex;flex-wrap:wrap;align-items:center;
+  justify-content:center;gap:2px 14px;text-align:left}
+html.is-wide #hs-curtain .hsc-kicker{flex:0 0 100%;text-align:center;font-size:12px}
+html.is-wide #hs-curtain .hsc-who{flex:0 0 100%;text-align:center;margin:2px 0 0;font-size:22px}
+html.is-wide #hs-curtain .hsc-badges{margin:4px 0 0}
+html.is-wide #hs-curtain .hsc-sub{margin:4px 0;font-size:13px}
+html.is-wide #hs-curtain .hsc-seq{margin:0;font-size:11px;text-align:center;flex:0 0 100%}
+html.is-wide #hs-curtain .hsc-go{flex:0 0 100%;min-height:44px;padding:8px 12px;font-size:16px}
+/* 상단바·두루마리 현재 차례 칩 */
+.ttag.hs{border-color:#ffe6a8;color:#ffe6a8;background:rgba(201,162,75,.22);font-weight:700;white-space:nowrap}
+.bdg.hsdg{border-color:#ffe6a8;color:#ffe6a8;background:rgba(201,162,75,.22);font-weight:700}
+.hscont{margin-top:7px;border-color:#d6a24a;color:#ffe2a8}
+.mpbtn.hsbtn span{font-weight:700}
+/* 시작 설정 — 인원·난이도·군주 선택 */
+.hs-setup{width:100%;min-width:0;margin:0 auto}
+.hs-sec{margin:10px 0 5px;font-family:var(--f-title);font-size:14px;color:#f0d48a;letter-spacing:.4px;line-height:1.35}
+.hs-countrow,.hs-diffrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.hs-countb,.hs-diffb{min-width:0;min-height:44px;padding:6px 4px;border-radius:10px;border:1px solid rgba(201,162,75,.5);
+  background:linear-gradient(180deg,rgba(26,28,36,.95),rgba(12,14,20,.95));color:#e8dcc0;font-size:14px;line-height:1.25}
+.hs-diffb b{font-family:var(--f-title);font-size:15px;color:#f0d48a;margin-right:4px}
+.hs-diffb span{font-size:12px;color:#b7ab90}
+.hs-countb.on,.hs-diffb.on{border-color:#ffe6a8;background:linear-gradient(180deg,rgba(201,162,75,.42),rgba(116,88,28,.34));color:#fff6d8}
+.hs-diffb.on b{color:#fff6d8}
+.hs-difftip{margin:4px 0 0;font-size:12.5px;line-height:1.45;color:#b3a88e;min-height:16px}
+.hs-picks{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;align-items:center}
+.hs-pickchip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:18px;border:1px solid #c9a24b;
+  font-size:13px;color:#f4ead2;background:rgba(201,162,75,.14);white-space:nowrap}
+.hs-pickchip i{width:9px;height:9px;border-radius:50%;display:inline-block;flex:0 0 auto}
+.hs-pickchip em{font-style:normal;font-size:12px;color:#cbbd9a}
+.hs-reset{font-size:12.5px;min-height:32px;padding:4px 11px;border-radius:16px;border:1px solid rgba(201,162,75,.45);background:none;color:#cbbd9a}
+.hs-now{margin:0 0 7px;padding:6px 10px;border-radius:9px;border:1px solid rgba(201,162,75,.35);background:rgba(201,162,75,.08);
+  font-size:13.5px;color:#f0d48a;line-height:1.4}
+.hs-now b{font-size:15px;color:#fff2cd}
+.hs-now.ready{border-color:rgba(130,200,150,.55);background:rgba(60,130,90,.16);color:#cfe9c9}
+.hs-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.hs-fcard{position:relative;min-width:0;padding:5px 4px 6px;border-radius:10px;border:1px solid rgba(201,162,75,.36);
+  background:linear-gradient(180deg,rgba(30,32,40,.94),rgba(13,15,22,.94));color:#e8dcc0;text-align:center;
+  display:flex;flex-direction:column;gap:2px;align-items:center;cursor:pointer}
+.hs-fcard:active{transform:scale(.98)}
+.hs-fcard.picked{opacity:.5;filter:grayscale(.55);cursor:default}
+.hs-fcard .hsf-face{position:relative;display:block;width:100%;aspect-ratio:1/1;border-radius:7px;overflow:hidden;border:1px solid rgba(201,162,75,.25)}
+.hs-fcard .hsf-face .porimg{width:100%!important;height:100%!important;border:none!important;border-radius:0!important}
+.hs-fcard .hsf-nm{font-family:var(--f-title);font-size:13.5px;line-height:1.25;color:#f4ead2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.hs-fcard .hsf-sub{display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px;color:#c4b895;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hs-fcard .hsf-sub i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:0 0 auto}
+.hs-fcard .hs-pickbadge{position:absolute;left:3px;right:3px;top:4px;padding:2px 3px;border-radius:5px;background:rgba(8,10,14,.88);
+  border:1px solid #ffe6a8;color:#ffe9a8;font-size:12px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.startbtn.hs-startbtn{margin-top:12px}
+.startbtn.hs-startbtn.off{opacity:.5;filter:grayscale(.4)}
+html.is-wide .hs-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+html.is-wide .hs-sec{margin:5px 0 3px;font-size:12px}
+html.is-wide .hs-countb,html.is-wide .hs-diffb{min-height:34px;padding:3px 4px;font-size:12px}
+html.is-wide .hs-diffb b{font-size:12.5px}
+html.is-wide .hs-difftip{display:none}
+html.is-wide .hs-fcard .hsf-nm{font-size:12px}
+html.is-wide .hs-fcard .hsf-sub{font-size:10.5px}
+html.is-wide .hs-now{margin:0 0 4px;padding:3px 8px;font-size:12px}
+html.is-wide .hs-picks{margin:0 0 4px}
+html.is-wide .hs-pickchip{font-size:11.5px;padding:2px 8px}
+html.is-wide .hs-pickchip em{font-size:10.5px}
+html.is-wide .startbtn.hs-startbtn{margin-top:6px;padding:7px 10px;font-size:14px}
+/* 390·360 세로에서 두루마리·상단바 칩은 줄바꿈돼도 넘치지 않게 */
+html:not(.is-wide) .ttag.hs{font-size:12px;padding:1px 5px}
+html:not(.is-wide) #scrollban .bdg.hsdg{font-size:12.5px}
+html:not(.is-wide) #topbar .ftags{gap:3px}
+html:not(.is-wide) #topbar .ttag.hs{padding:1px 4px}
+
 /* ── 98차 — 빈 성 공백지 전환 경고창 · 부상병 동반 이동/수송 줄 ── */
 .v98warnb{padding:10px 12px;border:1px solid rgba(224,140,80,.55);border-radius:10px;background:rgba(120,50,20,.22);line-height:1.6}
 .v98warnt{font-family:var(--f-title);font-size:15px;font-weight:700;color:#ffb37a;margin-bottom:6px}
@@ -3765,7 +3855,7 @@ html:not(.is-wide) #aiwarban .awb-skip{min-height:26px;padding:1px 7px}
     <div>
       <div class="ym" id="tb-ym">190년 1월</div>
       <div class="fname" id="tb-fn">조조</div>
-      <div class="ftags"><button class="ttag" id="tb-title" title="세력 정보 — 작위·헌제·관직">자사</button><button class="ttag emp hidden" id="tb-emp" title="헌제 옹립 — 눌러서 세력 정보">👑 헌제</button><button class="ttag diff" id="tb-diff" title="난이도">보통</button></div>
+      <div class="ftags"><button class="ttag" id="tb-title" title="세력 정보 — 작위·헌제·관직">자사</button><button class="ttag emp hidden" id="tb-emp" title="헌제 옹립 — 눌러서 세력 정보">👑 헌제</button><button class="ttag diff" id="tb-diff" title="난이도">보통</button><button class="ttag hs hidden" id="tb-hs" title="패스 앤 플레이 현재 차례">1P · 조조군</button></div>
     </div>
     <div class="res">
       <div>금 <b id="tb-gold">0</b> · 량 <b id="tb-food">0</b></div>
@@ -3839,6 +3929,7 @@ html:not(.is-wide) #aiwarban .awb-skip{min-height:26px;padding:1px 7px}
       <span class="bdg cmdbdg" id="sb-cmdwrap" title="이번 달 남은 명령 / 최대 명령"><i>⚡</i><b id="sb-cmd">명령 3/5</b></span>
       <span class="bdg" id="sb-tax">세율 50%</span>
       <span class="bdg diffbdg" id="sb-diff" title="난이도 — 세력 정보에서 확인">난이도 중</span>
+      <span class="bdg hsdg hidden" id="sb-hs" title="패스 앤 플레이 현재 차례">1P · 조조군</span>
     </div>
     <!-- 지도 위 빠른 아이콘 바 (가로 좌우분할에서만) -->
     <div id="quickbar">
@@ -3951,6 +4042,17 @@ html:not(.is-wide) #aiwarban .awb-skip{min-height:26px;padding:1px 7px}
   </div>
   <!-- 84차 — ② 군사의 조언 카드 (첫 플레이 단계별 안내) -->
   <div id="advguide" class="hidden" aria-live="polite"></div>
+  <!-- 99차 — 패스 앤 플레이 턴 교대 가림막 (전체 화면 불투명) -->
+  <div id="hs-curtain" class="hidden" role="dialog" aria-modal="true" aria-label="차례 교대 가림막">
+    <div class="hsc-card">
+      <div class="hsc-kicker" id="hs-curtain-kicker">다음 차례</div>
+      <div class="hsc-who" id="hs-curtain-who">2P · 유비군 차례입니다</div>
+      <div class="hsc-badges" id="hs-curtain-badges"></div>
+      <div class="hsc-sub" id="hs-curtain-sub">폰을 건넨 뒤 터치하세요</div>
+      <div class="hsc-seq" id="hs-curtain-seq"></div>
+      <button class="hsc-go" id="hs-curtain-go">차례 시작</button>
+    </div>
+  </div>
   <!-- 출진 오프닝 컷인 — 지도 위 금테/나무 액자 창 (50차). 탭하거나 1.4초 뒤 전장으로 -->
   <div id="cutin" class="hidden"></div>
 </div>

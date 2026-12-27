@@ -574,6 +574,22 @@ var SG3Battle = (function () {
       reinforce: { used: false, pending: null, queue: [], arrived: false }
     };
 
+    /* 99차 — 패스 앤 플레이: 공격측과 수비측이 둘 다 한 폰을 돌려 쓰는 사람 세력이면
+       한 화면에서 공격측 차례 → 수비측 차례를 번갈아 직접 조작한다(어느 쪽도 AI 가 조종하지 않는다).
+       양 진영 부대 차례가 바뀔 때마다 nextSide 가 playerSide 를 그 진영으로 맞춘다. */
+    if (st && st.hotseat && st.hotseat.on && Object.prototype.toString.call(st.hotseat.factions) === '[object Array]' &&
+        defFid && st.hotseat.factions.indexOf(atkFid) >= 0 && st.hotseat.factions.indexOf(defFid) >= 0) {
+      b.hotseat = {
+        on: true, atkFid: atkFid, defFid: defFid,
+        atkP: st.hotseat.factions.indexOf(atkFid) + 1,
+        defP: st.hotseat.factions.indexOf(defFid) + 1,
+        atkName: (st.factions[atkFid] && st.factions[atkFid].name) || '',
+        defName: (st.factions[defFid] && st.factions[defFid].name) || ''
+      };
+      b.playerSide = 'atk';      /* 1합은 공격측(출진한 사람) 차례부터 */
+      b.uiSide = 'none';         /* 결과 창은 어느 한쪽 편이 아닌 대전 결과로 보여 준다 */
+    }
+
     /* ---------- 지참 군자금·군량 (51차) ----------
        opts.gold/opts.food 가 오면(플레이어 출진·AI 출진 모두) 출발 성에서 미리 빼 둔다.
        오지 않는 옛 호출은 carried=false 로 두어 전투 끝 출진 비용 6,000 방식(82차 10배 스케일)을 그대로 쓴다. */
@@ -2089,7 +2105,8 @@ var SG3Battle = (function () {
       var kind = ru.troops <= 0 ? 'captured' : 'fled';
       b.rulerFate = { side: s, officer: rn, name: rn, kind: kind };
       var mine = b.playerSide && b.playerSide !== 'none' && s === b.playerSide;
-      var who = (!b.playerSide || b.playerSide === 'none') ? '군주' : ((mine ? '아군' : '적') + ' 군주');
+      var who = (b.hotseat && b.hotseat.on) ? ((s === 'atk' ? '공격측 ' + b.hotseat.atkP + 'P · ' + b.hotseat.atkName : '수비측 ' + b.hotseat.defP + 'P · ' + b.hotseat.defName) + ' 군주')
+        : ((!b.playerSide || b.playerSide === 'none') ? '군주' : ((mine ? '아군' : '적') + ' 군주'));
       log(b, '⚑ ' + who + ' ' + rn + (kind === 'captured' ? ' — 사로잡혔다!' : ' — 성을 버리고 달아났다!'));
       log(b, '⚑ 군주를 잃은 전쟁은 더 싸울 수 없다 — 전투 종료');
       return b.rulerFate;
@@ -2306,6 +2323,8 @@ var SG3Battle = (function () {
       advanceTurn(b);
       if (b.over) return;
     }
+    /* 99차 — 사람 vs 사람 대전: 지금 차례인 진영을 사람 조작 쪽으로 맞춘다 */
+    if (b.hotseat && b.hotseat.on && b.playerSide !== 'none') b.playerSide = b.side;
     b.units.forEach(function (u) {
       if (u.side !== b.side) return;
       /* 80차 — 등성 중인 부대: 자기 차례마다 등반 한 단계(2/3 → 3/3 도착). 등반 중에는 행동할 수 없다 */

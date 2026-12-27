@@ -631,15 +631,32 @@ var SG3Engine = (function () {
     var wf = st.factions[winnerFid] || {};
     var n = citiesOf(st, winnerFid).length;
     chronAdd(st, winnerFid, 'unify', (lastCity || '마지막 성') + ' 함락 — ' + n + '성 천하통일 달성!', 10);
-    humanFactions(st).forEach(function (fid) {
-      if (fid === winnerFid || !st.factions[fid]) return;
-      chronAdd(st, fid, 'unify', '공동 천하통일 — ' + (wf.name || '') + '군(' + (wf.ruler || '') + ')과 함께 천하를 평정하다', 10);
-    });
+    /* 패스 앤 플레이(한 폰 대전)는 서로 맞붙는 상대라 공동 통일 기록을 남기지 않는다 */
+    if (!hotseatOn(st)) {
+      humanFactions(st).forEach(function (fid) {
+        if (fid === winnerFid || !st.factions[fid]) return;
+        chronAdd(st, fid, 'unify', '공동 천하통일 — ' + (wf.name || '') + '군(' + (wf.ruler || '') + ')과 함께 천하를 평정하다', 10);
+      });
+    }
   }
 
   /* ---------- 게임 생성 ---------- */
-  function newGame(scenarioId, factionId, difficulty) {
+  function newGame(scenarioId, factionId, difficulty, hotseatFactions) {
     var sc = SG3.scenario(scenarioId);
+    /* 99차 — 패스 앤 플레이: 2~4개 세력(순서 = 1P·2P·3P·4P)을 사람이 번갈아 조종한다 */
+    var hsList = null;
+    if (Object.prototype.toString.call(hotseatFactions) === '[object Array]') {
+      var seenHs = {};
+      hsList = [];
+      hotseatFactions.forEach(function (fid) {
+        if (hsList.length >= 4 || seenHs[fid]) return;
+        var okF = sc.factions.some(function (f) { return f.id === fid; });
+        if (!okF) return;
+        seenHs[fid] = 1; hsList.push(fid);
+      });
+      if (hsList.length < 2) hsList = null;
+    }
+    if (hsList) factionId = hsList[0];
     var st = {
       v: 1,
       scenario: scenarioId,
@@ -649,6 +666,7 @@ var SG3Engine = (function () {
       month: sc.month,
       turn: 1,
       playerFaction: factionId,
+      hotseat: hsList ? { on: true, factions: hsList.slice(), idx: 0, names: {} } : null,
       phase: 'player',
       factions: {},
       cities: {},
@@ -657,6 +675,7 @@ var SG3Engine = (function () {
       allies: {},
       relations: {},        // 세력쌍별 호감도(+)/적대심(−) — -100 ~ +100
       spies: {},            // 밀정 시야 — 성 이름 → 시야가 끝나는 턴
+      hotseatSpies: {},     // 99차 — 패스 앤 플레이: 사람 세력별 밀정 시야 { 세력: { 성: 턴 } }
       instigated: {},       // 53차 — 이간전으로 불을 붙인 세력쌍 → 기한 턴
       ambushes: {},         // 76차 — 매복의 독 · 내응: 적 성 이름 → { officer, faction, home, until, since }
       difficulty: (DIFF_MODS[difficulty] ? difficulty : 'normal'),   // 76차 — easy | normal | hard
@@ -690,7 +709,7 @@ var SG3Engine = (function () {
     sc.factions.forEach(function (f) {
       st.factions[f.id] = {
         id: f.id, name: f.name, color: f.color, ruler: f.ruler,
-        alive: true, ai: f.id !== factionId, capital: f.cities[0],
+        alive: true, ai: hsList ? hsList.indexOf(f.id) < 0 : f.id !== factionId, capital: f.cities[0],
         trust: 60, taxRate: TAX_DEFAULT,
         title: 0,              // 68차 — 세력 작위 순번 (0 자사 → 5 황제)
         strategist: null,      // 72차 — 나라의 군사(軍師), 세력당 1명
@@ -809,7 +828,7 @@ var SG3Engine = (function () {
     if (dm0.aiTroops !== 1 || dm0.aiGoldFood !== 1) {
       Object.keys(st.cities).forEach(function (cn) {
         var cc = st.cities[cn];
-        if (!cc.owner || cc.owner === factionId) return;
+        if (!cc.owner || (hsList ? hsList.indexOf(cc.owner) >= 0 : cc.owner === factionId)) return;
         if (dm0.aiTroops !== 1) cc.troops = Math.max(0, Math.round(cc.troops * dm0.aiTroops));
         if (dm0.aiGoldFood !== 1) {
           cc.gold = Math.round(cc.gold * dm0.aiGoldFood);
@@ -837,14 +856,25 @@ var SG3Engine = (function () {
     });
 
     st.commandLeft = commandPoints(st);
-    addLog(st, sc.year + '년 ' + sc.month + '월 — ' + sc.title + '. ' + st.factions[factionId].name + '의 군주가 되어 천하에 나아간다.');
+    if (hsList) {
+      /* 99차 — 패스 앤 플레이: 사람 군주별 표시 이름(1P · 조조군 …) */
+      st.hotseat.factions.forEach(function (fid, i) {
+        st.hotseat.names[fid] = (i + 1) + 'P · ' + (st.factions[fid].name || '') + '군';
+      });
+      addLog(st, sc.year + '년 ' + sc.month + '월 — ' + sc.title + '. ' +
+        hsList.map(function (fid) { return st.factions[fid].name + '군'; }).join(' · ') +
+        '의 군주들이 한 폰을 돌려 쓰며 천하에 나아간다.');
+    } else {
+      addLog(st, sc.year + '년 ' + sc.month + '월 — ' + sc.title + '. ' + st.factions[factionId].name + '의 군주가 되어 천하에 나아간다.');
+    }
     /* 시작하자마자 일어나는 역사 이벤트 (190년 도원결의 등) */
     tickHistoryEvents(st);
-    /* 78차 — 세력 연대기: 거병 */
-    chronAddStart(st, factionId);
+    /* 78차 — 세력 연대기: 거병 (패스 앤 플레이는 사람 군주 전원) */
+    if (hsList) ensureChronicleStart(st); else chronAddStart(st, factionId);
     /* 90차 — 가상 시나리오 도입 연대기 기록 */
     if (sc.chronicleIntro) {
-      chronAdd(st, factionId, 'virtual', sc.chronicleIntro, 9);
+      var introFids = hsList ? hsList : [factionId];
+      introFids.forEach(function (ifd) { chronAdd(st, ifd, 'virtual', sc.chronicleIntro, 9); });
       addLog(st, '📜 ' + sc.chronicleIntro);
     }
     /* 84차 — 장수마다 수명(자연사 시점)을 정해 둔다 (결정론적 — 이름 해시 기반) */
@@ -1538,10 +1568,176 @@ var SG3Engine = (function () {
       });
       if (out.length) return out;
     }
+    /* 99차 — 패스 앤 플레이(한 폰 2~4인): 한 폰을 돌려 쓰는 사람 세력 전부.
+       살아 있는 세력만 돌려주고(탈락한 사람 세력은 AI 턴·알림·연대기에서 빠진다),
+       아직 세력이 만들어지기 전(생성 도중)이나 전멸 직후에는 원래 목록을 그대로 돌려준다. */
+    if (hotseatOn(st)) {
+      var hsOut = [];
+      st.hotseat.factions.forEach(function (fid) {
+        if (st.factions && st.factions[fid] && st.factions[fid].alive) hsOut.push(fid);
+      });
+      if (hsOut.length) return hsOut;
+      return st.hotseat.factions.slice();
+    }
     return (st && st.playerFaction) ? [st.playerFaction] : [];
   }
   function isHumanFaction(st, fid) {
     return !!fid && humanFactions(st).indexOf(fid) >= 0;
+  }
+  /* ============================================================
+     99차 — 패스 앤 플레이(핫시트 · 한 폰 2~4인)
+     · st.hotseat = { on, factions:[1P,2P,...], idx, names }
+     · st.playerFaction 은 언제나 '지금 폰을 들고 있는 사람'의 세력이라
+       명령·시야·밀정 안개·연대기·패배 판정이 기존 구조 그대로 그 사람 기준으로 돈다.
+     · 모든 사람 세력이 한 달을 마치면 그때만 기존 endTurn(AI 턴·월말 결산)을 돌린다.
+     ============================================================ */
+  function hotseatOn(st) {
+    return !!(st && st.hotseat && st.hotseat.on && Object.prototype.toString.call(st.hotseat.factions) === '[object Array]' && st.hotseat.factions.length >= 2);
+  }
+  function isHotseatFaction(st, fid) {
+    return !!(hotseatOn(st) && fid && st.hotseat.factions.indexOf(fid) >= 0);
+  }
+  function hotseatPlayers(st) {
+    if (!hotseatOn(st)) return [];
+    return st.hotseat.factions.map(function (fid, i) {
+      var f = st.factions[fid] || {};
+      return { fid: fid, pnum: i + 1, name: f.name || '', ruler: f.ruler || '', color: f.color || '#d6a24a',
+        label: (i + 1) + 'P · ' + (f.name || '') + '군',
+        alive: !!(f.alive && citiesOf(st, fid).length > 0) };
+    });
+  }
+  function hotseatAlive(st) {
+    if (!hotseatOn(st)) return [];
+    var out = [];
+    st.hotseat.factions.forEach(function (fid) {
+      var f = st.factions[fid];
+      if (f && f.alive && citiesOf(st, fid).length > 0) out.push(fid);
+    });
+    return out;
+  }
+  function hotseatCurrentIdx(st) {
+    if (!hotseatOn(st)) return -1;
+    var n = st.hotseat.factions.length;
+    var idx = st.hotseat.idx;
+    if (typeof idx !== 'number' || idx < 0 || idx >= n) {
+      idx = st.hotseat.factions.indexOf(st.playerFaction);
+      if (idx < 0) idx = 0;
+    }
+    st.hotseat.idx = idx;
+    return idx;
+  }
+  /* 현재 차례 플레이어를 생존한 사람 세력으로 맞춘다 (저장본·탈락 뒤 복구용) */
+  function hotseatSync(st) {
+    if (!hotseatOn(st)) return null;
+    var alive = hotseatAlive(st);
+    if (!alive.length) return st.playerFaction;
+    var order = st.hotseat.factions;
+    var idx = hotseatCurrentIdx(st);
+    if (alive.indexOf(order[idx]) < 0) {
+      var cur = order.indexOf(st.playerFaction);
+      if (alive.indexOf(st.playerFaction) >= 0) idx = cur;
+      else {
+        idx = -1;
+        for (var i = cur + 1; i < order.length; i++) { if (alive.indexOf(order[i]) >= 0) { idx = i; break; } }
+        if (idx < 0) for (var j = 0; j < order.length; j++) { if (alive.indexOf(order[j]) >= 0) { idx = j; break; } }
+      }
+      st.hotseat.idx = idx;
+    }
+    st.playerFaction = order[st.hotseat.idx];
+    return st.playerFaction;
+  }
+  /* 이번 달 첫 차례로 되돌린다 (달 넘김 뒤·월말 결산 직전) */
+  function hotseatFirstPlayer(st) {
+    if (!hotseatOn(st)) return null;
+    var alive = hotseatAlive(st);
+    var order = st.hotseat.factions;
+    var pick = alive.length ? order.indexOf(alive[0]) : 0;
+    st.hotseat.idx = pick >= 0 ? pick : 0;
+    st.playerFaction = order[st.hotseat.idx];
+    st.commandLeft = commandPoints(st);
+    return st.playerFaction;
+  }
+  /* 지금 차례가 이번 달 마지막 사람 세력인가 */
+  function hotseatIsLast(st) {
+    if (!hotseatOn(st)) return true;
+    var alive = hotseatAlive(st);
+    if (!alive.length) return true;
+    return alive[alive.length - 1] === st.playerFaction;
+  }
+  /* 턴 넘기기 — 다음 생존 사람 세력에게 차례를 넘긴다(월은 그대로).
+     이미 이번 달 마지막이면 wrapped:true 와 함께 endTurn(AI 턴·월말 결산)을 실행한다. */
+  function hotseatAdvance(st) {
+    if (!hotseatOn(st)) return { ok: false, msg: '패스 앤 플레이가 아니다.' };
+    if (st.ended) return { ok: false, msg: '게임이 끝났다.' };
+    var alive = hotseatAlive(st);
+    if (!alive.length) return { ok: false, msg: '남은 사람 세력이 없다.' };
+    var order = st.hotseat.factions;
+    var cur = order.indexOf(st.playerFaction);
+    if (cur < 0) cur = hotseatCurrentIdx(st);
+    var nextIdx = -1;
+    for (var i = cur + 1; i < order.length; i++) { if (alive.indexOf(order[i]) >= 0) { nextIdx = i; break; } }
+    if (nextIdx < 0) {
+      /* 모든 생존 사람 세력이 이번 달 차례를 마쳤다 → AI 턴 + 월말 결산 */
+      var r = endTurn(st);
+      if (!r.ok) return r;
+      return { ok: true, wrapped: true, r: r, fid: st.playerFaction, idx: hotseatCurrentIdx(st) };
+    }
+    st.hotseat.idx = nextIdx;
+    st.playerFaction = order[nextIdx];
+    st.notices = [];            /* 앞사람의 개인 알림을 다음 사람에게 넘기지 않는다 */
+    st.commandLeft = commandPoints(st);
+    return { ok: true, wrapped: false, fid: st.playerFaction, idx: nextIdx };
+  }
+  /* 패스 앤 플레이 전용 저장 칸 — 싱글 슬롯·자동저장·같이하기 저장과 완전히 분리 */
+  var HOTSEAT_KEY = 'samgukji3_hotseat_save';
+  var HOTSEAT_META_KEY = 'samgukji3_hotseat_meta';
+  function hotseatMetaOf(st) {
+    var players = hotseatPlayers(st);
+    var cur = null;
+    players.forEach(function (p) { if (p.fid === st.playerFaction) cur = p; });
+    var sc = SG3.scenario(st.scenario);
+    return {
+      savedAt: new Date().toISOString(), title: sc ? sc.title : '',
+      year: st.year, month: st.month, turn: st.turn,
+      count: st.hotseat.factions.length, players: players,
+      current: cur ? cur.label : '', currentFid: st.playerFaction, idx: hotseatCurrentIdx(st)
+    };
+  }
+  function hotseatSave(st) {
+    if (!hotseatOn(st)) return false;
+    var meta = hotseatMetaOf(st);
+    if (!writeKey(HOTSEAT_KEY, JSON.stringify(st))) return false;
+    writeKey(HOTSEAT_META_KEY, JSON.stringify(meta));
+    return true;
+  }
+  function hotseatSaveInfo() {
+    var raw = readKey(HOTSEAT_KEY);
+    if (!raw) return { exists: false, meta: null };
+    var meta = null;
+    var mraw = readKey(HOTSEAT_META_KEY);
+    if (mraw) { try { meta = JSON.parse(mraw); } catch (e) { meta = null; } }
+    if (!meta) {
+      var s = parseRaw(raw);
+      if (!s || !hotseatOn(s)) return { exists: false, meta: null };
+      meta = hotseatMetaOf(s);
+      meta.savedAt = null; meta.derived = 1;
+    }
+    return { exists: true, meta: meta };
+  }
+  function hotseatLoad() {
+    var raw = readKey(HOTSEAT_KEY);
+    if (!raw) return null;
+    var s = parseRaw(raw);
+    if (!s) return null;
+    s = migrate(s);
+    if (!hotseatOn(s)) return null;
+    hotseatSync(s);
+    return s;
+  }
+  function hotseatDelete() {
+    dropKey(HOTSEAT_KEY);
+    dropKey(HOTSEAT_META_KEY);
+    return !readKey(HOTSEAT_KEY);
   }
   function power(st, fid) {
     var t = 0;
@@ -1737,6 +1933,11 @@ var SG3Engine = (function () {
     return st.spies;
   }
   function spyUntil(st, cityName) {
+    /* 99차 — 패스 앤 플레이: 밀정 시야는 사람마다 따로다 (1P가 살핀 정보는 2P 차례에 보이지 않는다) */
+    if (hotseatOn(st)) {
+      var hm = (st.hotseatSpies && st.hotseatSpies[st.playerFaction]) ? st.hotseatSpies[st.playerFaction] : null;
+      return (hm && typeof hm[cityName] === 'number') ? hm[cityName] : 0;
+    }
     return (st.spies && typeof st.spies[cityName] === 'number') ? st.spies[cityName] : 0;
   }
   function spyVisible(st, cityName) {
@@ -1770,7 +1971,10 @@ var SG3Engine = (function () {
   }
   function ambushOf(st, cityName) {
     var a = st && st.ambushes ? st.ambushes[cityName] : null;
-    return (a && typeof a === 'object') ? a : null;
+    if (!(a && typeof a === 'object')) return null;
+    /* 99차 — 패스 앤 플레이: 내응 첩자 정보는 심은 사람에게만 보인다 */
+    if (hotseatOn(st) && a.faction !== st.playerFaction) return null;
+    return a;
   }
   /* 내응 성공률 (%) — 지력·매력·모략 특기, 대상 성 태수의 지력이 높을수록 들통나기 쉽다 */
   function ambushChance(st, officerName, targetCity) {
@@ -2957,7 +3161,11 @@ var SG3Engine = (function () {
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         var sch = scoutChance(st, city ? city.name : null, off.name, sg.name);
         if (roll(sch)) {
-          spyState(st)[sg.name] = st.turn + C.SPY_MONTHS;
+          if (hotseatOn(st)) {
+            if (!st.hotseatSpies || typeof st.hotseatSpies !== 'object') st.hotseatSpies = {};
+            var hsp = st.hotseatSpies[st.playerFaction] || (st.hotseatSpies[st.playerFaction] = {});
+            hsp[sg.name] = st.turn + C.SPY_MONTHS;
+          } else spyState(st)[sg.name] = st.turn + C.SPY_MONTHS;
           msg = '밀정 성공 — ' + off.name + '이(가) 보낸 첩자가 ' + sg.name + '에 잠입했다. ' + C.SPY_MONTHS +
             '개월간 병력·금·군량·장수가 드러난다. (성공률 ' + sch + '%)';
           notice(st, '🔍 밀정 성공 — ' + sg.name + '의 사정이 ' + C.SPY_MONTHS + '개월간 보인다');
@@ -2976,6 +3184,7 @@ var SG3Engine = (function () {
         if (off.name === st.factions[st.playerFaction].ruler) return fail('군주는 첩자로 잠입시킬 수 없다.');
         if (off.faction !== st.playerFaction || off.status !== 'active' || off.city !== city.name) return fail('이 성에 있는 우리 장수를 골라라.');
         if (ambushOf(st, ac.name)) return fail(ac.name + '에는 이미 내응 첩자 ' + ambushOf(st, ac.name).officer + '이(가) 숨어 있다.');
+        if (st.ambushes && st.ambushes[ac.name] && st.ambushes[ac.name].faction !== st.playerFaction) return fail(ac.name + '에는 이미 다른 첩자가 숨어 있다.');
         if (!pay(st, cost, 0)) return fail('금이 부족하다. (필요 ' + cost + '금)');
         var ach = ambushChance(st, off.name, ac.name);
         if (roll(ach)) {
@@ -3654,9 +3863,9 @@ var SG3Engine = (function () {
     /* 군주를 잃은 세력은 남은 장수 중 한 사람이 자리를 잇는다 */
     ensureRuler(st, atkFid);
     if (defFid && defFid !== atkFid) ensureRuler(st, defFid);
-    // AI가 이긴 전투의 포로는 AI가 처리한다
+    // AI가 이긴 전투의 포로는 AI가 처리한다 (사람 세력이 이긴 전투는 처분 창에서 사람이 정한다)
     var winnerFid = battle.attackerWins ? atkFid : defFid;
-    if (winnerFid && winnerFid !== st.playerFaction) {
+    if (winnerFid && !isHumanFaction(st, winnerFid)) {
       prisoners.forEach(function (on) { aiPrisoner(st, on, winnerFid); });
     }
     return { prisoners: prisoners, attackerWins: battle.attackerWins,
@@ -3748,8 +3957,8 @@ var SG3Engine = (function () {
     }
     // 천하 통일 판정
     var alive = aliveFactions(st);
-    if (st.mp && st.mp.on) {
-      /* 77차 — 멀티플레이: 사람 세력 누군가가 천하를 통일하면 승리,
+    if ((st.mp && st.mp.on) || hotseatOn(st)) {
+      /* 77차 — 멀티플레이 / 99차 — 패스 앤 플레이: 사람 세력 누군가가 천하를 통일하면 승리,
          사람 세력이 모두 멸망했을 때만 패배(한 사람이 망해도 다른 사람은 계속한다) */
       var hfs = humanFactions(st);
       var hAlive = hfs.filter(function (fid) { return citiesOf(st, fid).length > 0; });
@@ -4761,6 +4970,8 @@ var SG3Engine = (function () {
 
   /* 월말 처리 → (민란이 있으면 대응 대기) → 달 넘김 */
   function finishMonth(st) {
+    /* 99차 — 패스 앤 플레이: 월말 결산·새 달 알림은 새 달 첫 차례 플레이어 기준으로 돌린다 */
+    if (hotseatOn(st)) hotseatFirstPlayer(st);
     monthEnd(st);
     if (st.pendingRevolts && st.pendingRevolts.length) {
       st.phase = 'revolt';
@@ -5012,7 +5223,7 @@ var SG3Engine = (function () {
       }
       /* 패배·통일 판정(플레이어 세력이면 여러 성을 잃어도 장수·군주가 없어 멸망으로 본다) */
       checkFactionAlive(st, fid);
-      if (!st.mp || !st.mp.on) {
+      if ((!st.mp || !st.mp.on) && !hotseatOn(st)) {
         if (fid === st.playerFaction && citiesOf(st, fid).length === 0 && !st.ended) {
           st.ended = 'lose';
           addLog(st, '☠ 우리 세력이 멸망했다...');
@@ -5518,6 +5729,16 @@ var SG3Engine = (function () {
     Object.keys(st.spies || {}).forEach(function (cn) {
       if (!st.spies[cn] || st.spies[cn] <= st.turn) delete st.spies[cn];
     });
+    /* 99차 — 패스 앤 플레이: 사람별 밀정 시야도 기한이 지난 것을 지운다 */
+    if (st.hotseatSpies && typeof st.hotseatSpies === 'object') {
+      Object.keys(st.hotseatSpies).forEach(function (fid) {
+        var hm = st.hotseatSpies[fid];
+        if (!hm || typeof hm !== 'object') return;
+        Object.keys(hm).forEach(function (cn) {
+          if (!hm[cn] || hm[cn] <= st.turn) delete hm[cn];
+        });
+      });
+    }
     tickAmbushes(st);          /* 76차 — 기한이 지나거나 성 주인이 바뀐 내응 첩자 복귀 */
     Object.keys(st.factions || {}).forEach(function (fid) {
       var f = st.factions[fid];
@@ -5531,6 +5752,7 @@ var SG3Engine = (function () {
     Object.keys(st.truces || {}).forEach(function (k) {
       if (!st.truces[k] || st.truces[k] <= st.turn) delete st.truces[k];
     });
+    if (hotseatOn(st)) hotseatFirstPlayer(st);
     if (st.factions[st.playerFaction] && st.factions[st.playerFaction].alive) {
       addLog(st, '── ' + st.year + '년 ' + st.month + '월 ──');
     }
@@ -7098,7 +7320,7 @@ var SG3Engine = (function () {
     rec.chronicle = chronicleOf(st, st.playerFaction).map(function (e) {
       return { ym: e.ym, kind: e.kind, text: e.text };
     });
-    if (st.mp && st.mp.on) {
+    if (st.mp && st.mp.on && !hotseatOn(st)) {
       var hf78 = humanFactions(st);
       if (hf78.length > 1) {
         rec.joint = hf78.map(function (fid) {
@@ -7204,6 +7426,7 @@ var SG3Engine = (function () {
     /* 관계·밀정 — 없던 시절의 세이브 */
     if (!st.relations || typeof st.relations !== 'object') st.relations = {};
     if (!st.spies || typeof st.spies !== 'object') st.spies = {};
+    if (!st.hotseatSpies || typeof st.hotseatSpies !== 'object') st.hotseatSpies = {};
     if (!st.instigated || typeof st.instigated !== 'object') st.instigated = {};
     /* 76차 — 매복의 독(내응) · 난이도: 옛 세이브는 내응 없음 · 난이도 보통 */
     if (!st.ambushes || typeof st.ambushes !== 'object') st.ambushes = {};
@@ -8085,6 +8308,23 @@ var SG3Engine = (function () {
     takeSortieSupply: takeSortieSupply,
     applyBattleResult: applyBattleResult,
     endTurn: endTurn,
+    /* 99차 — 패스 앤 플레이(핫시트) */
+    hotseatOn: hotseatOn,
+    isHotseatFaction: isHotseatFaction,
+    hotseatPlayers: hotseatPlayers,
+    hotseatAlive: hotseatAlive,
+    hotseatCurrentIdx: hotseatCurrentIdx,
+    hotseatSync: hotseatSync,
+    hotseatFirstPlayer: hotseatFirstPlayer,
+    hotseatIsLast: hotseatIsLast,
+    hotseatAdvance: hotseatAdvance,
+    hotseatSave: hotseatSave,
+    hotseatLoad: hotseatLoad,
+    hotseatSaveInfo: hotseatSaveInfo,
+    hotseatDelete: hotseatDelete,
+    hotseatMetaOf: hotseatMetaOf,
+    HOTSEAT_KEY: HOTSEAT_KEY,
+    HOTSEAT_META_KEY: HOTSEAT_META_KEY,
     completeMonth: completeMonth,
     monthEnd: monthEnd,
     HARVEST_FOOD_K: HARVEST_FOOD_K,

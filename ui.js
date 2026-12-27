@@ -563,6 +563,8 @@
     if (!st) return false;
     /* 77차 — 같이하기(멀티플레이)에서는 솔로 이탈 복구 기록을 쓰지 않는다(방 채널이 이어하기를 맡는다) */
     if (st.mp && st.mp.on) return false;
+    /* 99차 — 패스 앤 플레이도 솔로 이탈 복구 기록을 쓰지 않는다 (전용 저장 칸 samgukji3_hotseat_save 로 이어하기) */
+    if (isHotseat()) return false;
     var ls = storage();
     if (!ls) return false;
     try {
@@ -758,6 +760,11 @@
     if (b) b.onclick = function () {
       /* 77차 — 같이하기 화면의 ← 이전은 방을 나가고 첫 화면으로 */
       if (startScreen === 'multi') { if (window.SG3MP) SG3MP.leave(); startScreen = 'menu'; renderStart(); return; }
+      /* 99차 — 패스 앤 플레이: 군주 선택 단계의 ← 이전은 시나리오 선택으로 */
+      if (startScreen === 'hotseat') {
+        if (hsSetup && hsSetup.step === 'players') { hsSetup.step = 'scenario'; renderStart(); return; }
+        startScreen = 'menu'; renderStart(); return;
+      }
       /* 56차 — 새로하기 2단계(군주 선택)의 ← 이전은 시나리오 선택으로 돌아간다 */
       if (startScreen === 'newgame' && newGameStep === 2) { newGameStep = 1; renderStart(); return; }
       startScreen = 'menu'; renderStart();
@@ -1072,6 +1079,185 @@
     return true;
   }
 
+  /* ============================================================
+     99차 — 패스 앤 플레이 설정 화면
+     흐름: ① 시나리오(역사 6 + 가상 6) → ② 인원(2~4인) · 난이도 · 1P→2P→(3P→4P) 군주 선택 → 1P 가림막 → 게임
+     ============================================================ */
+  var hsSetup = null;
+  function newHotseatSetup() {
+    return { step: 'scenario', tab: 'history', scenario: null, difficulty: 'normal', count: 2, picks: [] };
+  }
+  function openHotseatSetup() {
+    hsSetup = newHotseatSetup();
+    startScreen = 'hotseat';
+    renderStart();
+  }
+  function hsScenarioCardHtml(s) {
+    var offs = 0;
+    s.factions.forEach(function (f) { offs += f.officers.length; });
+    var isV = !!s.isVirtual;
+    var badge = scPackBadge(s);
+    return '<button class="scard pick' + (isV ? ' ifcard' : '') + '" data-hsc-sc="' + s.id + '">' +
+      (badge ? '<span class="ifb">' + badge + '</span>' : '') +
+      '<div class="y">' + esc(scYearLabel(s)) + '</div>' +
+      '<div class="ti">' + esc(s.title.replace(/^\d+년 · /, '')) + '</div>' +
+      '<div class="ds">' + esc(s.desc) + '</div>' +
+      '<div class="sn">세력 ' + s.factions.length + ' · 장수 ' + offs + ' · 성 ' + SG3.CITIES.length + '</div>' +
+      '<div class="go">이 시나리오로 ▸</div></button>';
+  }
+  function renderStartHotseat() {
+    var el = $('start');
+    if (!hsSetup) hsSetup = newHotseatSetup();
+    if (hsSetup.step === 'players' && hsSetup.scenario === null) hsSetup.step = 'scenario';
+    if (hsSetup.step === 'players') { renderHotseatPlayers(el); return; }
+    var hist = SG3.SCENARIOS.filter(function (s) { return !s.isVirtual; });
+    var virt = SG3.SCENARIOS.filter(function (s) { return !!s.isVirtual; });
+    if (hsSetup.tab === 'virtual' && !virt.length) hsSetup.tab = 'history';
+    var isV = hsSetup.tab === 'virtual';
+    var list = isV ? virt : hist;
+    var h = startTop('← 이전');
+    h += '<div class="stpage s1 hs1" data-hsttab-cur="' + hsSetup.tab + '">';
+    h += '<div class="brand sm"><div class="cn">🔥 한 폰 2~4인</div><div class="en">PASS &amp; PLAY · SCENARIO</div>' +
+      '<div class="sub">시대를 고르세요 — 다음 화면에서 인원·난이도·군주 차례를 정합니다</div></div>';
+    h += '<div class="sctabs" role="tablist" aria-label="시나리오 구분">' +
+      '<button type="button" class="sctab' + (isV ? '' : ' on') + '" data-hsttab="history" role="tab" aria-selected="' + (isV ? 'false' : 'true') + '">역사 <span class="n">(' + hist.length + ')</span></button>' +
+      '<button type="button" class="sctab' + (isV ? ' on' : '') + '" data-hsttab="virtual" role="tab" aria-selected="' + (isV ? 'true' : 'false') + '">가상 <span class="n">(' + virt.length + ')</span></button>' +
+      '</div>';
+    h += '<div class="secline"><span class="l"></span><span class="t">' + (isV ? '가상 시나리오' : '역사 시나리오') + ' (' + list.length + '종)</span><span class="l"></span></div>';
+    h += '<div class="sgrid">';
+    list.forEach(function (s) { h += hsScenarioCardHtml(s); });
+    h += '</div>';
+    h += '<div class="s1foot">시나리오를 누르면 인원·군주 선택으로 넘어갑니다<br>한 폰을 돌려 쓰며 2~4명이 번갈아 두고, 나머지 세력은 AI가 맡습니다</div>';
+    h += '</div>';
+    el.innerHTML = h;
+    wireStartTop();
+    Array.prototype.forEach.call(el.querySelectorAll('[data-hsttab]'), function (t) {
+      t.onclick = function () {
+        var tab = t.getAttribute('data-hsttab');
+        if (tab === hsSetup.tab) return;
+        hsSetup.tab = tab;
+        renderStart();
+      };
+    });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-hsc-sc]'), function (c) {
+      c.onclick = function () {
+        hsSetup.scenario = parseInt(c.getAttribute('data-hsc-sc'), 10);
+        hsSetup.step = 'players';
+        hsSetup.picks = [];
+        hsSetup.count = 2;
+        renderStart();
+      };
+    });
+  }
+  function renderHotseatPlayers(el) {
+    var sc = SG3.scenario(hsSetup.scenario) || SG3.SCENARIOS[0];
+    if (!SG3Engine.DIFF_MODS[hsSetup.difficulty]) hsSetup.difficulty = 'normal';
+    var maxC = Math.min(4, sc.factions.length);
+    if (hsSetup.count > maxC) hsSetup.count = maxC;
+    if (hsSetup.count < 2) hsSetup.count = 2;
+    if (hsSetup.picks.length > hsSetup.count) hsSetup.picks = hsSetup.picks.slice(0, hsSetup.count);
+    /* 고른 세력이 시나리오에 없으면 걷어낸다 */
+    hsSetup.picks = hsSetup.picks.filter(function (fid) { return sc.factions.some(function (f) { return f.id === fid; }); });
+    var picks = hsSetup.picks;
+    var need = hsSetup.count - picks.length;
+    var curN = picks.length + 1;
+    var h = startTop('← 이전');
+    h += '<div class="stpage hs2">';
+    h += '<div class="brand sm"><div class="cn">🔥 한 폰 2~4인</div><div class="en">PASS &amp; PLAY · PLAYERS</div>' +
+      '<div class="sub">' + esc(scYearLabel(sc)) + ' · ' + esc(sc.title.replace(/^\d+년 · /, '')) + '<br>' +
+      '한 폰을 돌려 쓰며 번갈아 두는 패스 앤 플레이 — 나머지 세력은 AI</div></div>';
+    h += '<div class="hs-setup">';
+    h += '<div class="hs-sec">① 인원 — 한 폰을 같이 쓰는 사람 수</div><div class="hs-countrow">';
+    for (var c = 2; c <= maxC; c++) {
+      h += '<button type="button" class="hs-countb' + (hsSetup.count === c ? ' on' : '') + '" data-hscount="' + c + '">' + c + '인</button>';
+    }
+    h += '</div>';
+    h += '<div class="hs-sec">② 난이도 — AI 세력의 강도</div><div class="hs-diffrow">';
+    (SG3Engine.DIFFICULTIES || []).forEach(function (d) {
+      h += '<button type="button" class="hs-diffb' + (hsSetup.difficulty === d.k ? ' on' : '') + '" data-hsdiff="' + d.k + '"><b>' + esc(d.n) + '</b><span>' + esc(d.sub) + '</span></button>';
+    });
+    h += '</div><div class="hs-difftip">' + esc((rulerDiffInfo(hsSetup.difficulty) || {}).desc || '') + '</div>';
+    h += '<div class="hs-sec">③ 군주 선택 — 1P → ' + hsSetup.count + 'P 순서</div>';
+    h += '<div class="hs-picks">';
+    picks.forEach(function (fid, i) {
+      var f = sc.factions.filter(function (x) { return x.id === fid; })[0] || { name: fid, color: '#888', ruler: '' };
+      h += '<span class="hs-pickchip"><i style="background:' + esc(f.color) + '"></i>' + (i + 1) + 'P · ' + esc(f.name) + '군 <em>' + esc(f.ruler) + '</em></span>';
+    });
+    if (picks.length) h += '<button type="button" class="hs-reset" id="hs-reset">다시 고르기</button>';
+    h += '</div>';
+    if (need > 0) h += '<div class="hs-now">▶ <b>' + curN + 'P</b> 군주를 고르세요 — ' + need + '명 남음</div>';
+    else h += '<div class="hs-now ready">✓ ' + hsSetup.count + '인 모두 골랐습니다 — 아래 [시작]을 누르세요</div>';
+    h += '<div class="hs-grid">';
+    sc.factions.forEach(function (f) {
+      var pi = picks.indexOf(f.id);
+      h += '<button type="button" class="hs-fcard' + (pi >= 0 ? ' picked' : '') + '" data-hsf="' + f.id + '"' +
+        (pi >= 0 ? ' disabled aria-disabled="true"' : '') + '>' +
+        '<span class="hsf-face">' + por(f.ruler, 'lg') + '</span>' +
+        '<span class="hsf-nm">' + esc(f.ruler) + '</span>' +
+        '<span class="hsf-sub"><i style="background:' + esc(f.color) + '"></i>' + esc(f.name) + '군</span>' +
+        (pi >= 0 ? '<span class="hs-pickbadge">선택됨 · ' + (pi + 1) + 'P</span>' : '') +
+        '</button>';
+    });
+    h += '</div>';
+    h += '</div>';
+    var canStart = need <= 0;
+    h += '<button class="startbtn hs-startbtn' + (canStart ? '' : ' off') + '" id="hs-start"' + (canStart ? '' : ' disabled') + '>' +
+      (canStart ? ('▶ ' + hsSetup.count + '인 시작 — ' + picks.map(function (fid, i) {
+        var f = sc.factions.filter(function (x) { return x.id === fid; })[0] || {};
+        return (i + 1) + 'P ' + (f.name || '') + '군';
+      }).join(' · ')) : (curN + 'P 군주를 고르세요 (' + need + '명 남음)')) + '</button>';
+    h += '<div class="r2foot">삼국지 : 패자의 길 — 패스 앤 플레이 · 인원과 군주 순서·현재 차례는 전용 저장 칸에 이어집니다</div>';
+    h += '</div>';
+    el.innerHTML = h;
+    wireStartTop();
+    Array.prototype.forEach.call(el.querySelectorAll('[data-hscount]'), function (b) {
+      b.onclick = function () {
+        var c = parseInt(b.getAttribute('data-hscount'), 10);
+        if (!(c >= 2 && c <= maxC) || c === hsSetup.count) return;
+        hsSetup.count = c;
+        if (hsSetup.picks.length > c) hsSetup.picks = hsSetup.picks.slice(0, c);
+        renderStart();
+      };
+    });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-hsdiff]'), function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-hsdiff');
+        if (!SG3Engine.DIFF_MODS[k] || hsSetup.difficulty === k) return;
+        hsSetup.difficulty = k;
+        renderStart();
+      };
+    });
+    var rs = $('hs-reset');
+    if (rs) rs.onclick = function () { hsSetup.picks = []; renderStart(); };
+    Array.prototype.forEach.call(el.querySelectorAll('[data-hsf]'), function (b) {
+      b.onclick = function () {
+        var fid = b.getAttribute('data-hsf');
+        if (hsSetup.picks.indexOf(fid) >= 0) { toast('이미 고른 세력이다 — 선택됨 표시를 보고 다른 세력을 고르세요.'); return; }
+        if (hsSetup.picks.length >= hsSetup.count) return;
+        hsSetup.picks.push(fid);
+        renderStart();
+      };
+    });
+    var sb = $('hs-start');
+    if (sb) sb.onclick = function () {
+      if (hsSetup.picks.length < hsSetup.count) { toast(curN + 'P 군주를 아직 고르지 않았다.'); return; }
+      startHotseatGame();
+    };
+  }
+  function startHotseatGame() {
+    if (!hsSetup) return;
+    var sc = SG3.scenario(hsSetup.scenario);
+    if (!sc) return;
+    var picks = hsSetup.picks.slice(0, hsSetup.count);
+    if (picks.length < 2) return;
+    st = SG3Engine.newGame(hsSetup.scenario, picks[0], hsSetup.difficulty, picks);
+    if (!isHotseat()) { toast('패스 앤 플레이를 시작하지 못했다.'); return; }
+    beginGame();
+    try { advNewGame(); } catch (e) { /* 무시 */ }
+    saveGame(true);
+    showHotseatCurtain(st.playerFaction, { first: true, after: function () { try { showPendingEvents(); } catch (e) { /* 무시 */ } } });
+  }
+
   function renderStart() {
     var el = $('start');
     if (!el) return;
@@ -1081,6 +1267,7 @@
       if (newGameStep === 2) renderStartRuler();
       else renderStartNewGame();
     }
+    else if (startScreen === 'hotseat') renderStartHotseat();
     else if (startScreen === 'multi' && window.SG3MP) { SG3MP.renderStart(el, UI.mp); }
     else if (startScreen === 'custom') renderStartCustom();
     else if (startScreen === 'slots') renderStartSlots();
@@ -1112,11 +1299,19 @@
     h += '<div class="menu">';
     h += '<button class="mbtn" id="sm-new">새로하기</button>';
     h += '<button class="mpbtn" id="sm-multi"><span>🤝 같이하기 <em>2~4인 · 방 코드</em></span></button>';
+    h += '<button class="mpbtn hsbtn" id="sm-hotseat"><span>🔥 한 폰 2~4인 <em>패스 앤 플레이</em></span></button>';
     h += '<button class="mbtn' + (n ? '' : ' off') + '" id="sm-load">불러오기</button>';
     h += '<button class="mbtn" id="sm-gal">역사 갤러리</button>';
     h += '<button class="mbtn" id="sm-glory">명예의 전당</button>';
     h += '<button class="mbtn green" id="sm-custom">신무장 생성</button>';
     h += '</div>';
+    var hsInfo0 = (SG3Engine.hotseatSaveInfo ? SG3Engine.hotseatSaveInfo() : { exists: false, meta: null });
+    if (hsInfo0.exists && hsInfo0.meta) {
+      var hm0 = hsInfo0.meta;
+      h += '<button class="savelink hscont" id="btn-hotseat-continue">🔥 이어하기 (패스 앤 플레이) — ' + esc(hm0.title || '') +
+        (hm0.year ? ' · ' + hm0.year + '년 ' + hm0.month + '월' : '') +
+        (hm0.current ? ' · 차례 ' + esc(hm0.current) : '') + '</button>';
+    }
     if (best) {
       h += '<button class="savelink" id="btn-continue">이어하기 — ' + (best.slot === 0 ? '🔄 자동저장' : '슬롯 ' + best.slot) + ' · ' +
         best.meta.year + '년 ' + best.meta.month + '월 · ' + esc(slotFaction(best.meta)) +
@@ -1130,6 +1325,10 @@
     $('sm-new').onclick = function () { startScreen = 'newgame'; newGameStep = 1; renderStart(); };
     var smm = $('sm-multi');
     if (smm) smm.onclick = function () { startScreen = 'multi'; renderStart(); };
+    var smh = $('sm-hotseat');
+    if (smh) smh.onclick = function () { openHotseatSetup(); };
+    var hsc0 = $('btn-hotseat-continue');
+    if (hsc0) hsc0.onclick = function () { loadHotseatSave(); };
     $('sm-load').onclick = function () {
       if (!n) { toast('저장된 진행이 없습니다. 새로하기로 시작하세요.'); return; }
       startScreen = 'slots';
@@ -1999,6 +2198,8 @@
     armBackGuard();                   /* 89차 N1 — 게임 중 뒤로가기 보호 센티널 */
     askPersistStorage();              /* 89차 N2 — 지원하는 브라우저에서 저장소 지속을 조용히 한 번 요청 */
     mpEndedShown = null;
+    var hscEl = $('hs-curtain'); if (hscEl) hscEl.classList.add('hidden');
+    hsCurtain = null; hsPendingAfterCurtain = null;
     /* 78차 — 세력 연대기: 사람 군주(fid)마다 거병 기록이 없으면 넣는다 (멀티플레이 포함) */
     if (st && SG3Engine.ensureChronicleStart) SG3Engine.ensureChronicleStart(st);
     $('start').classList.add('hidden');
@@ -2228,6 +2429,8 @@
     if (rd) rd.textContent = st.year + '년 ' + seasonOf(st.month);
     if (mon) mon.textContent = st.month + '월';
     if (tx) tx.textContent = '세율 ' + SG3Engine.factionRateOf(st, st.playerFaction) + '%';
+    /* 99차 — 패스 앤 플레이: 상단바·하단바에 현재 차례 플레이어 표시 + [턴 넘기기]/[다음 달로] 라벨 */
+    syncHotseatBars();
   }
 
   /* ---------- 지도 ---------- */
@@ -2376,8 +2579,11 @@
     }
     moveFootbar(wide);
     var tb = $('turnbtn');
-    if (tb && !(st && st.mp && st.mp.on && window.SG3MP)) tb.textContent = '다음 달로 ▶';
-    if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.updateBar();
+    if (st && st.hotseat && st.hotseat.on) syncHotseatBars();
+    else {
+      if (tb && !(st && st.mp && st.mp.on && window.SG3MP)) tb.textContent = '다음 달로 ▶';
+      if (st && st.mp && st.mp.on && window.SG3MP) SG3MP.updateBar();
+    }
     updateNextCity();
     var hideRotBtn = pc || realLand;        /* 83차 H1 — 실제 가로에서는 🔄 회전 버튼을 숨긴다 */
     var rb = $('rotbtn');
@@ -8550,7 +8756,20 @@
     if (!battle) return;
     var b = battle;
     var sm = SG3Battle.summary(b);
-    $('bt-turn').textContent = b.turn + '합 · ' + (b.side === 'atk' ? '공격군' : '수비군') + ' 차례' + (b.side === b.playerSide ? ' (내 차례)' : '');
+    var hsb = isHotseatBattle(b);
+    var btTurnEl = $('bt-turn');
+    if (hsb) {
+      /* 99차 — 사람 vs 사람 대전: 지금 조작 중인 진영·세력을 화면 상단에 또렷하게 */
+      btTurnEl.textContent = b.turn + '합 · ' + (b.side === 'atk'
+        ? ('공격측 ' + b.hotseat.atkP + 'P · ' + b.hotseat.atkName + '군')
+        : ('수비측 ' + b.hotseat.defP + 'P · ' + b.hotseat.defName + '군')) + ' 차례';
+      btTurnEl.classList.add('hs-turn');
+      btTurnEl.setAttribute('data-side', b.side);
+    } else {
+      btTurnEl.textContent = b.turn + '합 · ' + (b.side === 'atk' ? '공격군' : '수비군') + ' 차례' + (b.side === b.playerSide ? ' (내 차례)' : '');
+      btTurnEl.classList.remove('hs-turn');
+      btTurnEl.removeAttribute('data-side');
+    }
     /* 전장 상단 — ☀ 맑음 · 바람 동풍 / 🌧 비 · 바람 북풍 */
     var wxEl = $('bt-wx');
     if (wxEl) {
@@ -8561,7 +8780,7 @@
     var supEl = $('bt-sup');
     if (supEl) {
       if (b.supply && b.supply.carried) {
-        var mySide = b.playerSide || 'atk';
+        var mySide = hsb ? b.side : (b.playerSide || 'atk');
         var mg = SG3Battle.goldOf(b, mySide), mf = SG3Battle.foodOf(b, mySide);
         supEl.textContent = '💰' + fmt(mg) + ' · 🍚' + fmt(mf);
         supEl.className = 'sup' + (mf <= 0 ? ' empty' : (mf < 300 ? ' low' : ''));
@@ -8577,8 +8796,10 @@
     defBox.classList.toggle('on', b.side === 'def');
     var atkName = st.factions[b.attacker] ? st.factions[b.attacker].name : '공격';
     var defName = b.defender && st.factions[b.defender] ? st.factions[b.defender].name : '수비';
-    atkBox.innerHTML = '<div class="k">공격군 · ' + atkName + '</div><div class="v">' + fmt(sm.atk.troops) + ' <span style="font-size:10px;color:#9a917d">사기 ' + sm.atk.morale + '</span></div>';
-    defBox.innerHTML = '<div class="k">수비군 · ' + defName + '</div><div class="v">' + fmt(sm.def.troops) + ' <span style="font-size:10px;color:#9a917d">사기 ' + sm.def.morale + '</span></div>';
+    var atkLab = hsb ? ('공격군 · ' + b.hotseat.atkP + 'P ' + atkName) : ('공격군 · ' + atkName);
+    var defLab = hsb ? ('수비군 · ' + b.hotseat.defP + 'P ' + defName) : ('수비군 · ' + defName);
+    atkBox.innerHTML = '<div class="k">' + atkLab + '</div><div class="v">' + fmt(sm.atk.troops) + ' <span style="font-size:10px;color:#9a917d">사기 ' + sm.atk.morale + '</span></div>';
+    defBox.innerHTML = '<div class="k">' + defLab + '</div><div class="v">' + fmt(sm.def.troops) + ' <span style="font-size:10px;color:#9a917d">사기 ' + sm.def.morale + '</span></div>';
 
     var g = $('grid');
     var reachSet = {};
@@ -9254,7 +9475,10 @@
     var extra = duelHtml(b);
     var rh = reinfHint(b);
     if (!bsel) {
-      el.innerHTML = (b.side === b.playerSide ? '우리 부대를 탭해 선택하세요. (말/병/궁 = 병종)' : '적이 움직인다...') + rh + extra;
+      var noSel = '우리 부대를 탭해 선택하세요. (말/병/궁 = 병종)';
+      if (isHotseatBattle(b)) noSel = (b.side === 'atk' ? '공격측 ' + b.hotseat.atkP + 'P · ' + b.hotseat.atkName + '군' : '수비측 ' + b.hotseat.defP + 'P · ' + b.hotseat.defName + '군') + ' — 내 부대를 탭해 선택하세요. (말/병/궁 = 병종)';
+      else if (b.side !== b.playerSide) noSel = '적이 움직인다...';
+      el.innerHTML = noSel + rh + extra;
       return;
     }
     var tc = SG3Battle.cell(b, bsel.x, bsel.y);
@@ -9785,27 +10009,40 @@
   }
   function battleResultHtml(b, res, rep, win) {
     var side = reportPlayerSide(b, rep);
+    var hs = isHotseatBattle(b);
     var r = b.result || { reason: rep.reason || '' };
     var h = '';
     /* 상단 — 기마 돌진 삽화 + 큰 승패 헤더 + 상황 한 줄 */
     h += '<div class="artbar chargebar">' + SG3Portrait.art('charge') + '</div>';
     h += '<div style="text-align:right;margin:-4px 0 2px"><span class="trdate">' + esc(ymNow()) + '</span></div>';
-    h += '<div class="bheadline ' + (win ? 'win' : 'lose') + '">' + esc(battleHeadline(rep, win, side)) + '</div>';
-    h += '<div class="boutline">' + esc(battleOutcomeLine(rep, win, side)) + '</div>';
+    if (hs) {
+      var hsAtkLab2 = b.hotseat.atkP + 'P ' + rep.atkName + '군';
+      var hsDefLab2 = b.hotseat.defP + 'P ' + rep.defName + '군';
+      h += '<div class="bheadline ' + (win ? 'win' : 'lose') + '" style="color:#ffe08a">' +
+        esc(win ? ('⚔️ ' + rep.atkName + '군, ' + rep.to + ' 함락!') : ('🏆 ' + rep.defName + '군, ' + rep.to + ' 수성!')) + '</div>';
+      h += '<div class="boutline">' + esc(win
+        ? (hsAtkLab2 + '이(가) ' + hsDefLab2 + '의 ' + rep.to + '을(를) 함락했다!')
+        : (hsDefLab2 + '이(가) ' + hsAtkLab2 + '의 침공을 막아냈다!')) + '</div>';
+    } else {
+      h += '<div class="bheadline ' + (win ? 'win' : 'lose') + '">' + esc(battleHeadline(rep, win, side)) + '</div>';
+      h += '<div class="boutline">' + esc(battleOutcomeLine(rep, win, side)) + '</div>';
+    }
     h += '<div class="bsubline">' + esc(r.reason || rep.reason || '') + ' · ' + rep.turn + '합</div>';
     /* 군주를 잃고 끝난 전쟁 — 포획/도주 삽화를 결과 창 맨 위에 크게 */
     var rf = b.rulerFate;
     if (rf) {
       var rfMine = rf.side === side;
+      var rfWho = hs ? (rf.side === 'atk' ? ('공격측 ' + b.hotseat.atkP + 'P · ' + b.hotseat.atkName + '군') : ('수비측 ' + b.hotseat.defP + 'P · ' + b.hotseat.defName + '군'))
+        : ((rfMine ? '아군' : '적') + ' 군주');
       h += '<div class="artbar flashart">' + SG3Portrait.art('capture') + '</div>';
       h += '<div class="flashbig small">' + (rf.kind === 'captured' ? '擒' : '走') + '</div>';
-      h += '<div class="flashline">' + esc((rfMine ? '아군' : '적') + ' 군주 ' + rf.officer +
+      h += '<div class="flashline">' + esc(rfWho + ' ' + rf.officer +
         (rf.kind === 'captured' ? '을(를) 사로잡았다!' : '이(가) 성을 버리고 달아났다!') +
         ' — 군주를 잃은 전쟁은 여기서 끝났다.') + '</div>';
     }
     h += '<div style="text-align:center;padding:2px 0 4px">' +
-      '<div style="font-family:var(--f-title);font-size:30px;color:' + (win ? '#f0d48a' : '#c98a7a') + '">' + (win ? '勝' : '敗') + '</div>' +
-      '<div class="sub">' + esc(r.reason) + '</div></div>';
+      '<div style="font-family:var(--f-title);font-size:30px;color:' + ((win || hs) ? '#f0d48a' : '#c98a7a') + '">' + (win ? '勝' : '敗') + '</div>' +
+      '<div class="sub">' + esc(hs ? ((win ? '공격군 승' : '수비군 승') + ' — ' + (r.reason || '')) : r.reason) + '</div></div>';
     h += '<div style="display:flex;gap:6px;justify-content:center;margin-bottom:8px">';
     b.units.forEach(function (u) {
       if (!u.alive || !u.officer) return;
@@ -9842,16 +10079,26 @@
         (du.draw ? '무승부' : '승자 ' + esc(du.winner || '')) + ' (' + (du.rounds || 0) + '합)' +
         (du.quote ? ' “' + esc(du.quote) + '”' : '') + '</div>';
     }
-    h += '<div class="stats">' + stat('아군 손실', fmt(side === 'atk' ? rep.atk.loss : rep.def.loss)) +
-      stat('적 손실', fmt(side === 'atk' ? rep.def.loss : rep.atk.loss)) +
+    h += '<div class="stats">' + (hs
+      ? (stat('공격군 손실', fmt(rep.atk.loss)) + stat('수비군 손실', fmt(rep.def.loss)))
+      : (stat('아군 손실', fmt(side === 'atk' ? rep.atk.loss : rep.def.loss)) +
+         stat('적 손실', fmt(side === 'atk' ? rep.def.loss : rep.atk.loss)))) +
       stat('잔존 공격', fmt(rep.atk.remain)) + stat('잔존 수비', fmt(rep.def.remain)) + '</div>';
     /* 53차 — 부상병: 이번 전투 손실의 30%가 성에 남아 매달 일부가 병력으로 회복된다 */
     if (res.wounded) {
-      var pw = side === 'atk' ? res.wounded.atk : res.wounded.def;
-      var pwCity = side === 'atk' ? res.wounded.atkCity : res.wounded.defCity;
-      if (pw > 0) {
-        h += '<div class="supline wound">🩹 부상병 <b>' + fmt(pw) + '</b>명 — ' + esc(pwCity) +
-          '에 남아 매달 일부가 병력으로 회복된다</div>';
+      if (hs) {
+        [['atk', rep.atkName + '군'], ['def', rep.defName + '군']].forEach(function (sd) {
+          var wv = res.wounded[sd[0]], wc = res.wounded[sd[0] + 'City'];
+          if (wv > 0) h += '<div class="supline wound">🩹 ' + esc(sd[1]) + ' 부상병 <b>' + fmt(wv) + '</b>명 — ' + esc(wc) +
+            '에 남아 매달 일부가 병력으로 회복된다</div>';
+        });
+      } else {
+        var pw = side === 'atk' ? res.wounded.atk : res.wounded.def;
+        var pwCity = side === 'atk' ? res.wounded.atkCity : res.wounded.defCity;
+        if (pw > 0) {
+          h += '<div class="supline wound">🩹 부상병 <b>' + fmt(pw) + '</b>명 — ' + esc(pwCity) +
+            '에 남아 매달 일부가 병력으로 회복된다</div>';
+        }
       }
     }
     /* 지참 물자 정산 (51차) — 쓰고 남은 군자금·군량이 어디로 갔는지 */
@@ -9877,11 +10124,11 @@
         (abr.win ? esc(abr.city) + ' 성에서 정규 부대로 복귀' : esc(abr.home) + '(으)로 귀환') +
         (abr.lost ? ' · 손실 ' + fmt(abr.lost) + '명' + (abr.wounded ? ' · 부상병 ' + fmt(abr.wounded) + '명' : '') : ' · 온전하다') + '</div>';
     }
-    if (!win && res.prisoners && res.prisoners.length) {
-      h += '<div class="sub" style="margin-top:10px;color:#c98a7a">아군 장수 ' + res.prisoners.length + '명이 포로가 되었다.</div>';
+    if (hs ? (res.prisoners && res.prisoners.length) : (!win && res.prisoners && res.prisoners.length)) {
+      h += '<div class="sub" style="margin-top:10px;color:#c98a7a">' + (hs ? '패한 쪽 장수 ' : '아군 장수 ') + res.prisoners.length + '명이 포로가 되었다.</div>';
     }
     /* 포로 — 지금도 우리가 붙잡고 있는 장수만 보여 준다 (처리한 뒤에는 목록에서 빠진다) */
-    var prisoners = win ? (res.prisoners || []).filter(function (p) {
+    var prisoners = (hs || win) ? (res.prisoners || []).filter(function (p) {
       return st.officers && st.officers[p] && st.officers[p].status === 'prisoner';
     }) : [];
     if (prisoners.length) {
@@ -9935,7 +10182,8 @@
     if (!b) return;
     autoStop(true);                    /* 56차 — 전투가 끝났으면(승패·퇴각·일기토 종료) 자동전투 타이머를 정리 */
     var r = b.result || { attackerWins: false, reason: '판정 불가', atkLoss: 0, defLoss: 0 };
-    var win = (b.playerSide === 'atk') ? r.attackerWins : !r.attackerWins;
+    /* 99차 — 사람 vs 사람 대전: win = 공격측 승리 여부 (어느 한쪽 편의 승패가 아니다) */
+    var win = isHotseatBattle(b) ? !!r.attackerWins : ((b.playerSide === 'atk') ? r.attackerWins : !r.attackerWins);
     bgmTheme(win ? 'victory' : 'battle');
     if (!b._sfxDone) { b._sfxDone = true; sfx(win ? 'win' : 'lose'); }
     var res = b._applied ? { prisoners: b._prisoners || [], wounded: b._wounded || null, reinforce: b._reinforce || null, ambush: b._ambush || null } : SG3Battle.toEngine(st, b);
@@ -10013,10 +10261,21 @@
   }
 
   function continueQueue() {
-    /* 80차 — 방어전 후퇴 등으로 이미 내 성이 아니게 된 전투는 건넌다 */
+    /* 80차 — 방어전 후퇴 등으로 이미 내 성이 아니게 된 전투는 건넌다
+       99차 — 패스 앤 플레이: AI 가 공격해 온 성이 어느 사람 세력의 성이든 그 방어전을 보여 준다 */
     if (pendingQueue.length) {
       var nxt = pendingQueue.shift();
-      if (!nxt || !st.cities[nxt.to] || st.cities[nxt.to].owner !== st.playerFaction) { continueQueue(); return; }
+      var nOwner = (nxt && st.cities[nxt.to]) ? st.cities[nxt.to].owner : null;
+      var okOwn = !!nOwner && (isHotseat() ? SG3Engine.isHotseatFaction(st, nOwner) : nOwner === st.playerFaction);
+      if (!nxt || !okOwn) { continueQueue(); return; }
+      if (isHotseat() && nOwner !== st.playerFaction) {
+        var nidx = st.hotseat.factions.indexOf(nOwner);
+        if (nidx >= 0) { st.hotseat.idx = nidx; st.playerFaction = nOwner; }
+        /* 99차 — AI가 공격한 성의 주인이 다른 사람이면 가림막으로 폰을 건네고 방어전 창을 띄운다 */
+        saveGame(true);
+        showHotseatCurtain(nOwner, { after: function () { beginAIBattle(nxt); } });
+        return;
+      }
       beginAIBattle(nxt);
       return;
     }
@@ -10156,6 +10415,8 @@
 
   function autoPlay(b) {
     var guard = 0;
+    /* 99차 — [⚡ 자동전투]는 양쪽 다 AI가 지휘하는 판이다: 사람 vs 사람 대전 표식을 꺼 둔다 */
+    if (b && b.hotseat) b.hotseat.on = false;
     b.playerSide = 'none';
     while (!b.over && guard++ < 400) {
       SG3Battle.endPhase(b, st);
@@ -10346,6 +10607,175 @@
   }
   function openHistoryList() { gal.tab = 'hist'; openGallery(); }
 
+  /* ============================================================
+     99차 — 패스 앤 플레이(핫시트 · 한 폰 2~4인) UI
+     · st.hotseat.on 이면 st.playerFaction 은 '지금 폰을 든 사람'의 세력이다.
+     · 차례를 넘길 때 #hs-curtain 불투명 가림막으로 앞사람 화면을 완전히 가린다.
+     · 저장은 전용 칸 samgukji3_hotseat_save 에만 한다.
+     ============================================================ */
+  function isHotseat() { return !!(st && st.hotseat && st.hotseat.on); }
+  function isHotseatBattle(b) { return !!(b && b.hotseat && b.hotseat.on); }
+  var hsCurtain = null;
+  var hsPendingAfterCurtain = null;
+  function hsCurInfo(fid) {
+    var arr = (SG3Engine.hotseatPlayers && st) ? SG3Engine.hotseatPlayers(st) : [];
+    for (var i = 0; i < arr.length; i++) if (arr[i].fid === fid) return arr[i];
+    return null;
+  }
+  function clearToasts() {
+    try { var t = $('toast'); if (t) t.innerHTML = ''; } catch (e) { /* 무시 */ }
+  }
+  function hsCurtainVisible() {
+    var el = $('hs-curtain');
+    return !!(el && !el.classList.contains('hidden'));
+  }
+  /* 가림막 띄우기 — 뒤쪽 지도·자원·밀정 패널이 절대 비치지 않게 전체 화면을 불투명하게 덮는다 */
+  function showHotseatCurtain(fid, opts) {
+    opts = opts || {};
+    if (!isHotseat()) return false;
+    var info = hsCurInfo(fid);
+    var el = $('hs-curtain');
+    if (!info || !el) return false;
+    hsCurtain = { fid: fid, opts: opts };
+    hsPendingAfterCurtain = typeof opts.after === 'function' ? opts.after : null;
+    $('hs-curtain-kicker').textContent = opts.first ? '첫 차례' : (opts.month ? '새 달 · 첫 차례' : (opts.resume ? '이어하기' : '다음 차례'));
+    $('hs-curtain-who').textContent = info.label + ' 차례입니다';
+    var h = '<span class="hsc-badge" style="border-color:' + esc(info.color) + ';color:' + esc(info.color) + '">' + esc(info.name) + '군</span>';
+    if (info.ruler) h += '<span class="hsc-ruler">군주 ' + esc(info.ruler) + '</span>';
+    $('hs-curtain-badges').innerHTML = h;
+    $('hs-curtain-sub').textContent = opts.first ? '준비되면 터치하세요' : '폰을 건넨 뒤 터치하세요';
+    var alive = (SG3Engine.hotseatAlive(st) || []).map(hsCurInfo).filter(Boolean);
+    var ia = -1;
+    alive.forEach(function (p, i) { if (p.fid === fid) ia = i; });
+    var seq = ia >= 0 ? alive.slice(ia).concat(alive.slice(0, ia)) : alive;
+    $('hs-curtain-seq').textContent = '차례 순서 · ' + seq.map(function (p) { return p.pnum + 'P ' + p.name; }).join(' → ');
+    el.setAttribute('data-p', String(info.pnum));
+    el.style.setProperty('--hsc-color', info.color);
+    el.classList.remove('hidden');
+    if (opts.first) clearToasts();
+    return true;
+  }
+  /* 새 차례 플레이어의 수도로 시점·선택 성을 옮긴다 (앞사람이 보던 성·지도 시점을 넘기지 않는다) */
+  function hsFocusPlayer(fid) {
+    if (!st || !fid || !st.factions || !st.factions[fid]) return;
+    var cs = SG3Engine.citiesOf(st, fid);
+    if (!cs.length) return;
+    var cap = st.factions[fid].capital;
+    var c = (st.cities[cap] && st.cities[cap].owner === fid) ? st.cities[cap] : cs[0];
+    selCity = c.name;
+    lastOwnCity = c.name;
+    var p = SG3.city(c.name);
+    if (p) {
+      if (wide) { view.cx = 565; view.cy = 512; view.zoom = 0.92; }
+      else { view.cx = p.x; view.cy = p.y; view.zoom = 2.1; }
+      if (typeof applyView === 'function') applyView();
+    }
+  }
+  /* 가림막 내리기 — accept:true 면 새 차례 화면을 그리고 뒤에 대기하던 알림을 이어서 띄운다 */
+  function hideHotseatCurtain(accept) {
+    var el = $('hs-curtain');
+    if (el) el.classList.add('hidden');
+    if (!hsCurtain) { hsPendingAfterCurtain = null; return; }
+    var c = hsCurtain;
+    hsCurtain = null;
+    var after = hsPendingAfterCurtain;
+    hsPendingAfterCurtain = null;
+    if (!accept) return;
+    if (st) {
+      if (isHotseat()) hsFocusPlayer(st.playerFaction);
+      renderAll();
+      renderLegend();
+      saveGame(true);
+    }
+    if (c.opts.month || c.opts.resume) monthFeedback();
+    if (after) after();
+  }
+  function hsCurtainGo() {
+    if (!hsCurtain) { var el = $('hs-curtain'); if (el) el.classList.add('hidden'); return; }
+    resetTurnLock();
+    hideHotseatCurtain(true);
+  }
+  if ($('hs-curtain-go')) $('hs-curtain-go').onclick = hsCurtainGo;
+  /* 상단바·하단바에 현재 차례 플레이어(1P · 조조군)와 [턴 넘기기]/[다음 달로] 라벨 */
+  function hotseatTurnLabel() {
+    if (!isHotseat()) return '다음 달로 ▶';
+    var info = hsCurInfo(st.playerFaction);
+    var pfx = info ? (info.pnum + 'P · ') : '';
+    return pfx + (SG3Engine.hotseatIsLast(st) ? '다음 달로 ▶' : '턴 넘기기 ▶');
+  }
+  function syncHotseatBars() {
+    if (!st) return;
+    var on = isHotseat();
+    var info = on ? hsCurInfo(st.playerFaction) : null;
+    var tb = $('tb-hs');
+    if (tb) {
+      if (on && info) {
+        tb.classList.remove('hidden');
+        tb.textContent = info.label;
+        tb.setAttribute('data-p', String(info.pnum));
+        tb.title = '패스 앤 플레이 — 지금은 ' + info.label + ' 차례' + (SG3Engine.hotseatIsLast(st) ? ' (이번 달 마지막 차례)' : '');
+      } else tb.classList.add('hidden');
+    }
+    var sb = $('sb-hs');
+    if (sb) {
+      if (on && info) { sb.classList.remove('hidden'); sb.textContent = info.label; }
+      else sb.classList.add('hidden');
+    }
+    /* 세로 상단바에서 현재 차례 칩이 낀 만큼 난이도 태그를 잠시 숨겨 360px 에서도 넘치지 않게 (난이도는 세력 정보에 그대로) */
+    var df = $('tb-diff');
+    if (df) df.classList.toggle('hidden', on);
+    var turn = $('turnbtn');
+    if (turn) turn.textContent = on ? hotseatTurnLabel() : ((st.mp && st.mp.on && window.SG3MP) ? turn.textContent : '다음 달로 ▶');
+  }
+  /* 하단 [턴 넘기기]/[다음 달로] — 패스 앤 플레이 차례 넘기기 */
+  function hotseatTurnButton() {
+    if (!st || st.ended) return;
+    if (st.phase !== 'player') return;
+    if (turnLocked()) return;
+    turnLockUntil = Date.now() + TURN_LOCK_MS;
+    markGuideDone();
+    var last = SG3Engine.hotseatIsLast(st);
+    if (!last) {
+      var was = st.playerFaction;
+      var r = SG3Engine.hotseatAdvance(st);
+      if (!r.ok) { toast(r.msg || '턴을 넘길 수 없다.'); return; }
+      saveGame(true);
+      showHotseatCurtain(r.fid, { from: was });
+      return;
+    }
+    /* 이번 달 마지막 사람 세력 → 기존 달 넘김(확인 창 → AI 턴 + 월말 결산) */
+    var leftN = SG3Engine.factionPlayableCount(st);
+    if (leftN > 0 && turnConfirmOn) {
+      var msg = '이번 달 행동 ' + leftN + '개가 남아 있습니다. 이대로 [다음 달로]를 누르면 AI 세력의 턴과 월말 결산이 돌아간 뒤 다음 달이 시작됩니다.';
+      openModal('다음 달로', '<div class="sub" style="line-height:1.7">' + msg + '</div>', [
+        { label: '취소', onClick: function () { resetTurnLock(); } },
+        { label: '다음 달로 ▶', cls: 'primary', onClick: function () { advanceTurnNow(); } }
+      ], true);
+      return;
+    }
+    advanceTurnNow();
+  }
+  /* 패스 앤 플레이 전용 저장본 이어하기 */
+  function loadHotseatSave() {
+    var s = SG3Engine.hotseatLoad();
+    if (!s) { toast('패스 앤 플레이 저장본이 없다.'); return false; }
+    if (isModalOpen()) closeModal();
+    if (window.SG3MP && st && st.mp && st.mp.on) { try { SG3MP.leave(); } catch (e) { /* 무시 */ } }
+    st = s;
+    st.hotseat = st.hotseat || { on: true, factions: [], idx: 0, names: {} };
+    st.playerFaction = st.hotseat.factions[st.hotseat.idx] || st.playerFaction;
+    var revolts = (st.pendingRevolts || []).slice();
+    if (st.phase !== 'player' && !revolts.length) { st.phase = 'player'; st.pendingBattles = st.pendingBattles || []; }
+    beginGame();
+    saveGame(true);
+    toast('🔥 패스 앤 플레이 저장본에서 이어서 시작합니다 — ' + st.year + '년 ' + st.month + '월');
+    showHotseatCurtain(st.playerFaction, { resume: true, after: function () {
+      if (revolts.length) showRevolts(revolts);
+      else afterLoadChain();
+    } });
+    return true;
+  }
+
   /* ---------- 턴 종료 ---------- */
   if ($('nextcity')) $('nextcity').onclick = function () { if (st && !st.ended) nextCity(); };
   /* 83차 H2 — 실제 달 넘김 (연타 잠금·확인 창을 통과한 뒤에만 부른다) */
@@ -10354,6 +10784,7 @@
     if (st.mp && st.mp.on && window.SG3MP) { SG3MP.turnButton(); return; }
     if (st.phase !== 'player') return;
     monthBefore = factionGF();       /* 71차 — 달 넘김 수입(금·쌀) 비교 기준 */
+    if (isHotseat()) { monthBefore = null; st.notices = []; }     /* 99차 — 앞사람 알림은 넘기지 않는다 */
     var r = SG3Engine.endTurn(st);
     if (!r.ok) { toast(r.msg); return; }
     advTrigger('turn');   /* 84차 — 군사의 조언: 달 넘김 단계 */
@@ -10372,6 +10803,8 @@
   }
   $('turnbtn').onclick = function () {
     if (!st || st.ended) return;
+    /* 99차 — 패스 앤 플레이: [턴 넘기기]/[다음 달로] */
+    if (isHotseat()) { hotseatTurnButton(); return; }
     /* 77차 — 같이하기: [턴 완료 (다음 달 대기)] · 전원 완료 시 방장이 달을 넘긴다 */
     if (st.mp && st.mp.on && window.SG3MP) { SG3MP.turnButton(); return; }
     if (st.phase !== 'player') return;
@@ -10398,6 +10831,13 @@
     renderAll();
     renderLegend();
     saveGame(true);
+    if (isHotseat()) {
+      if (st.ended) { monthFeedback(); afterTurnChain(); return; }
+      clearToasts();
+      /* 99차 — 새 달 첫 차례 플레이어 가림막 → [차례 시작] 뒤에 달 넘김 알림·역사 이벤트 */
+      showHotseatCurtain(st.playerFaction, { month: true, after: function () { afterTurnChain(); } });
+      return;
+    }
     monthFeedback();                 /* 71차 — 달 넘김: 날짜 배지 강조 · 월초 수입 배너/효과음 */
     /* 84차 — 병사·승계 → 태수 반란 → 작위·헌제 → 역사 이벤트 순으로 알림 창을 띄운다 */
     afterTurnChain();
@@ -10705,6 +11145,13 @@
     if (!st) return;
     /* 77차 — 같이하기(멀티플레이): 로컬 슬롯 대신 방 동기화(mp.js) — 방장은 방 저장+전체 동기화, 게스트는 차이를 방장에게 */
     if (st.mp && st.mp.on && window.SG3MP) { if (SG3MP.onSaveGame) SG3MP.onSaveGame(); return; }
+    /* 99차 — 패스 앤 플레이: 싱글 자동저장(·수동 슬롯)을 건드리지 않고 전용 칸에만 저장한다 */
+    if (isHotseat()) {
+      var okH = SG3Engine.hotseatSave(st);
+      if (!silent && okH) toast('🔥 패스 앤 플레이 자동 저장했다.');
+      if (!okH && !silent) toast('저장 실패');
+      return;
+    }
     /* 84차 — ⑧ 자동저장은 오직 [🔄 자동저장] 전용 칸에만 — 수동 슬롯 1~5는 건드리지 않는다 */
     var ok = SG3Engine.autosave(st);
     saveResume();
@@ -10801,6 +11248,7 @@
   /* 저장하고 첫 화면으로 — 이때만 samgukji3_resume 를 지운다 */
   function exitToStart() {
     disarmBackGuard();
+    hideHotseatCurtain(false);
     if (window.SG3MP && st && st.mp && st.mp.on) { try { SG3MP.leave(); } catch (e) { /* 무시 */ } }
     if (st) saveGame(true);
     dropResume();
@@ -10824,6 +11272,7 @@
      이탈 복구 기록(samgukji3_resume)도 지워, 시작하지 않고 닫아도 옛 판이 자동 복구되지 않게 한다. */
   function freshNewGame() {
     disarmBackGuard();
+    hideHotseatCurtain(false);
     dropResume();
     autoStop(true);
     hideStrikeCard();
@@ -12034,11 +12483,29 @@
     season: seasonOf,
     /* 시작 화면 — menu / newgame / custom / slots (테스트·딥링크용)
        56차 — newgame 은 항상 1단계(시나리오 선택)부터 */
-    start: function (k) { startScreen = k || 'menu'; if (startScreen === 'newgame') newGameStep = 1; renderStart(); return startScreen; },
+    start: function (k) { startScreen = k || 'menu'; if (startScreen === 'newgame') newGameStep = 1; if (startScreen === 'hotseat') hsSetup = newHotseatSetup(); renderStart(); return startScreen; },
     startScreen: function () { return startScreen; },
     newGameStep: function () { return newGameStep; },
     /* 저장 칸 (테스트·디버깅용) */
     slots: function () { return SG3Engine.listSaves(); },
+    /* 99차 — 패스 앤 플레이(한 폰 2~4인) 테스트·디버깅용 */
+    hotseat: {
+      on: function () { return isHotseat(); },
+      setup: function () { return hsSetup; },
+      curtain: function () {
+        var el = $('hs-curtain');
+        if (!el || el.classList.contains('hidden')) return null;
+        return { fid: hsCurtain && hsCurtain.fid, kicker: $('hs-curtain-kicker').textContent, who: $('hs-curtain-who').textContent,
+          sub: $('hs-curtain-sub').textContent, seq: $('hs-curtain-seq').textContent, go: $('hs-curtain-go').textContent,
+          p: el.getAttribute('data-p'), bg: getComputedStyle(el).backgroundColor };
+      },
+      go: hsCurtainGo,
+      open: openHotseatSetup,
+      load: loadHotseatSave,
+      turn: hotseatTurnButton,
+      label: hotseatTurnLabel,
+      saveInfo: function () { return SG3Engine.hotseatSaveInfo(); }
+    },
     activeSlot: function () { return activeSlot; },
     setSlot: function (slot) {
       activeSlot = SG3Engine.setActiveSlot(slot);
