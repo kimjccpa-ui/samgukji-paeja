@@ -3602,6 +3602,8 @@
      100차 — 타국 전쟁 결과 창 (AI vs AI)
      · 95차 지도 연출(화살표·불꽃·배너)이 끝나면 이번 달 타국 전쟁을 한 건씩 결과 창으로 보여 준다.
      · 표시: 출발 성 → 목표 성 · 공격 군주/수비 군주(세력 색 뱃지) · 결과(함락 (승리) / 방어 성공 (격퇴))
+     · 103차 — 큰 글씨 결과 문구에 승리 세력명을 세력 색으로 강조(🔥 유언군 함락 (승리) / 🛡 사섭군 방어 성공 (격퇴)),
+       설명줄 조사를 받침에 맞게(교지를 / 평원을)
        ※ 세부 병력 손실 숫자는 보여 주지 않는다.
      · 102차 — 자동 넘김 없음(수동): 진행 바·타이머 제거. 여러 건 남았으면 [모두 건너뛰기] + [계속 · 다음 ▶],
        마지막 건이면 [확인 · 닫기] 를 눌러야 넘어간다(창 바깥 탭으로는 넘어가지 않는다).
@@ -3628,6 +3630,14 @@
     if (isNaN(r) || isNaN(g) || isNaN(b)) return 'rgba(214,162,74,' + a + ')';
     return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
   }
+  /* 103차 — 받침 여부에 따라 자연스러운 한국어 조사를 고른다 ('교지을(를)' → '교지를', '평원을') */
+  function josaOf(word, withJong, withoutJong) {
+    var s = String(word === undefined || word === null ? '' : word).replace(/\s+$/, '');
+    if (!s) return withJong;
+    var c = s.charCodeAt(s.length - 1);
+    if (c < 0xAC00 || c > 0xD7A3) return withJong;
+    return ((c - 0xAC00) % 28) ? withJong : withoutJong;
+  }
   /* 한쪽 진영 정보 — 세력 이름·색 뱃지·군주 이름 (기록이 오래돼도 안전하게 지금 세력 정보를 우선) */
   function aiWarSideInfo(b, side) {
     var isAtk = side === 'atk';
@@ -3644,8 +3654,11 @@
     var cap = !!b.captured;
     var ra = (A.ruler ? '군주 ' + A.ruler : (A.badge === '재야' ? '재야 세력' : '군주 미상'));
     var rd = (D.ruler ? '군주 ' + D.ruler : (D.badge === '재야' ? '재야 세력' : '군주 미상'));
-    var sub = cap ? (A.badge + '이 ' + D.badge + '의 ' + b.to + '을(를) 함락했다')
-                  : (D.badge + '이 ' + b.to + '에서 ' + A.badge + '의 침공을 격퇴했다');
+    /* 103차 — 승리 세력(함락=공격 세력 · 격퇴=수비 세력) 이름을 결과 큰 글씨에 세력 색으로 강조 */
+    var W = cap ? A : D;
+    var winHtml = '<span class="awr-win" data-awr-win="1" style="color:' + lighten(W.color, 0.35) + '">' + esc(W.badge) + '</span>';
+    var sub = cap ? (A.badge + josaOf(A.badge, '이', '가') + ' ' + D.badge + '의 ' + b.to + josaOf(b.to, '을', '를') + ' 함락했다')
+                  : (D.badge + josaOf(D.badge, '이', '가') + ' ' + b.to + '에서 ' + A.badge + '의 침공을 격퇴했다');
     /* 102차 — 수동 넘김: 남은 건이 있으면 [모두 건너뛰기] + [계속 · 다음 ▶], 마지막 건이면 [확인 · 닫기] 하나 */
     var last = (idx + 1) >= total;
     var btns = last
@@ -3669,7 +3682,7 @@
           '<span class="awr-ruler">' + esc(rd) + '</span>' +
           '<span class="awr-role">' + D.role + '</span></div>' +
       '</div>' +
-      '<div class="awr-verdict" data-awr-verdict="1">' + (cap ? '🔥 함락 (승리)' : '🛡 방어 성공 (격퇴)') + '</div>' +
+      '<div class="awr-verdict" data-awr-verdict="1">' + (cap ? '🔥 ' + winHtml + ' 함락 (승리)' : '🛡 ' + winHtml + ' 방어 성공 (격퇴)') + '</div>' +
       '<div class="awr-sub" data-awr-sub="1">' + esc(sub) + '</div>' +
       '<div class="awr-btns">' + btns + '</div></div>';
   }
