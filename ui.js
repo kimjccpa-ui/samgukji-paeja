@@ -3104,13 +3104,14 @@
   /* ============================================================
      95차 — 타국 전쟁 연출 (AI vs AI)
      턴이 넘어갈 때 다른 나라끼리 싸운 기록(st.aiBattleLog)을 지도 위에서
-     차례대로 보여 준다 — 진군 화살표 · 교전 불꽃 · 승패 배너(약 1.25초씩).
+     차례대로 보여 준다 — 진군 화살표·말 탄 장군(기병) 돌격 · 교전 불꽃 · 승패 배너(약 1.85초씩).
      · ☰ 메뉴 「⚔️ 타국 전쟁 연출 — 켜짐/끔」 (localStorage samgukji3_ai_war_anim, 기본 켜짐)
      · 배너 [건너뛰기] → 연출 즉시 종료 · 배너 몸통 탭 → 다음 전투로 즉시
      · 최대 8건까지 재생, 나머지는 마지막에 요약 1줄
      ============================================================ */
   var AIWAR_KEY = 'samgukji3_ai_war_anim';
-  var AIWAR_MS = 1250;
+  var AIWAR_MS = 1850;            /* 101차 — 1.85초: 말 탄 장군(기병) 이동 1.25초 + 도착 충돌·불꽃 감상 0.6초 */
+  var AIWAR_MOVE_MS = 1250;       /* 101차 — 기병이 출발 성 → 도착 성까지 달리는 시간 */
   var AIWAR_MAX = 8;
   var aiWarOn = true;
   try { if (localStorage.getItem(AIWAR_KEY) === '0') aiWarOn = false; } catch (e) { aiWarOn = true; }
@@ -3131,6 +3132,22 @@
   var aiWarState = null;
   var aiWarViewSaved = null;
   var aiWarSeq = 0;
+  /* 101차 — 말 탄 장군(기병) 이동 애니메이션: requestAnimationFrame ID·상태.
+     aiWarNext·aiWarStop·aiWarFinish·aiWarClearDom 어디서 끝나도 반드시 취소해 누수·중복 이동·잔상을 막는다. */
+  var aiWarRaf = 0;               /* 진행 중인 프레임 예약 ID */
+  var aiWarRafKind = 0;           /* 1 = requestAnimationFrame · 2 = setTimeout 폴백 */
+  var aiWarAnim = null;           /* 지금 달리고 있는 기병 애니메이션 상태 */
+  function aiWarCancelAnim() {
+    if (aiWarRaf) {
+      try { if (aiWarRafKind === 2) clearTimeout(aiWarRaf); else cancelAnimationFrame(aiWarRaf); } catch (e) { /* 무시 */ }
+      aiWarRaf = 0; aiWarRafKind = 0;
+    }
+    aiWarAnim = null;
+  }
+  function aiWarSchedule(fn) {
+    if (typeof requestAnimationFrame === 'function') { aiWarRafKind = 1; aiWarRaf = requestAnimationFrame(fn); }
+    else { aiWarRafKind = 2; aiWarRaf = setTimeout(function () { fn(Date.now()); }, 16); }
+  }
 
   function aiWarLayer() {
     var svg = $('map');
@@ -3214,7 +3231,134 @@
     }
     return len;
   }
+  /* ============================================================
+     101차 — 말 탄 장군(기병) 진군 연출 (인라인 SVG · 외부 이미지 없음)
+     · 2차 베지어 곡선(roadGeom)을 따라 requestAnimationFrame 으로 약 1.25초 이동
+     · 말 실루엣(네 다리·꼬리·갈기·안장) + 장군(투구·깃털·망토·창) + 공격 세력 색 안장·망토·깃발
+     · 밝은 테두리(halo)로 어떤 영토 색 위에서도 또렷하게, 도착하면 교전 불꽃·충돌 링(.aw-clash.hit)이 터진다
+     · 오른쪽으로 가면 정방향, 왼쪽으로 가면 기병 몸체만 수평 반전(scale(-1,1)) — 세력 뱃지 글씨는 뒤집지 않는다
+     · 달리는 동안 상하 바운스·기울기, 말발굽 뒤로 흙먼지가 피어올라 옅어진다
+     ============================================================ */
+  var AIWAR_RIDER_H = 45;         /* 기병 설계 높이 — 발굽 바닥(y=0)에서 깃대 꼭대기까지 */
+  var AIWAR_PUFF_T = [0.06, 0.20, 0.34, 0.48, 0.62, 0.76, 0.89];   /* 흙먼지가 피어오르는 진행 시점 */
+  var AIWAR_PUFF_N = 7;
+  var AIWAR_PUFF_LIFE = 0.30;
+  /* 말 실루엣 — 발굽 바닥 y=0, 말이 오른쪽(+x)을 향한다 (설계 좌표) */
+  var AIWAR_SIL_FILL =
+    '<path d="M -14,-17 C -14.5,-21 -9,-23.5 -2,-23.5 L 4,-23.5 C 9,-23.5 12.5,-21 12.5,-17 C 12.5,-13.5 9,-11.5 4,-11.5 L -5,-11.5 C -10,-11.5 -13.5,-13.5 -14,-17 Z"/>' +
+    '<path d="M 3,-23 C 5,-27 8,-30 10.5,-34 L 13,-38 L 17.5,-38 L 22,-34 L 26.5,-31 L 25.5,-27.5 L 21,-27.5 L 19.5,-31 L 16.5,-32.5 L 13,-27.5 C 12,-25 12,-22 13,-19 Z"/>' +
+    '<path d="M 13,-38 L 12.5,-42.5 L 16.5,-39.5 Z"/>' +
+    '<path d="M 11.5,-35 L 7.5,-37.5 L 9.5,-33 L 5,-34.5 L 7.5,-30 L 3,-31.5 L 6,-27 L 2,-28 L 5.5,-24 L 2.5,-23 L 7.5,-22 Z"/>' +
+    '<path d="M -13,-19 C -18,-23 -23,-25.5 -29,-23.5 C -25,-21 -21,-20 -16.5,-15.5 Z"/>';
+  var AIWAR_SIL_LEGS =
+    '<path d="M 8,-14 L 15,-10 L 22,-6.5" fill="none"/>' +
+    '<path d="M 6.5,-13 L 12,-7 L 16,-1.5" fill="none"/>' +
+    '<path d="M -8.5,-14 L -15.5,-10 L -23,-7.5" fill="none"/>' +
+    '<path d="M -7.5,-13 L -13.5,-7.5 L -18,-1.5" fill="none"/>';
+  var AIWAR_SIL_RIDER =
+    '<path d="M -4.2,-21 L -4.2,-30 Q 0,-32.6 4.2,-30 L 4.2,-21 Z"/>' +
+    '<circle cx="1.5" cy="-34.5" r="3.2"/>' +
+    '<path d="M 1.5,-39 Q 0.4,-43.6 -4,-43.2" fill="none" stroke="#d6452a" stroke-width="2" stroke-linecap="round"/>';
+  var AIWAR_SIL_RLINES =
+    '<path d="M 3,-29.5 L 9,-27.5" fill="none"/>' +
+    '<path d="M 1,-20 L 19.5,-41.5" fill="none"/>' +
+    '<path d="M -7,-20 L -7,-45.5" fill="none"/>';
+  /* 뱃지 문구 — 공격 세력 이름('조조군' · '유비군' … 재야는 '재야') */
+  function aiWarAtkBadge(b) {
+    var f = (b && b.atkFid && st && st.factions) ? st.factions[b.atkFid] : null;
+    var nm = (f && f.name) ? f.name : ((b && b.atkName) || '적');
+    return nm === '재야' ? '재야' : nm + '군';
+  }
+  /* 기병 SVG 마크업 — 몸체(반전 가능)와 세력 뱃지(반전 없음)를 분리한다.
+     S = 지도 단위/설계 단위(몸체) · Sb = 뱃지 배율 · by = 뱃지 아래 기준선(y) */
+  function aiWarRiderSvg(col, dir, S, Sb, by, badgeTxt) {
+    var sgn = (dir === 'left') ? -1 : 1;
+    var halo = '<g fill="#ffe8b0" stroke="#ffe8b0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">' +
+      AIWAR_SIL_FILL + AIWAR_SIL_RIDER + '<g fill="none" stroke-width="5.2">' + AIWAR_SIL_LEGS + AIWAR_SIL_RLINES + '</g></g>';
+    var art =
+      '<g fill="#1b130b" stroke="#1b130b" stroke-width="1.2" stroke-linejoin="round">' + AIWAR_SIL_FILL + '</g>' +
+      '<g fill="none" stroke="#1b130b" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">' + AIWAR_SIL_LEGS + '</g>' +
+      '<g fill="#0f0a05">' +
+        '<path d="M 21.2,-8.4 L 24.8,-6.8 L 23.6,-4 L 20,-5.8 Z"/><path d="M 14.8,-2.6 L 18.4,-1.6 L 17.8,1.4 L 13.8,0.2 Z"/>' +
+        '<path d="M -23.2,-9.4 L -25.6,-6.2 L -22.2,-5.6 L -21,-8.6 Z"/><path d="M -19.2,-1.6 L -17,1.8 L -20.8,2.4 L -21.6,-0.8 Z"/></g>' +
+      '<path class="aw-saddle" d="M -6,-22.4 Q 0,-25 6,-22.4 L 6,-14.4 Q 0,-12.2 -6,-14.4 Z" fill="' + col + '" stroke="#120c06" stroke-width="0.9"/>' +
+      '<path d="M -5.6,-17.8 Q 0,-19.4 5.6,-17.8" fill="none" stroke="#ffe9a8" stroke-width="1.1"/>' +
+      '<path d="M -4.2,-21 L -4.2,-30 Q 0,-32.6 4.2,-30 L 4.2,-21 Z" fill="#3d2e19" stroke="#0f0a05" stroke-width="0.8"/>' +
+      '<path d="M -2.8,-26.5 L 2.8,-26.5 L 2.8,-22.4 L -2.8,-22.4 Z" fill="#c9a24d" stroke="#0f0a05" stroke-width="0.5"/>' +
+      '<path class="aw-cape" d="M -3.4,-30.6 C -9.5,-31.8 -14.5,-29.8 -18,-25.2 C -12.5,-27.3 -8,-27.3 -4.2,-25.2 Z" fill="' + col + '" stroke="#120c06" stroke-width="0.7"/>' +
+      '<circle cx="1.5" cy="-34.5" r="3.2" fill="#e6c193" stroke="#120c06" stroke-width="0.7"/>' +
+      '<path d="M -2.4,-34.2 Q 1.5,-41 5.4,-34.2 Z" fill="#e8bf55" stroke="#120c06" stroke-width="0.7"/>' +
+      '<path d="M -2.6,-34 L 5.6,-34" stroke="#120c06" stroke-width="0.9"/>' +
+      '<path d="M 1.4,-39.4 Q 0.4,-43.8 -4,-43.4" fill="none" stroke="#d6452a" stroke-width="2" stroke-linecap="round"/>' +
+      '<path d="M 3,-29.5 L 9,-27.5" fill="none" stroke="#3d2e19" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path d="M 1,-20 L 19.5,-41.5" fill="none" stroke="#6b4a26" stroke-width="1.7" stroke-linecap="round"/>' +
+      '<path d="M 18.6,-40.6 L 26,-48 L 23.4,-39.4 L 20,-37.6 Z" fill="#e9eef5" stroke="#120c06" stroke-width="0.6" stroke-linejoin="round"/>' +
+      '<path d="M -7,-20 L -7,-45.5" fill="none" stroke="#5a3f22" stroke-width="1.6" stroke-linecap="round"/>' +
+      '<path class="aw-flag" d="M -7,-45.5 L -20.5,-42.2 L -7,-37.6 Z" fill="' + col + '" stroke="#120c06" stroke-width="0.8" stroke-linejoin="round"/>' +
+      '<circle cx="-7" cy="-46.8" r="1.4" fill="#f0c85a" stroke="#120c06" stroke-width="0.5"/>';
+    return '<g class="aw-rider" data-awrider="1" data-awdir="' + dir + '" data-awt="0" transform="translate(0,0) rotate(0)">' +
+      '<ellipse class="aw-rshadow" cx="0" cy="1.2" rx="' + (15 * S).toFixed(2) + '" ry="' + (3.2 * S).toFixed(2) + '"/>' +
+      '<g class="aw-rider-body" transform="scale(' + (S * sgn).toFixed(4) + ',' + S.toFixed(4) + ')">' + halo + art + '</g>' +
+      '<g class="aw-badge-g" data-awbadge="1" transform="translate(0,' + by.toFixed(2) + ') scale(' + Sb.toFixed(4) + ')">' +
+        '<rect class="aw-badge-bg" x="-24" y="-17" width="48" height="17" rx="8.5" fill="rgba(16,11,5,.93)" stroke="' + col + '" stroke-width="1.7"/>' +
+        '<text class="aw-badge-txt" x="0" y="-4.7" font-size="11" text-anchor="middle">' + esc(badgeTxt) + '</text>' +
+      '</g></g>';
+  }
+  /* 부드러운 출발 → 가속 → 도착 정지 (smoothstep) */
+  function aiWarEase(u) { return u * u * (3 - 2 * u); }
+  /* 2차 베지어 곡선 위의 점 */
+  function aiWarCurve(a, t) {
+    var mt = 1 - t;
+    return { x: mt * mt * a.x1 + 2 * mt * t * a.qx + t * t * a.x2,
+             y: mt * mt * a.y1 + 2 * mt * t * a.qy + t * t * a.y2 };
+  }
+  /* t(0~1) 시점의 기병 자세 — 곡선 위치 + 상하 바운스·기울기, 궤적선(dashoffset), 흙먼지 */
+  function aiWarApply(a, t) {
+    if (!a || !a.rider) return;
+    var p = aiWarCurve(a, t);
+    var ph = t * Math.PI * 8;                        /* 이동 동안 4번의 큰 걸음 */
+    var bounce = -Math.abs(Math.sin(ph)) * (a.S * 2.4);
+    var pitch = Math.sin(ph + 0.6) * 3.4 * (a.dir === 'left' ? -1 : 1);
+    a.rider.setAttribute('transform', 'translate(' + p.x.toFixed(2) + ',' + (p.y + bounce).toFixed(2) + ') rotate(' + pitch.toFixed(2) + ')');
+    a.rider.setAttribute('data-awt', t.toFixed(3));
+    if (a.main) { try { a.main.style.strokeDashoffset = (a.len * (1 - t)).toFixed(1); } catch (eM) { /* 무시 */ } }
+    if (a.puffs && a.puffs.length) {
+      for (var i = 0; i < a.puffs.length; i++) {
+        var c = a.puffs[i];
+        var te = AIWAR_PUFF_T[i] !== undefined ? AIWAR_PUFF_T[i] : 1.1;
+        var age = t - te;
+        if (age < 0 || age > AIWAR_PUFF_LIFE) { c.setAttribute('opacity', '0'); continue; }
+        var q = aiWarCurve(a, te);
+        var k = age / AIWAR_PUFF_LIFE;
+        var side = (i % 2 ? 1 : -1) * a.S * (1.1 + k * 2.2);
+        c.setAttribute('cx', (q.x + side).toFixed(2));
+        c.setAttribute('cy', (q.y - a.S * (1.2 + k * 3.4)).toFixed(2));
+        c.setAttribute('r', (a.S * (1.6 + k * 5.2)).toFixed(2));
+        c.setAttribute('opacity', (0.78 * (1 - k) * (1 - k)).toFixed(3));
+      }
+    }
+  }
+  function aiWarFrame(now) {
+    var a = aiWarAnim;
+    if (!a) return;
+    if (!a.t0) a.t0 = now;
+    var u = (now - a.t0) / AIWAR_MOVE_MS;
+    if (!(u > 0)) u = 0;                             /* NaN·음수 방어 */
+    if (u >= 1) { aiWarRaf = 0; aiWarRafKind = 0; aiWarArrive(a); return; }
+    aiWarApply(a, aiWarEase(u));
+    aiWarSchedule(aiWarFrame);
+  }
+  /* 도착(t=1) — 궤적 완성·기병 정지 + 도착 성의 교전 불꽃/충돌 링이 터진다(+ 진동 모드면 짧은 타격 진동 [35]) */
+  function aiWarArrive(a) {
+    if (!a || a.arrived) return;
+    a.arrived = true;
+    aiWarApply(a, 1);
+    var cl = a.clash;
+    if (cl && cl.classList) cl.classList.add('hit');
+    try { sfx('clash'); } catch (e) { /* 무시 — 소리·진동·무음 모드는 sfx 가 알아서 거른다 */ }
+  }
   function aiWarDraw(b) {
+    aiWarCancelAnim();
     var layer = aiWarLayer();
     if (!layer) return null;
     var A = SG3.city(b.from), B = SG3.city(b.to);
@@ -3235,11 +3379,21 @@
     var by = mtT * mtT * y1 + 2 * mtT * tT * qy + tT * tT * y2;
     var ang = Math.atan2(y2 - by, x2 - bx) * 180 / Math.PI;
     var head = '<polygon class="aw-head" data-awhead="1" points="0,0 -15,-6.4 -15,6.4" fill="' + col + '" ' +
-      'transform="translate(' + x2.toFixed(1) + ',' + y2.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')"/>';
+      'transform="translate(' + x2.toFixed(1) + ',' + y2.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')\"/>';
     layer.setAttribute('data-aiw', '1');
     layer.setAttribute('data-from', b.from);
     layer.setAttribute('data-to', b.to);
     layer.setAttribute('data-aiw-head', ang.toFixed(1));
+    /* 101차 — 기병·뱃지 크기를 화면 px 기준으로 맞춘다(세로·가로·줌 어디서도 읽히게, 긴 경로일수록 조금 크게) */
+    var vb = aiWarBox();
+    var pxu = vb.pw / Math.max(1, vb.w);             /* 화면 1px 당 지도 단위 */
+    var dir = (x2 >= x1) ? 'right' : 'left';
+    var bodyPx = Math.max(23, Math.min(32, len * pxu * 0.55));
+    var S = bodyPx / pxu / AIWAR_RIDER_H;            /* 지도 단위 / 설계 단위 */
+    var Sb = 10.5 / pxu / 11;                        /* 뱃지 글자 약 10.5px(화면) — 설계 글자 크기 11 */
+    var badgeTxt = aiWarAtkBadge(b);
+    var dust = '';
+    for (var di = 0; di < AIWAR_PUFF_N; di++) dust += '<circle class="aw-dust-c" cx="0" cy="0" r="0" opacity="0"/>';
     layer.innerHTML =
       '<path class="aw-arr-glow" data-awpath="glow" stroke="' + col + '" d="' + d + '"/>' +
       '<path class="aw-arr-casing" d="' + d + '"/>' +
@@ -3247,19 +3401,34 @@
         'style="stroke-dasharray:' + len.toFixed(1) + ';stroke-dashoffset:' + len.toFixed(1) + '"/>' +
       head +
       '<circle class="aw-from" cx="' + x1.toFixed(1) + '" cy="' + y1.toFixed(1) + '" r="15"/>' +
+      '<g class="aw-dustg" data-awdust="1">' + dust + '</g>' +
+      aiWarRiderSvg(col, dir, S, Sb, -(AIWAR_RIDER_H * S + 4 / pxu), badgeTxt) +
       '<g class="aw-clash" data-awclash="1" transform="translate(' + x2.toFixed(1) + ',' + y2.toFixed(1) + ')">' +
-        '<circle class="aw-ring" r="17"/><circle class="aw-ring r2" r="17"/>' +
+        '<circle class="aw-burst" r="13"/><circle class="aw-ring" r="17"/><circle class="aw-ring r2" r="17"/>' +
         '<text class="aw-flame" y="7">' + (b.captured ? '🔥' : '⚔️') + '</text>' +
       '</g>';
-    /* 화살표 그리기 — dashoffset 을 줄여 출발 성에서 도착 성으로 뻗어 나간다 */
-    var main = layer.querySelector('[data-awpath="main"]');
-    if (main) {
-      try {
-        void main.getBoundingClientRect();
-        main.style.transition = 'stroke-dashoffset 0.82s linear';
-        main.style.strokeDashoffset = '0';
-      } catch (e) { main.style.strokeDashoffset = '0'; }
+    /* 세력 뱃지 알약 너비 — 글자 실제 길이에 맞춘다 */
+    var bg = layer.querySelector('.aw-badge-bg');
+    var bt = layer.querySelector('.aw-badge-txt');
+    if (bg && bt) {
+      var tw = 0;
+      try { if (bt.getComputedTextLength) tw = bt.getComputedTextLength(); } catch (eTw) { tw = 0; }
+      if (!(tw > 0)) tw = badgeTxt.length * 11;
+      var bw = Math.max(28, tw + 14);
+      bg.setAttribute('x', (-bw / 2).toFixed(2));
+      bg.setAttribute('width', bw.toFixed(2));
     }
+    var main = layer.querySelector('[data-awpath="main"]');
+    if (main) { try { main.style.transition = 'none'; main.style.strokeDashoffset = len.toFixed(1); } catch (eM) { /* 무시 */ } }
+    var anim = {
+      x1: x1, y1: y1, qx: qx, qy: qy, x2: x2, y2: y2, dir: dir, S: S, len: len,
+      main: main, rider: layer.querySelector('[data-awrider="1"]'), clash: layer.querySelector('[data-awclash="1"]'),
+      head: layer.querySelector('[data-awhead]'), puffs: layer.querySelectorAll('.aw-dust-c'),
+      t0: 0, arrived: false
+    };
+    aiWarAnim = anim;
+    aiWarApply(anim, 0);
+    aiWarSchedule(aiWarFrame);
     return layer;
   }
   function aiWarBannerShow(b, n, total) {
@@ -3293,6 +3462,7 @@
     if (sk) sk.onclick = function (e) { if (e && e.stopPropagation) e.stopPropagation(); aiWarEndAll(); };
   }
   function aiWarClearDom() {
+    aiWarCancelAnim();
     var g = $('aiwarfx');
     if (g) { g.innerHTML = ''; g.removeAttribute('data-from'); g.removeAttribute('data-to'); g.removeAttribute('data-aiw'); g.removeAttribute('data-aiw-head'); }
     var b = $('aiwarban');
@@ -3322,6 +3492,7 @@
     if (s.idx >= s.list.length) {
       if (s.overflow > 0 && !s.summary) {
         s.summary = true;
+        aiWarCancelAnim();
         var layer = aiWarLayer();
         if (layer) layer.innerHTML = '';
         aiWarSummaryShow(s.overflow);
@@ -3344,6 +3515,7 @@
     var s = aiWarState;
     if (!s) return false;
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+    aiWarCancelAnim();            /* 101차 — 달리던 기병 예약 프레임 취소 */
     s.idx++;
     aiWarStep();
     return true;
@@ -3360,6 +3532,7 @@
     var list = s.list;
     aiWarState = null;
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+    aiWarCancelAnim();
     aiWarClearDom();
     /* 100차 — 건너뛰기가 아니면 연출 직후 결과 창 단계로 (그동안 지도 UI 숨김·시점 저장은 유지) */
     if (!skipRes && aiWarResPlay(list, cb)) return;
@@ -3371,6 +3544,7 @@
   function aiWarStop(silent) {    /* 새 연출·재시작 때 이전 것 정리 */
     var s = aiWarState;
     var r = aiWarResState;
+    aiWarCancelAnim();
     if (s) {
       if (s.timer) { clearTimeout(s.timer); s.timer = null; }
       aiWarState = null;
@@ -11772,7 +11946,7 @@
     /* 83차 H2 — 설정: 이번 달 행동이 남았을 때 「다음 달로」 확인 창 켜기/끄기 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="turnconfirm"><div class="grow"><div class="nm">다음 달 확인 창 — ' + (turnConfirmOn ? '켜짐' : '꺼짐') + '</div><div class="sub">행동 가능한 장수가 남으면 “이번 달 행동 N개가 남아 있습니다. 다음 달로 넘어갈까요?” 창을 띄운다</div></div></button>';
     /* 95차 — 설정: 다른 나라끼리 싸운 전투를 지도 위에 차례로 보여 줄지 */
-    h += '<button class="row" style="width:100%;text-align:left" data-m="aiwaranim" id="menu-aiwar"><div class="grow"><div class="nm">⚔️ 타국 전쟁 연출 — ' + (aiWarOn ? '켜짐' : '끔') + '</div><div class="sub">다른 나라끼리 전쟁이 나면 지도 위에 진군 화살표·교전 불꽃과 승패 배너를 차례로 보여 준다 (약 1.2초씩 · 건너뛰기 가능)</div></div></button>';
+    h += '<button class="row" style="width:100%;text-align:left" data-m="aiwaranim" id="menu-aiwar"><div class="grow"><div class="nm">⚔️ 타국 전쟁 연출 — ' + (aiWarOn ? '켜짐' : '끔') + '</div><div class="sub">다른 나라끼리 전쟁이 나면 지도 위에 진군 화살표·교전 불꽃과 승패 배너를 차례로 보여 준다 (기병 돌격 약 1.9초씩 · 건너뛰기 가능)</div></div></button>';
     /* 84차 — 설정: 장수 수명(자연사) 켜기/끄기 + 군사의 조언 다시 보기 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="lifespan"><div class="grow"><div class="nm">장수 수명(자연사) — ' + (st && st.lifespan === false ? '꺼짐' : '켜짐') + '</div><div class="sub">장수도 나이를 먹어 60~80세 전후로 병사한다 (군주는 후계자가 승계 · 설정에서 끌 수 있다)</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="advguide"><div class="grow"><div class="nm">🧭 군사의 조언 다시 보기</div><div class="sub">첫 플레이 안내를 처음부터 다시 보여 준다</div></div></button>';
@@ -12864,6 +13038,33 @@
           cur: cur, label: aiWarLabel(cur) };
       },
       layer: function () { var g = $('aiwarfx'); return g ? g.innerHTML : ''; },
+      /* 101차 — 말 탄 장군(기병) 연출 (테스트·디버깅용) */
+      moveMs: function () { return AIWAR_MOVE_MS; },
+      rafActive: function () { return !!aiWarRaf; },
+      rider: function () {
+        var g = $('aiwarfx');
+        if (!g) return null;
+        var r = g.querySelector('[data-awrider="1"]');
+        if (!r) return null;
+        var bd = r.querySelector('[data-awbadge="1"]');
+        var bt = bd ? bd.querySelector('.aw-badge-txt') : null;
+        var body = r.querySelector('.aw-rider-body');
+        var ds = g.querySelectorAll('.aw-dust-c');
+        var dn = 0, i;
+        for (i = 0; i < ds.length; i++) { if (parseFloat(ds[i].getAttribute('opacity') || '0') > 0) dn++; }
+        var cl = g.querySelector('[data-awclash]');
+        return {
+          dir: r.getAttribute('data-awdir') || '',
+          t: parseFloat(r.getAttribute('data-awt') || '0'),
+          transform: r.getAttribute('transform') || '',
+          badge: bt ? (bt.textContent || '') : '',
+          badgeTransform: bd ? (bd.getAttribute('transform') || '') : '',
+          bodyTransform: body ? (body.getAttribute('transform') || '') : '',
+          dust: dn,
+          hit: !!(cl && cl.getAttribute('class') && cl.getAttribute('class').indexOf('hit') >= 0),
+          raf: !!aiWarRaf
+        };
+      },
       banner: function () {
         var b = $('aiwarban');
         if (!b || b.className.indexOf('hidden') >= 0) return null;
