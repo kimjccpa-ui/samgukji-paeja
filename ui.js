@@ -3104,13 +3104,14 @@
   /* ============================================================
      95차 — 타국 전쟁 연출 (AI vs AI)
      턴이 넘어갈 때 다른 나라끼리 싸운 기록(st.aiBattleLog)을 지도 위에서
-     차례대로 보여 준다 — 진군 화살표·말 탄 장군(기병) 돌격 · 교전 불꽃 · 승패 배너(약 1.85초씩).
+     차례대로 보여 준다 — 진군 화살표·말 탄 장군(기병) 돌격 · 교전 불꽃 · 승패 배너.
      · ☰ 메뉴 「⚔️ 타국 전쟁 연출 — 켜짐/끔」 (localStorage samgukji3_ai_war_anim, 기본 켜짐)
-     · 배너 [건너뛰기] → 연출 즉시 종료 · 배너 몸통 탭 → 다음 전투로 즉시
-     · 최대 8건까지 재생, 나머지는 마지막에 요약 1줄
+     · 102차 — 자동 넘김 없음(수동): 기병 도착·충돌 뒤 배너에 머문다.
+       [계속 ▶]/[결과 보기 ▶] 또는 배너 몸통 탭 → 다음 전투/결과 창 · [닫기] → 즉시 종료(aiWarEndAll)
+     · 최대 8건까지 재생, 나머지는 마지막에 요약 1줄(요약도 [계속 ▶]·[닫기]로 넘김)
      ============================================================ */
   var AIWAR_KEY = 'samgukji3_ai_war_anim';
-  var AIWAR_MS = 1850;            /* 101차 — 1.85초: 말 탄 장군(기병) 이동 1.25초 + 도착 충돌·불꽃 감상 0.6초 */
+  var AIWAR_MS = 1850;            /* 101차 — 기병 이동 1.25초 + 도착 충돌 감상 0.6초. 102차부터 자동 넘김에는 쓰지 않는다(수동 넘김) */
   var AIWAR_MOVE_MS = 1250;       /* 101차 — 기병이 출발 성 → 도착 성까지 달리는 시간 */
   var AIWAR_MAX = 8;
   var aiWarOn = true;
@@ -3431,35 +3432,51 @@
     aiWarSchedule(aiWarFrame);
     return layer;
   }
-  function aiWarBannerShow(b, n, total) {
-    var el = aiWarBannerEl();
-    if (!el) return;
-    el.className = 'show' + (b && b.captured ? ' cap' : '');
-    el.setAttribute('data-aiwban', '1');
-    el.setAttribute('data-cur', b.from + '>' + b.to);
-    el.innerHTML = '<span class="awb-txt">' + esc(aiWarLabel(b)) + '</span>' +
-      '<span class="awb-n">' + n + '/' + total + '</span>' +
-      '<button type="button" class="awb-skip" data-aiskip="1">건너뛰기</button>';
+  /* 102차 — 배너 공통 골격: 윗줄 설명·카운터 / 아랫줄 [닫기] · [계속 ▶](마지막이면 [결과 보기 ▶]) */
+  function aiWarBannerHtml(txt, counter, nextTxt) {
+    return '<div class="awb-row"><span class="awb-txt">' + txt + '</span>' +
+      (counter ? '<span class="awb-n">' + counter + '</span>' : '') + '</div>' +
+      '<div class="awb-btns">' +
+        '<button type="button" class="awb-btn awb-skip" data-aiskip="1">닫기</button>' +
+        '<button type="button" class="awb-btn awb-next" data-awbnext="1">' + nextTxt + '</button>' +
+      '</div>';
+  }
+  function aiWarBannerWire(el, onNext) {
     el.onclick = function (e) {
       if (e && e.stopPropagation) e.stopPropagation();
-      aiWarNext();
+      if (typeof onNext === 'function') onNext();
     };
     var sk = el.querySelector('.awb-skip');
     if (sk) sk.onclick = function (e) {
       if (e && e.stopPropagation) e.stopPropagation();
       aiWarEndAll();
     };
+    var nx = el.querySelector('.awb-next');
+    if (nx) nx.onclick = function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      if (typeof onNext === 'function') onNext();
+    };
+  }
+  function aiWarBannerShow(b, n, total) {
+    var el = aiWarBannerEl();
+    if (!el) return;
+    var s = aiWarState;
+    /* 마지막 전투(요약이 남지 않았을 때)는 다음이 결과 창이라 [결과 보기 ▶] 로 표시한다 */
+    var last = !!(s && n >= s.list.length && !(s.overflow > 0 && !s.summary));
+    el.className = 'show' + (b && b.captured ? ' cap' : '');
+    el.setAttribute('data-aiwban', '1');
+    el.setAttribute('data-cur', b.from + '>' + b.to);
+    el.innerHTML = aiWarBannerHtml(esc(aiWarLabel(b)), n + '/' + total, last ? '결과 보기 ▶' : '계속 ▶');
+    aiWarBannerWire(el, aiWarNext);
   }
   function aiWarSummaryShow(rest) {
     var el = aiWarBannerEl();
     if (!el) return;
     el.className = 'show sum';
     el.removeAttribute('data-cur');
-    el.innerHTML = '<span class="awb-txt">⚔️ 그 밖에 다른 나라 전쟁 ' + rest + '건 더</span>' +
-      '<button type="button" class="awb-skip" data-aiskip="1">건너뛰기</button>';
-    el.onclick = function (e) { if (e && e.stopPropagation) e.stopPropagation(); aiWarEndAll(); };
-    var sk = el.querySelector('.awb-skip');
-    if (sk) sk.onclick = function (e) { if (e && e.stopPropagation) e.stopPropagation(); aiWarEndAll(); };
+    el.innerHTML = aiWarBannerHtml('⚔️ 그 밖에 다른 나라 전쟁 ' + rest + '건 더', '', '계속 ▶');
+    /* [계속 ▶]·몸통 탭 → 결과 창 단계로 · [닫기] → 즉시 종료 */
+    aiWarBannerWire(el, function () { if (aiWarState) aiWarStep(); });
   }
   function aiWarClearDom() {
     aiWarCancelAnim();
@@ -3496,22 +3513,28 @@
         var layer = aiWarLayer();
         if (layer) layer.innerHTML = '';
         aiWarSummaryShow(s.overflow);
-        s.timer = setTimeout(function () { if (aiWarState !== s) return; s.timer = null; aiWarStep(); }, Math.round(AIWAR_MS * 0.8));
+        /* 102차 — 요약 배너도 자동으로 사라지지 않는다: [계속 ▶] → 결과 창 · [닫기] → 즉시 종료 */
         return;
       }
       aiWarFinish();
       return;
     }
     var b = s.list[s.idx];
-    aiWarFitView(b);
-    aiWarDraw(b);
+    /* 102차 — 자동 넘김 없음(수동): 기병이 도착해도 배너에 머물며 [계속 ▶]/[결과 보기 ▶]·[닫기] 탭을 기다린다 */
     aiWarBannerShow(b, s.idx + 1, s.list.length);
-    s.timer = setTimeout(function () {
-      if (aiWarState !== s) return;
-      s.timer = null; s.idx++; aiWarStep();
-    }, AIWAR_MS);
+    /* 배너 높이(윗줄 설명 + 아랫줄 버튼)만큼 지도 아래쪽을 비워 성 마커가 배너에 가리지 않게 한다 */
+    var reservePx = 92;
+    var banEl = $('aiwarban');
+    if (banEl) {
+      var banH = 0;
+      try { banH = banEl.offsetHeight || 0; } catch (eBh1) { banH = 0; }      /* 회전 스테이지(transform)와 무관한 레이아웃 높이 */
+      if (!(banH > 0)) { try { banH = banEl.getBoundingClientRect().height; } catch (eBh2) { banH = 0; } }
+      if (banH > 0) reservePx = Math.max(80, Math.min(120, Math.round(banH) + 14));
+    }
+    aiWarFitView(b, reservePx);
+    aiWarDraw(b);
   }
-  function aiWarNext() {          /* 배너 몸통 탭 — 다음 건으로 즉시 */
+  function aiWarNext() {          /* 배너 [계속 ▶]/[결과 보기 ▶]·몸통 탭 — 다음 건(마지막이면 결과 창)으로 즉시 */
     var s = aiWarState;
     if (!s) return false;
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
@@ -3580,11 +3603,11 @@
      · 95차 지도 연출(화살표·불꽃·배너)이 끝나면 이번 달 타국 전쟁을 한 건씩 결과 창으로 보여 준다.
      · 표시: 출발 성 → 목표 성 · 공격 군주/수비 군주(세력 색 뱃지) · 결과(함락 (승리) / 방어 성공 (격퇴))
        ※ 세부 병력 손실 숫자는 보여 주지 않는다.
-     · AIWAR_RES_MS(2.8초) 자동 넘김 + 진행 바 · [확인 · 다음 ▶] 즉시 넘기기 · [모두 건너뛰기]
+     · 102차 — 자동 넘김 없음(수동): 진행 바·타이머 제거. 여러 건 남았으면 [모두 건너뛰기] + [계속 · 다음 ▶],
+       마지막 건이면 [확인 · 닫기] 를 눌러야 넘어간다(창 바깥 탭으로는 넘어가지 않는다).
      · 창이 떠 있는 동안 지도에서는 함락된 성의 영토 색이 옛 색 → 새 색으로 천천히 바뀐다(TERR_ANIM_MS).
      · z-index 84 — 모달(85)·토스트(90)·패스 앤 플레이 가림막(92)보다 아래.
      ============================================================ */
-  var AIWAR_RES_MS = 2800;
   var aiWarResState = null;
   function aiWarResEl() {
     var el = $('aiwarres');
@@ -3623,6 +3646,12 @@
     var rd = (D.ruler ? '군주 ' + D.ruler : (D.badge === '재야' ? '재야 세력' : '군주 미상'));
     var sub = cap ? (A.badge + '이 ' + D.badge + '의 ' + b.to + '을(를) 함락했다')
                   : (D.badge + '이 ' + b.to + '에서 ' + A.badge + '의 침공을 격퇴했다');
+    /* 102차 — 수동 넘김: 남은 건이 있으면 [모두 건너뛰기] + [계속 · 다음 ▶], 마지막 건이면 [확인 · 닫기] 하나 */
+    var last = (idx + 1) >= total;
+    var btns = last
+      ? '<button type="button" class="awr-btn primary full" data-awr-next="1" data-awr-close="1">확인 · 닫기</button>'
+      : '<button type="button" class="awr-btn skip" data-awr-skip="1">모두 건너뛰기</button>' +
+        '<button type="button" class="awr-btn primary" data-awr-next="1">계속 · 다음 ▶</button>';
     return '<div class="awr-card' + (cap ? ' cap' : ' rep') + '" data-awr-card="1" data-awr-result="' + (cap ? 'captured' : 'defended') + '">' +
       '<div class="awr-top"><span class="awr-kicker">⚔ 타국 전쟁 결과</span>' +
         '<span class="awr-count" data-awr-count="1">' + (idx + 1) + ' / ' + total + '</span></div>' +
@@ -3642,11 +3671,7 @@
       '</div>' +
       '<div class="awr-verdict" data-awr-verdict="1">' + (cap ? '🔥 함락 (승리)' : '🛡 방어 성공 (격퇴)') + '</div>' +
       '<div class="awr-sub" data-awr-sub="1">' + esc(sub) + '</div>' +
-      '<div class="awr-prog" aria-hidden="true"><i data-awr-prog="1" style="animation-duration:' + AIWAR_RES_MS + 'ms"></i></div>' +
-      '<div class="awr-btns">' +
-        '<button type="button" class="awr-btn primary" data-awr-next="1">확인 · 다음 ▶</button>' +
-        '<button type="button" class="awr-btn skip" data-awr-skip="1">모두 건너뛰기</button>' +
-      '</div></div>';
+      '<div class="awr-btns">' + btns + '</div></div>';
   }
   function aiWarResShow(b, idx, total) {
     var el = aiWarResEl();
@@ -3679,7 +3704,8 @@
     if (nx) nx.onclick = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); aiWarResNext(); };
     var sk = el.querySelector('[data-awr-skip]');
     if (sk) sk.onclick = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); aiWarResSkip(); };
-    el.onclick = function () { aiWarResNext(); };
+    /* 102차 — 버튼을 눌러야만 넘어간다(창 바깥 아무 곳이나 탭해도 넘어가던 동작 제거) */
+    el.onclick = null;
     return true;
   }
   function aiWarResPlay(list, done) {
@@ -3706,12 +3732,7 @@
     }
     /* 창 열림 효과음/진동 — 함락은 묵직한 패턴, 방어는 짧은 패턴 */
     modalSfx('war', !!(b && b.captured));
-    s.timer = setTimeout(function () {
-      if (aiWarResState !== s) return;
-      s.timer = 0;
-      s.idx++;
-      aiWarResStep();
-    }, AIWAR_RES_MS);
+    /* 102차 — 자동 넘김 타이머 없음: [계속 · 다음 ▶]·[모두 건너뛰기]·[확인 · 닫기]를 눌러야 넘어간다 */
   }
   function aiWarResNext() {
     var s = aiWarResState;
@@ -11946,7 +11967,7 @@
     /* 83차 H2 — 설정: 이번 달 행동이 남았을 때 「다음 달로」 확인 창 켜기/끄기 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="turnconfirm"><div class="grow"><div class="nm">다음 달 확인 창 — ' + (turnConfirmOn ? '켜짐' : '꺼짐') + '</div><div class="sub">행동 가능한 장수가 남으면 “이번 달 행동 N개가 남아 있습니다. 다음 달로 넘어갈까요?” 창을 띄운다</div></div></button>';
     /* 95차 — 설정: 다른 나라끼리 싸운 전투를 지도 위에 차례로 보여 줄지 */
-    h += '<button class="row" style="width:100%;text-align:left" data-m="aiwaranim" id="menu-aiwar"><div class="grow"><div class="nm">⚔️ 타국 전쟁 연출 — ' + (aiWarOn ? '켜짐' : '끔') + '</div><div class="sub">다른 나라끼리 전쟁이 나면 지도 위에 진군 화살표·교전 불꽃과 승패 배너를 차례로 보여 준다 (기병 돌격 약 1.9초씩 · 건너뛰기 가능)</div></div></button>';
+    h += '<button class="row" style="width:100%;text-align:left" data-m="aiwaranim" id="menu-aiwar"><div class="grow"><div class="nm">⚔️ 타국 전쟁 연출 — ' + (aiWarOn ? '켜짐' : '끔') + '</div><div class="sub">다른 나라끼리 전쟁이 나면 지도 위에 진군 화살표·교전 불꽃과 승패 배너를 차례로 보여 준다 (기병 돌격 약 1.3초 · 버튼으로 계속, 닫기 가능)</div></div></button>';
     /* 84차 — 설정: 장수 수명(자연사) 켜기/끄기 + 군사의 조언 다시 보기 */
     h += '<button class="row" style="width:100%;text-align:left" data-m="lifespan"><div class="grow"><div class="nm">장수 수명(자연사) — ' + (st && st.lifespan === false ? '꺼짐' : '켜짐') + '</div><div class="sub">장수도 나이를 먹어 60~80세 전후로 병사한다 (군주는 후계자가 승계 · 설정에서 끌 수 있다)</div></div></button>';
     h += '<button class="row" style="width:100%;text-align:left" data-m="advguide"><div class="grow"><div class="nm">🧭 군사의 조언 다시 보기</div><div class="sub">첫 플레이 안내를 처음부터 다시 보여 준다</div></div></button>';
@@ -13065,14 +13086,18 @@
           raf: !!aiWarRaf
         };
       },
+      /* 102차 — 수동 넘김 여부(항상 false: 자동으로 넘어가지 않는다) */
+      autoAdvance: false,
       banner: function () {
         var b = $('aiwarban');
         if (!b || b.className.indexOf('hidden') >= 0) return null;
+        var sk = b.querySelector('.awb-skip'), nx = b.querySelector('.awb-next');
         return { text: (b.querySelector('.awb-txt') || {}).textContent || '', counter: (b.querySelector('.awb-n') || {}).textContent || '',
-          cls: b.className, skip: !!b.querySelector('.awb-skip') };
+          cls: b.className, skip: !!sk, next: !!nx,
+          skipTxt: sk ? (sk.textContent || '') : '', nextTxt: nx ? (nx.textContent || '') : '' };
       },
-      /* 100차 — 타국 전쟁 결과 창 (연출이 끝난 뒤 차례로 · 2.8초 자동 넘김 · [확인·다음] · [모두 건너뛰기]) */
-      resMs: function () { return AIWAR_RES_MS; },
+      /* 100차 — 타국 전쟁 결과 창 (102차부터 수동 넘김: 자동 넘김 시간 없음 = 0) */
+      resMs: function () { return 0; },
       resActive: function () { return !!aiWarResState; },
       resNext: aiWarResNext,
       resSkip: aiWarResSkip,
@@ -13091,6 +13116,8 @@
           def: q('[data-awr-def] .awr-badge'), defRuler: q('[data-awr-def] .awr-ruler'),
           verdict: q('[data-awr-verdict]'), sub: q('[data-awr-sub]'),
           result: card ? card.getAttribute('data-awr-result') : '', text: el.textContent,
+          nextTxt: q('[data-awr-next]'), skipTxt: q('[data-awr-skip]'),
+          hasNext: !!el.querySelector('[data-awr-next]'), hasSkip: !!el.querySelector('[data-awr-skip]'),
           progress: !!el.querySelector('[data-awr-prog]') };
       }
     },

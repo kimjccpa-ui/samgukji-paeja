@@ -200,18 +200,24 @@ button{font-family:inherit;color:inherit;background:none;border:none;padding:0;c
 #map .aw-badge-txt{font-family:var(--f-title);font-weight:700;letter-spacing:.2px;fill:#fff3d2;pointer-events:none}
 #map .aw-dust-c{fill:#f1e0b6;stroke:rgba(96,70,32,.45);stroke-width:.45}
 #aiwarban{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:22;
-  width:max-content;max-width:calc(100% - 16px);display:flex;align-items:center;gap:7px;padding:5px 8px 5px 11px;border-radius:9px;
-  border:1.5px solid rgba(201,162,75,.9);background:linear-gradient(180deg,rgba(30,22,10,.95),rgba(11,9,6,.95));
+  width:max-content;max-width:calc(100% - 16px);display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:6px 9px 7px;border-radius:10px;
+  border:1.5px solid rgba(201,162,75,.9);background:linear-gradient(180deg,rgba(30,22,10,.96),rgba(11,9,6,.96));
   box-shadow:0 0 0 1px rgba(18,12,4,.92),0 0 14px rgba(240,212,138,.2);color:#ffe6a6;
   font-family:var(--f-title);font-size:12.5px;line-height:1.35;white-space:nowrap;cursor:pointer}
 #aiwarban.hidden{display:none !important}
-#aiwarban .awb-txt{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+#aiwarban .awb-row{display:flex;align-items:center;gap:7px;min-width:0}
+#aiwarban .awb-txt{flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
 #aiwarban .awb-n{font-family:var(--f-num);font-size:10.5px;color:#cbbd9a;flex:0 0 auto}
-#aiwarban .awb-skip{flex:0 0 auto;min-height:28px;padding:2px 8px;border-radius:7px;border:1px solid rgba(201,162,75,.65);
-  background:rgba(201,162,75,.18);color:#f0d48a;font-family:var(--f-title);font-size:11px;white-space:nowrap}
-#aiwarban .awb-skip:active{filter:brightness(1.35)}
+/* 102차 — 수동 넘김 버튼: [닫기] · [계속 ▶]/[결과 보기 ▶] (터치 높이 34px 이상 · 세로 12px 이상) */
+#aiwarban .awb-btns{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+#aiwarban .awb-btn{flex:0 0 auto;min-height:34px;padding:5px 12px;border-radius:8px;font-family:var(--f-title);font-size:12px;
+  white-space:nowrap;line-height:1.2;letter-spacing:.3px;box-shadow:0 2px 0 rgba(0,0,0,.4)}
+#aiwarban .awb-skip{border:1px solid rgba(201,162,75,.55);background:rgba(201,162,75,.12);color:#d9c79a}
+#aiwarban .awb-next{border:1px solid #f0d48a;background:linear-gradient(180deg,#7a5a22,#4a3412);color:#fff2cf;font-weight:700}
+#aiwarban .awb-btn:active{filter:brightness(1.35)}
 #aiwarban.cap{border-color:#ff8f5e;background:linear-gradient(180deg,rgba(70,24,10,.96),rgba(22,8,4,.96));color:#ffd6ae;
   box-shadow:0 0 0 1px rgba(44,14,4,.9),0 0 16px rgba(255,120,60,.42);font-size:13.5px}
+#aiwarban.cap .awb-next{border-color:#ffd08a;background:linear-gradient(180deg,#8a3a1a,#5a220c);color:#fff0dc}
 #aiwarban.sum{border-color:rgba(201,162,75,.6);color:#e2d7bd}
 /* 연출 중에는 지도 주변 버튼·범례를 잠시 숨겨 배너와 겹치지 않게 한다 */
 #mapwrap.aiwar-on #legend,#mapwrap.aiwar-on .regions,#mapwrap.aiwar-on .mapctl,#mapwrap.aiwar-on #quickbar,#mapwrap.aiwar-on #scrollban{opacity:0;pointer-events:none}
@@ -3284,16 +3290,13 @@ html[data-rot="1"] .hvn-total{font-size:28px}
 #aiwarres .awr-verdict{margin:7px 0 4px;text-align:center;font-family:var(--f-title);font-size:17px;line-height:1.3;letter-spacing:.5px;color:#ffd6ae}
 #aiwarres .awr-card.rep .awr-verdict{color:#bfe3f4}
 #aiwarres .awr-sub{text-align:center;font-size:12px;line-height:1.4;color:#b9ad91;margin:0 0 6px;word-break:keep-all}
-#aiwarres .awr-prog{height:5px;border-radius:3px;background:rgba(255,255,255,.10);overflow:hidden;margin:0 2px 8px}
-#aiwarres .awr-prog i{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,#c9a24d,#ffe6a8);
-  animation-name:awrprog;animation-timing-function:linear;animation-fill-mode:forwards}
-#aiwarres .awr-card.cap .awr-prog i{background:linear-gradient(90deg,#d9743a,#ffd08a)}
-@keyframes awrprog{from{width:0}to{width:100%}}
+/* 102차 — 자동 넘김 진행 바(.awr-prog) 제거: 버튼을 눌러야 다음 건/닫기로 넘어간다 */
 #aiwarres .awr-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 #aiwarres .awr-btn{flex:1 1 0;min-width:0;min-height:42px;padding:7px 10px;border-radius:9px;border:1px solid rgba(201,162,75,.85);
   background:linear-gradient(180deg,#2b3a66,#16223f);color:#efe1ba;font-family:var(--f-title);font-size:14px;letter-spacing:.4px;
   white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 0 rgba(0,0,0,.45)}
 #aiwarres .awr-btn.primary{background:linear-gradient(180deg,#37507f,#1b2c50);border-color:#f0d48a;color:#ffe6a6}
+#aiwarres .awr-btn.full{flex:1 1 100%}
 #aiwarres .awr-btn.skip{flex:0 1 auto;min-width:96px;background:rgba(255,255,255,.04);border-color:rgba(201,162,75,.45);color:#cbbd9a;font-size:12.5px}
 #aiwarres .awr-btn:active{filter:brightness(1.3)}
 /* 가로 모드 — 카드를 오른쪽 패널 위에 두어 지도(왼쪽)의 영토 색 변화가 그대로 보이게 */
@@ -3303,7 +3306,6 @@ html.is-wide #aiwarres .awr-city{font-size:19px}
 html.is-wide #aiwarres .awr-route{margin:2px 0 3px}
 html.is-wide #aiwarres .awr-verdict{margin:4px 0 3px;font-size:15px}
 html.is-wide #aiwarres .awr-sub{display:none}
-html.is-wide #aiwarres .awr-prog{margin-bottom:6px}
 html.is-wide #aiwarres .awr-btn{min-height:36px;padding:4px 8px;font-size:13px}
 html.is-wide #aiwarres .awr-btn.skip{font-size:12px}
 /* 회전 스테이지(data-rot=1) — #modalwrap 과 같은 90° 겹판 */
@@ -3429,7 +3431,7 @@ html:not(.is-wide) #topbar .res .cmdbadge b{font-size:12px}
 html:not(.is-wide) #topbar .res .cmdbadge i, html:not(.is-wide) #topbar .res .cmdbadge s{font-size:12px}
 html:not(.is-wide) #map .mfx-lb{font-size:12px}
 html:not(.is-wide) #aiwarban .awb-n{font-size:12px}
-html:not(.is-wide) #aiwarban .awb-skip{font-size:12px}
+html:not(.is-wide) #aiwarban .awb-skip, html:not(.is-wide) #aiwarban .awb-next{font-size:12px}
 html:not(.is-wide) .regions button{font-size:12px}
 html:not(.is-wide) .mapctl button.wide{font-size:12px}
 html:not(.is-wide) #legend .lg{font-size:12px}
@@ -3922,8 +3924,9 @@ html:not(.is-wide) #grid .c.gate .gd{font-size:calc(var(--cs) * .30)}
 html:not(.is-wide) #grid .c.gate .gv{font-size:calc(var(--cs) * .23)}
 
 /* ── 지도 위 AI 전쟁 배너: 세로에서는 지도가 짧아졌으므로 아래 여백·패딩을 줄여 성 마커를 가리지 않게 ── */
-html:not(.is-wide) #aiwarban{bottom:6px;padding:3px 7px 3px 9px;gap:6px}
-html:not(.is-wide) #aiwarban .awb-skip{min-height:26px;padding:1px 7px}
+/* 102차 — 수동 넘김 버튼은 손가락 터치 영역 36px 이상 확보(세로 12px 이상 글자) */
+html:not(.is-wide) #aiwarban{bottom:6px;padding:5px 8px 6px;gap:4px}
+html:not(.is-wide) #aiwarban .awb-btn{min-height:36px;padding:5px 12px}
 
 @media (max-width:380px){
   /* 360px 소형 폰: 명령 버튼 좌우 여백을 줄여 비용 라벨(금 25~100 · 3단계)이 잘리지 않게 */
